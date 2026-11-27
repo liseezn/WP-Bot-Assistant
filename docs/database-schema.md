@@ -1,0 +1,32 @@
+# 数据库设计（SQLite）
+
+**版本：1.0.0｜逻辑模型，最终 DDL 以迁移文件为准**
+
+## 设计原则
+
+从第一版保留多站点 site_id 作用域；内部时间统一 UTC；外部 ID 与内部主键分离；关键关系使用外键和唯一约束；不保存不必要的完整对话正文。
+
+## 核心表
+
+- users：Relay 用户、显示名、状态和时间。
+- channel_accounts：通道提供方、外部账号 ID、凭据引用和状态。
+- principals：user_id、channel_account_id、external_user_id、状态；对通道账号与外部用户建立唯一约束。
+- sites：站点 URL、名称、凭据引用、WordPress/插件版本、时区和状态。
+- site_memberships：site_id、user_id、角色和能力；site_id + user_id 唯一。
+- inbound_messages：通道账号、外部消息 ID、principal、接收时间和处理状态；通道账号 + 消息 ID 唯一。
+- conversations：principal、可选 site_id 和会话状态。
+- tasks：site_id、user_id、动作、参数 JSON、参数摘要、状态、幂等键、重试次数和错误码。
+- confirmations：任务、principal、site_id、动作、目标、参数摘要、状态、过期和消费时间。
+- audit_events：操作者、principal、site_id、任务、事件类型、结果、安全元数据和时间。
+
+## 索引与约束
+
+启用外键。为消息去重键、site_memberships(site_id,user_id)、tasks(idempotency_key) 建唯一约束。为任务状态/下次执行时间、审计站点/时间、确认状态/过期时间建立索引。JSON 字段由应用层 schema 校验。
+
+## 保留周期建议
+
+对话正文 30 天；操作审计 90 天；消息去重记录至少覆盖通道最大重试周期。具体周期需在隐私说明中披露并可配置。
+
+## 迁移
+
+使用版本化迁移脚本。启动时只执行向前迁移；迁移失败则停止服务并保留原库。迁移前备份，并分别测试空库安装与上一版本升级。
