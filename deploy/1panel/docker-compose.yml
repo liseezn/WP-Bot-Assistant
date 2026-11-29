@@ -1,0 +1,58 @@
+# WP Bot Assistant Relay —— 1Panel「容器 → 编排」模板。
+#
+# 使用方式（1Panel → 容器 → 编排 → 创建编排 → 粘贴本文件）：
+#   1. 给编排项目建一个 .env（1Panel 编排详情里可直接编辑），按需填写：
+#        HTTP_PORT=18080            # 宿主机端口（默认只绑定 127.0.0.1）
+#        BIND_ADDR=127.0.0.1        # 改成 0.0.0.0 前先配置反向代理与访问控制
+#        TZ=Asia/Shanghai
+#        IMAGE_TAG=latest
+#        ILINK_SDK=lib-x/ilink@v0.2.0      # 需要微信通道时
+#        ILINK_CREDENTIAL_REF=/data/ilink/token.json
+#        AI_ENABLED=false                  # 需要 AI 编排时再打开并填 AI_*
+#   2. 启动后执行 `cat /data/setup-token` 取安装令牌，浏览器打开 /setup。
+#   3. 安装完成后把安装令牌文件删除（向导会自动删除），日常用 CLI 管理。
+#
+# 说明：镜像由 CI 发布到 GHCR（linux/amd64 + linux/arm64）；首次拉取前确认
+# GitHub Packages 中该包已设为 public，或在 1Panel 配置 GHCR 登录凭据。
+
+services:
+  relay:
+    image: ghcr.io/liseezn/wpbot-relay:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_NAME:-wpbot-relay}
+    restart: unless-stopped
+    environment:
+      APP_ENV: prod
+      LOG_FORMAT: json
+      HTTP_LISTEN_ADDR: 0.0.0.0:8080
+      DATABASE_PATH: /data/wpbot.db
+      ENCRYPTION_KEY_FILE: /data/secrets/encryption.key
+      TZ: ${TZ:-Asia/Shanghai}
+      ILINK_SDK: ${ILINK_SDK:-}
+      ILINK_CREDENTIAL_REF: ${ILINK_CREDENTIAL_REF:-}
+      AI_ENABLED: ${AI_ENABLED:-false}
+      AI_PROVIDER: ${AI_PROVIDER:-}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
+      SSRF_ALLOW_PRIVATE_NETWORKS: ${SSRF_ALLOW_PRIVATE_NETWORKS:-false}
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${HTTP_PORT:-18080}:8080"
+    volumes:
+      - wpbot-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/wpbot-relay", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+volumes:
+  wpbot-data:
+    name: ${DATA_VOLUME:-wpbot-data}

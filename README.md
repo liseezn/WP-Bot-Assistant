@@ -55,7 +55,7 @@ Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状�
 
 **部署与运维**
 
-- [部署教程](docs/deploy-tutorial.md)：从零开始的单机 Compose 分步教程
+- [部署教程](docs/deploy-tutorial.md)：从零开始的单机 Compose / 1Panel 分步教程
 - [部署指南](docs/deployment.md)：拓扑、流程、备份与回滚
 - [配置参考](docs/config-reference.md)：全部配置项与密钥管理
 - [可观测性](docs/observability.md)：日志、审计、指标、健康检查
@@ -83,7 +83,7 @@ Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状�
 │   ├── cmd/wpbot-relay/       # serve、migrate、channel stdio、backup、healthcheck、version
 │   ├── internal/              # config/store/httpapi/relay/ai/tool/channel/confirm/task/secret/wpclient
 │   └── migrations/            # 权威 DDL（docs/sql 为文档镜像）
-├── deploy/                    # Dockerfile 与单机 Docker Compose 示例
+├── deploy/                    # Dockerfile、单机 Compose 与 1Panel 编排模板
 ├── wp-plugin/wpbot-assistant/ # WordPress 插件（15 个端点 + 限流）
 │   ├── includes/              # 控制器、错误信封、幂等、请求上下文
 │   └── tests/                 # WP 函数桩 + 自写契约测试
