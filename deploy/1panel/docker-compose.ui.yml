@@ -1,0 +1,35 @@
+# 1Panel「容器 → 编排 → 创建编排」直接粘贴版（无变量，改端口/镜像即可）。
+# 详细点击步骤见 docs/1panel-ui-tutorial.md。
+services:
+  relay:
+    image: ghcr.io/liseezn/wpbot-relay:0.0.2
+    container_name: wpbot-relay
+    restart: unless-stopped
+    environment:
+      APP_ENV: prod
+      LOG_FORMAT: json
+      HTTP_LISTEN_ADDR: 0.0.0.0:8080
+      DATABASE_PATH: /data/wpbot.db
+      ENCRYPTION_KEY_FILE: /data/secrets/encryption.key
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - wpbot-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/wpbot-relay", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+volumes:
+  wpbot-data:
+    name: wpbot-data

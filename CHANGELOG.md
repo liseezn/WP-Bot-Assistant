@@ -17,6 +17,13 @@
 
 ## 未发布（Unreleased）
 
+### Docs — 1Panel 界面操作部署教程（2026-11-30）
+
+- 新增 [1Panel 界面操作教程](docs/1panel-ui-tutorial.md)：容器→镜像/编排、容器终端取令牌、网站反向代理与密码访问（`/pair` 不加密）、`/setup`、`/admin`、插件配对、计划任务备份、界面升级与排障。
+- 新增 `deploy/1panel/docker-compose.ui.yml`（无变量、可直接粘贴）。
+- 文档索引与 README 增加入口。
+
+
 ### Docs — Docker Compose 编排部署教程（2026-11-29）
 
 - 新增 [Docker Compose 编排部署教程](docs/docker-compose-tutorial.md)：仓库 Compose 与 1Panel 编排两条路径、插件 ZIP 安装、`/setup` 向导、`/admin` 配置/配对、反向代理与 `/pair` 暴露、备份升级与排障清单。
