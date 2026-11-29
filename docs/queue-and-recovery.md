@@ -14,6 +14,10 @@
 |---|---|---|---|
 | `post.publish` | 发布或定时发布文章 | `POST /posts/{id}/publish` | 是 |
 | `post.trash` | 把文章移入回收站 | `POST /posts/{id}/trash` | 是 |
+| `post.update` | 更新已发布文章的内容 | `PATCH /posts/{id}` | 是（草稿态就地更新，不入队） |
+| `comment.approve` | 批准评论 | `POST /comments/{id}/approve` | 是 |
+| `comment.spam` | 标记垃圾评论 | `POST /comments/{id}/spam` | 是 |
+| `comment.trash` | 删除（回收）评论 | `POST /comments/{id}/trash` | 是 |
 
 任务的 `payload_json` 只保存执行所需最小参数（如 `post_id`、`status`、`date_gmt`），不含凭据与正文。
 
