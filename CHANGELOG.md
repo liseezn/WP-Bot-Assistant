@@ -4,6 +4,15 @@
 
 ## 未发布（Unreleased）
 
+### Added — 管理台登录与安全基础（2026-11-29）
+
+- 迁移 `0005_admin.sql`：`admin_credentials`（PBKDF2 派生值）、`admin_sessions`（token 哈希 + CSRF）、`app_settings`（热更新配置，后续接入）、`pairing_codes`（WP 配对码，后续接入）。
+- 新增 `/admin` 管理台登录页与 API：登录/会话/退出；Cookie HttpOnly + SameSite=Strict，生产自动 Secure；写操作要求 CSRF；登录失败按 IP+显示名限流。
+- 口令使用标准库 `crypto/pbkdf2`（SHA-256，60 万次迭代）+ 随机盐；改密强制旧会话下线。
+- 安装向导创建管理员时要求设置管理口令；CLI 新增 `admin set-password --user-id <ID> --password-file <文件|->`。
+- 可观测性新增 5 个管理台安全事件（共 79 个）；数据库设计、安全设计、部署教程、部署指南与 README 同步。
+- 新增 9 个 Go 测试（合计 315）：口令派生/校验、会话生命周期/过期、登录限流、管理台登录/CSRF/退出、CLI 改密。
+
 ### Added — 一键启动与 Web 安装向导（2026-11-29）
 
 - 新增 `wpbot-relay up` 容器入口：首次启动生成 32 字节加密密钥文件（`/data/secrets/encryption.key`，0600）→ 应用迁移 → 启动服务；镜像默认 `CMD ["up"]`。

@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/liseezn/wp-bot-assistant/relay/internal/adminauth"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/bindingcode"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/channel"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
@@ -267,7 +268,8 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name string `json:"name"`
+		Name     string `json:"name"`
+		Password string `json:"password"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "请求体不是合法 JSON")
@@ -276,6 +278,11 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(body.Name)
 	if name == "" {
 		writeError(w, http.StatusBadRequest, "INPUT_MISSING_FIELD", "显示名不能为空")
+		return
+	}
+	if len(body.Password) < adminauth.MinPasswordLength {
+		writeError(w, http.StatusBadRequest, "INPUT_OUT_OF_RANGE",
+			"管理口令至少 12 位（用于 /admin 登录）")
 		return
 	}
 	users, err := s.countUsers(r.Context())
@@ -287,9 +294,20 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "SETUP_ALREADY_INITIALIZED", "管理员已存在，请直接使用")
 		return
 	}
+	hash, salt, iterations, err := adminauth.HashPassword(body.Password)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "生成管理口令失败")
+		return
+	}
 	user, err := s.store.CreateUser(r.Context(), name)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "创建管理员失败")
+		return
+	}
+	if err := s.store.SaveAdminCredential(r.Context(), store.AdminCredential{
+		UserID: user.ID, PasswordHash: hash, Salt: salt, Iterations: iterations,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "保存管理口令失败")
 		return
 	}
 	s.audit(r.Context(), "admin.user_created", nil,

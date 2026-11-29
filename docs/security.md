@@ -23,6 +23,14 @@
 | WordPress 权限过大 | 专用低权限用户、capability 二次检查 |
 | Webhook 重放 | HMAC、时间戳、nonce、唯一事件 ID |
 
+## 管理台（/admin）
+
+- 登录口令使用 PBKDF2-SHA256（默认 60 万次迭代）+ 随机盐，数据库不存明文；改密后强制所有旧会话下线。
+- 会话 Cookie 为 HttpOnly + SameSite=Strict；生产（`APP_ENV=prod`）自动加 Secure，必须经 HTTPS 反向代理访问。
+- 所有写接口要求 `X-CSRF-Token`（与会话绑定、常量时间比较）；登录失败按来源 IP + 显示名限流。
+- 服务端不信任 `X-Forwarded-For` 做限流键，避免伪造绕过。
+- 管理台与安装向导一样只应通过环回或受保护的反向代理访问；不要把管理端口直接暴露公网。
+
 ## 凭据
 
 iLink 凭据、WordPress Application Password 和模型 API Key 不得提交到 Git。生产环境通过环境变量或 Secret 文件注入。日志不得输出完整 Token、密码、Authorization Header 或敏感正文。SQLite 文件与备份应限制文件权限。

@@ -59,7 +59,7 @@ ssh -L 8080:127.0.0.1:8080 <user>@<server>
 ### A3. 按向导顺序完成
 
 1. **安装令牌**：粘贴上一步的令牌；
-2. **创建管理员**：填显示名，创建后记住 `user_id`（通常是 1）；
+2. **创建管理员**：填显示名与**管理台登录口令（至少 12 位）**，创建后记住 `user_id`（通常是 1）；口令用于登录 `/admin`，请妥善保存；
 3. **注册 WordPress 站点**：填站点 HTTPS 地址、显示名、专用用户名、Application Password。
    Relay 会真实访问 `/health` 与 `/site`，不可达或凭据错误会直接报错且不入库；
 4. **登录微信 iLink（可选）**：点「获取登录二维码」，用微信扫码确认；成功后凭据写入 `/data/ilink/token.json`（0600）；
@@ -84,7 +84,13 @@ docker compose -f deploy/docker-compose.yml logs -f --tail=100 relay
 
 日志出现 `channel.adapter_started` 即已加载适配器。iLink 能力尚未用真实账号验收（IL-01…IL-12 NOT TESTED），先按 [iLink 验证计划](ilink-validation.md) 做收发测试。
 
-### A5. 验证
+### A5. 登录管理台
+
+安装完成后访问 `http://127.0.0.1:8080/admin`（同样建议经 1Panel 反向代理或 SSH 隧道），用显示名 + 向导里设置的口令登录。登录后页面显示会话到期时间；配置热更新、iLink 扫码与 WP 配对将在后续版本出现在该页面。
+
+> 已有部署（用户通过 CLI 创建）可用 `docker compose ... exec relay wpbot-relay admin set-password --user-id 1 --password-file -` 设置口令（从 stdin 读取）。
+
+### A6. 验证
 
 ```bash
 curl -fsS http://127.0.0.1:8080/readyz

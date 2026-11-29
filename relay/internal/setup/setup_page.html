@@ -53,6 +53,8 @@
     <h2>2. 创建管理员 <span class="badge" id="adminBadge">待完成</span></h2>
     <label for="adminName">管理员显示名</label>
     <input id="adminName" placeholder="例如：站长">
+    <label for="adminPassword">管理台登录口令（至少 12 位）</label>
+    <input id="adminPassword" type="password" autocomplete="new-password" placeholder="用于 /admin 登录，请妥善保存">
     <button onclick="createAdmin()">创建管理员</button>
     <div class="hint" id="adminHint"></div>
   </section>
@@ -149,11 +151,14 @@ async function refreshStatus() {
 
 async function createAdmin() {
   try {
-    const payload = await api('/setup/api/admin', { name: $('adminName').value.trim() });
+    const payload = await api('/setup/api/admin', {
+      name: $('adminName').value.trim(),
+      password: $('adminPassword').value
+    });
     state.userId = payload.user_id;
     $('adminBadge').textContent = '已完成';
     $('adminBadge').className = 'badge done';
-    $('adminHint').textContent = '管理员 ID：' + payload.user_id + '（后续站点与绑定码都用这个 ID）';
+    $('adminHint').textContent = '管理员 ID：' + payload.user_id + '（后续站点与绑定码都用这个 ID）；管理台地址 /admin';
     log('管理员创建成功：' + payload.name);
     refreshStatus();
   } catch (e) { log(e.message, true); }

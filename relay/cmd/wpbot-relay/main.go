@@ -27,6 +27,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/liseezn/wp-bot-assistant/relay/internal/admin"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/adminauth"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/ai"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/channel"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
@@ -103,6 +105,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runBind(args[1:], stdout, stderr)
 	case "unbind":
 		return runUnbind(args[1:], stdout, stderr)
+	case "admin":
+		return runAdmin(args[1:], stdout, stderr)
 	case "task":
 		return runTask(args[1:], stdout, stderr)
 	case "events":
@@ -145,6 +149,8 @@ func usage(w io.Writer) {
                                 生成一次性绑定码（用户回复「绑定 <码>」完成绑定）
   wpbot-relay unbind --external-user-id <通道用户 ID>
                                 解绑并立即撤销该身份的访问权限
+  wpbot-relay admin set-password --user-id <ID> [--password-file <文件|->]
+                                设置/重置管理台（/admin）登录口令
   wpbot-relay task list [--status <状态>] [--limit 20]
                                 列出任务（默认最近 20 条）
   wpbot-relay task show --id <任务 ID>
@@ -340,7 +346,28 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	if cfg.AppEnv == config.EnvDev {
 		inbound = inboundAdapter{processor: processor}
 	}
-	var extraRoutes []httpapi.Route
+	// 管理台：/admin 登录后使用；首次安装向导负责设置管理口令。
+	authService, err := adminauth.New(adminauth.Options{
+		Store:         st,
+		SecureCookies: cfg.AppEnv != config.EnvDev,
+	})
+	if err != nil {
+		logger.Error("build admin auth failed",
+			"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
+		return exitFailure
+	}
+	adminHandler, err := admin.New(admin.Options{Store: st, Auth: authService, Logger: logger})
+	if err != nil {
+		logger.Error("build admin handler failed",
+			"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
+		return exitFailure
+	}
+	adminRoutes := adminHandler.Handler()
+	extraRoutes := []httpapi.Route{
+		{Pattern: "/admin", Handler: adminRoutes},
+		{Pattern: "/admin/", Handler: adminRoutes},
+	}
+
 	if users, err := countUsers(st); err == nil && users == 0 {
 		// SETUP_TOKEN_FILE 仅供本地/测试覆盖默认路径；生产使用 /data/setup-token。
 		tokenFile := strings.TrimSpace(os.Getenv("SETUP_TOKEN_FILE"))

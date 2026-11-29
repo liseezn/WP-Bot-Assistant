@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/liseezn/wp-bot-assistant/relay/internal/adminauth"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/bindingcode"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/httpapi"
@@ -421,6 +422,64 @@ func runUnbind(args []string, stdout, stderr io.Writer) int {
 
 	fmt.Fprintf(stdout, "principal_id=%d user_id=%d status=%s changed=%t\n",
 		principal.ID, principal.UserID, principal.Status, changed)
+	return 0
+}
+
+// runAdmin 管理管理台账号：目前支持设置/重置登录口令。
+func runAdmin(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "set-password" {
+		fmt.Fprint(stderr, "用法：wpbot-relay admin set-password --user-id <ID> [--password-file <文件|->]\n")
+		return exitUsage
+	}
+	fs := flag.NewFlagSet("admin set-password", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	userID := fs.Int64("user-id", 0, "Relay 用户 ID（必填）")
+	passwordFile := fs.String("password-file", "-", "口令文件；- 表示从标准输入读取")
+	if err := fs.Parse(args[1:]); err != nil {
+		return exitUsage
+	}
+	if *userID <= 0 {
+		fmt.Fprint(stderr, "admin set-password: --user-id 必填\n")
+		return exitUsage
+	}
+
+	_, st, logger, code := openAdmin(stdout)
+	if st == nil {
+		return code
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), adminTimeout)
+	defer cancel()
+
+	if _, err := st.GetUser(ctx, *userID); err != nil {
+		logger.Error("user not found", "event", "admin.password_changed",
+			"error_code", "AUTH_PRINCIPAL_UNBOUND", "error", err)
+		return exitFailure
+	}
+	password, err := readSecret(*passwordFile, stderr)
+	if err != nil {
+		logger.Error("read password failed", "event", "admin.password_changed",
+			"error_code", codeConfigInvalid, "error", err)
+		return exitFailure
+	}
+	hash, salt, iterations, err := adminauth.HashPassword(password)
+	if err != nil {
+		logger.Error("password rejected", "event", "admin.password_changed",
+			"error_code", "INPUT_OUT_OF_RANGE", "error", err)
+		return exitFailure
+	}
+	if err := st.SaveAdminCredential(ctx, store.AdminCredential{
+		UserID: *userID, PasswordHash: hash, Salt: salt, Iterations: iterations,
+	}); err != nil {
+		logger.Error("save admin credential failed", "event", "admin.password_changed",
+			"error_code", codeInternal, "error", err)
+		return exitFailure
+	}
+	auditAdmin(ctx, st, logger, "admin.password_changed", "", nil,
+		fmt.Sprintf(`{"source":"cli","user_id":%d}`, *userID))
+	logger.Info("admin password updated", "event", "admin.password_changed", "user_id", *userID)
+	fmt.Fprintf(stdout, "user_id=%d password=updated\n", *userID)
 	return 0
 }
 
