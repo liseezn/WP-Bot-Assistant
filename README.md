@@ -1,6 +1,6 @@
 # WP Bot Assistant
 
-**版本：1.0.0｜文档状态：V1.0 开发基线｜项目状态：规划与验证阶段**
+**版本：1.0.0｜文档修订：2026-11-29｜文档状态：V1.0 开发基线｜项目状态：规划与验证阶段（尚无代码）**
 
 WP Bot Assistant 是通过微信聊天窗口管理 WordPress 站点的个人 Bot。系统由微信通道适配器、Go Relay、WordPress 插件和 AI 工具执行层组成。
 
@@ -10,27 +10,92 @@ WP Bot Assistant 是通过微信聊天窗口管理 WordPress 站点的个人 Bot
 
 Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状态机、任务持久化和审计。WordPress 插件负责受控 REST API 和 WordPress 原生权限检查。AI 只提出工具调用意图，不拥有授权能力。
 
+## 从哪开始
+
+| 你的目的 | 入口 |
+|---|---|
+| 了解全部文档与阅读路径 | [docs/README.md](docs/README.md) |
+| 了解产品范围与成功标准 | [docs/project.md](docs/project.md) |
+| 准备写代码 | [docs/development.md](docs/development.md) → [docs/architecture.md](docs/architecture.md) |
+| 实现插件或 Relay，先看契约 | [docs/api-reference.md](docs/api-reference.md)、[docs/ai-tools.md](docs/ai-tools.md)、[docs/error-codes.md](docs/error-codes.md) |
+| 参与贡献或评审 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| 部署与运维 | [docs/deployment.md](docs/deployment.md)、[docs/config-reference.md](docs/config-reference.md) |
+| 关键决策的背景 | [docs/adr/README.md](docs/adr/README.md) |
+
 ## 文档目录
 
-- docs/project.md：项目定义与范围
-- docs/features.md：功能规格
-- docs/architecture.md：系统架构与数据流
-- docs/security.md：安全设计
-- docs/permissions.md：身份与权限模型
-- docs/confirmation-flow.md：高风险操作确认
-- docs/queue-and-recovery.md：任务、幂等与恢复
-- docs/ilink-validation.md：iLink 通道验证计划
-- docs/wordpress-api.md：WordPress 插件 API 约定
-- docs/database-schema.md：SQLite 数据模型
-- docs/deployment.md：部署与运维
-- docs/privacy-and-retention.md：隐私与数据保留
-- docs/testing.md：测试与验收
-- docs/roadmap.md：开发路线图
-- CHANGELOG.md：版本变更记录
+**产品与范围**
+
+- [项目定义](docs/project.md)：目标、非目标、术语与成功标准
+- [功能规格](docs/features.md)：P0/P1 功能与验收要求
+- [开发路线图](docs/roadmap.md)：Phase 0–4 与退出条件
+
+**架构与安全**
+
+- [系统架构](docs/architecture.md)：组件、数据流、网络拓扑
+- [安全设计](docs/security.md)：威胁与控制、SSRF、发布门槛
+- [权限模型](docs/permissions.md)：角色与每次操作必须验证的条件
+- [确认流程](docs/confirmation-flow.md)：高风险操作的服务端确认状态机
+- [隐私与数据保留](docs/privacy-and-retention.md)：数据类别、第三方模型、保留周期
+
+**契约（实现前必须先冻结）**
+
+- [WordPress 插件 API 约定](docs/wordpress-api.md)：插件职责与设计原则
+- [API 参考](docs/api-reference.md)：15 个端点的详细契约
+- [OpenAPI 规范](docs/openapi/wpbot-v1.yaml)：机器可读的 `wpbot/v1`
+- [AI 工具契约](docs/ai-tools.md)：白名单工具、JSON Schema 与执行规则
+- [通道合约](docs/channel-contract.md)：适配器与 Relay 的事件契约
+- [错误码目录](docs/error-codes.md)：稳定错误码与用户提示
+
+**数据与任务**
+
+- [数据库设计](docs/database-schema.md)：SQLite 逻辑模型
+- [初始 DDL](docs/sql/0001_init.sql)：10 张核心表与迁移表的可执行 schema（设计基线）
+- [任务、幂等与恢复](docs/queue-and-recovery.md)：去重、幂等边界、崩溃恢复
+
+**部署与运维**
+
+- [部署指南](docs/deployment.md)：拓扑、流程、备份与回滚
+- [配置参考](docs/config-reference.md)：全部配置项与密钥管理
+- [可观测性](docs/observability.md)：日志、审计、指标、健康检查
+- [iLink 验证计划](docs/ilink-validation.md)：IL-01…IL-12 与决策门槛
+
+**质量与协作**
+
+- [测试与验收](docs/testing.md)：测试层次与 T-001…T-015
+- [开发者指南](docs/development.md)：环境、目录、命令与排障
+- [贡献指南](CONTRIBUTING.md)：分支、提交、PR 清单与文档规范
+- [架构决策记录](docs/adr/README.md)：ADR-0001…0006
+- [CHANGELOG](CHANGELOG.md)：版本变更记录
+
+## 仓库结构
+
+```text
+.
+├── README.md              # 本文件
+├── CONTRIBUTING.md        # 贡献与文档规范
+├── CHANGELOG.md           # 变更记录
+├── .env.example           # 环境变量占位模板（无真实值）
+├── .gitignore             # 本地配置与数据忽略规则
+├── .gitattributes         # 行尾与二进制规则
+├── .github/workflows/     # CI：docs-check.yml 运行文档检查
+├── docs/                  # 全部设计与契约文档
+│   ├── README.md          # 文档索引与阅读路径
+│   ├── adr/               # 架构决策记录
+│   ├── openapi/           # 机器可读 API 契约
+│   └── sql/               # 初始 DDL（设计基线）
+└── scripts/
+    └── check-docs.py      # 文档一致性检查（链接、错误码、端点、SQL、YAML）
+```
+
+`relay/`（Go 服务）与 `wp-plugin/`（PHP 插件）尚未创建，按 [路线图](docs/roadmap.md) 的 Phase 1、Phase 2 落地，规划见 [开发者指南](docs/development.md)。
 
 ## 当前状态
 
-文档基线已建立；iLink 通路、WordPress 插件、Relay、AI 工具和端到端流程均需按路线图实现与验收。文档不代表软件功能已经交付。
+- 文档基线与开发契约已建立：架构、权限、确认、任务、错误码、API、工具、通道、配置、可观测性。
+- **代码尚未开始**：iLink 通路、WordPress 插件、Go Relay、AI 工具和端到端流程均需按路线图实现与验收。
+- iLink 通道能力仍为待验证；未通过 IL-01…IL-07 前不进入业务开发。
+- 文档不代表软件功能已经交付；任何能力声明必须附验证证据。
 
 ## 开发原则
 
@@ -41,6 +106,16 @@ Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状�
 5. 消息去重、任务幂等、失败恢复和审计从首版纳入设计。
 6. 只有有测试证据的能力才标记为已验证。
 
+## 本地文档检查
+
+修改文档后运行：
+
+```bash
+python3 scripts/check-docs.py
+```
+
+检查项：文档头与文本卫生、相对链接、错误码登记、API 参考与 OpenAPI 一致性、AI 工具注册、初始 DDL 可执行性、ADR 索引、孤儿文档、配置项登记。PR 必须通过。
+
 ## 版本约定
 
-采用语义化版本，当前基线为 1.0.0。计划中、待验证和已实现但未验收的功能必须明确标注，不能混写为已完成。
+采用语义化版本，当前基线为 1.0.0。计划中、待验证和已实现但未验收的功能必须明确标注，不能混写为已完成。文档修订单独记录于 [CHANGELOG](CHANGELOG.md)。

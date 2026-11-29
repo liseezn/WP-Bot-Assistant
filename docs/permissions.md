@@ -1,6 +1,6 @@
 # 权限模型
 
-**版本：1.0.0**
+**版本：1.0.0｜文档修订：2026-11-29｜状态：设计基线**
 
 ## 主体与资源
 
@@ -28,7 +28,7 @@ Relay 角色只是第一道限制。最终仍须由 WordPress 当前用户的 ca
 
 推荐为 Bot 创建专用 WordPress 用户。Application Password 不是细粒度 OAuth scope；实际权限取决于关联用户角色、capabilities 和站点插件。需要更细权限时，应使用专用自定义角色并在插件端检查能力。
 
-V1.0 默认使用 Application Password 认证 WordPress 用户。不要把额外的 X-WXBot-Token 与 Application Password 混作职责不明的双重认证。
+V1.0 默认使用 Application Password 认证 WordPress 用户。不要把额外的共享密钥头（如 `X-WPBot-Token`）与 Application Password 混作职责不明的双重认证；插件请求头统一使用 `X-WPBot-*` 前缀。
 
 ## 每次操作必须验证
 

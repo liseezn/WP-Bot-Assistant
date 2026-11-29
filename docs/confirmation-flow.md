@@ -1,6 +1,6 @@
 # 高风险操作确认流程
 
-**版本：1.0.0**
+**版本：1.0.0｜文档修订：2026-11-29｜状态：设计基线**
 
 ## 原则
 
@@ -21,7 +21,7 @@ AI 可以提出操作意图，但不能通过输出 confirmed=true、自然语�
 
 PROPOSED → PENDING_CONFIRMATION → CONFIRMED → EXECUTING → SUCCEEDED
 
-PENDING_CONFIRMATION 也可转为 CANCELLED、EXPIRED 或 INVALIDATED。执行阶段可转为 RETRY_PENDING 或 FAILED。
+PENDING_CONFIRMATION 也可转为 CANCELLED、EXPIRED 或 INVALIDATED。执行阶段可转为 SUCCEEDED 或 FAILED。执行失败后的重试由任务层承担（tasks.status 进入 RETRY_WAIT），确认记录本身不再回到待确认状态，避免同一确认被重复消费。
 
 ## 确认记录
 

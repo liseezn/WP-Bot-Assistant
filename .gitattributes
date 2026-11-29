@@ -1,0 +1,31 @@
+* text=auto eol=lf
+
+# 文档、代码与脚本统一 LF
+*.md          text eol=lf
+*.yml         text eol=lf
+*.yaml        text eol=lf
+*.json        text eol=lf
+*.sql         text eol=lf
+*.go          text eol=lf
+*.php         text eol=lf
+*.sh          text eol=lf
+*.py          text eol=lf
+
+# Windows 脚本保留 CRLF
+*.bat         text eol=crlf
+*.cmd         text eol=crlf
+*.ps1         text eol=crlf
+
+# 二进制文件不做行尾转换
+*.png         binary
+*.jpg         binary
+*.jpeg        binary
+*.gif         binary
+*.webp        binary
+*.ico         binary
+*.pdf         binary
+*.zip         binary
+*.gz          binary
+*.db          binary
+*.sqlite      binary
+*.sqlite3     binary

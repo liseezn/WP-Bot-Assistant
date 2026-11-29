@@ -1,0 +1,362 @@
+# 开发者入门与本地开发指南
+
+**版本：1.0.0｜文档修订：2026-11-29｜状态：设计基线（未实现）**
+
+## 1. 文档目的与当前状态
+
+### 1.1 读者与范围
+
+本文面向准备参与 WP Bot Assistant 开发的工程师，说明仓库当前状态、规划中的目录结构、工具链要求、本地开发流程、排障入口和开发期安全约束。
+
+产品定义、架构论证和安全原则不在本文重复，遇到判断依据时请回到 [项目定义](project.md)、[系统架构](architecture.md) 和 [安全设计](security.md)。前后端接口细节见 [API 参考](api-reference.md) 与 [WordPress 插件 API 约定](wordpress-api.md)，错误分类见 [错误码](error-codes.md)。
+
+### 1.2 当前仓库状态
+
+仓库当前只有文档基线，没有产品代码；唯一已存在的代码是文档工具脚本 `scripts/check-docs.py`。下表是规划产物与真实状态的对照，不要把计划当成已完成：
+
+| 工程产物 | 当前状态 |
+|---|---|
+| Go Relay 源码与 `go.mod` | 未创建（计划中） |
+| WordPress 插件源码与插件 header | 未创建（计划中） |
+| `deploy/` 下 Docker Compose 与示例配置 | 未创建（计划中） |
+| `.env.example` | 已创建（纯占位符，未含真实值） |
+| `.gitignore`、`.gitattributes` | 已创建 |
+| 文档检查脚本与 CI | `scripts/check-docs.py` 与 `.github/workflows/docs-check.yml` 已创建 |
+| 数据库迁移脚本 | 仅有设计稿 `docs/sql/0001_init.sql`；`relay/migrations` 未创建（计划中） |
+
+因此本文命令除文档检查外都是占位示例，统一标注「代码落地后生效」。执行前先确认目标文件存在；本文不构成任何已验证的产品操作流程。
+
+### 1.3 代码落地顺序
+
+按 [路线图](roadmap.md) 的依赖顺序推进，不要跳过阶段自行并行开工：
+
+| 阶段 | 产物 | 前置条件 | 退出条件 |
+|---|---|---|---|
+| Phase 0 通道验证 | iLink 独立 Demo，不并入业务代码 | 选定并审查 SDK/协议实现 | IL-01 至 IL-07 通过，见 [iLink 验证计划](ilink-validation.md) |
+| Phase 1 WordPress 插件 | 健康检查、站点信息、文章查询、草稿创建 | Phase 0 门槛通过 | 真实测试站点集成测试通过，越权被拒绝 |
+| Phase 2 Go Relay 基础 | 身份绑定、站点注册、迁移、去重、会话、审计、WP 客户端 | Phase 1 契约可用 | 微信消息可触发只读查询，重启后状态一致 |
+| Phase 3 AI 工具与确认 | 工具注册表、JSON Schema、权限、确认状态机、任务恢复 | Phase 2 可用 | 草稿、发布确认、权限拒绝、过期确认通过 |
+| Phase 4 试运行与发布 | Docker Compose、健康检查、日志、备份恢复 | Phase 3 可用 | P0 验收全部通过 |
+
+两个必须遵守的顺序约束：
+
+1. WordPress 插件先于 Relay 落地。Relay 的 WordPress 客户端必须对着插件的真实行为写，而不是对着文档想象写；插件未定稿时，Relay 侧只允许写可丢弃的探针代码。
+2. Phase 0 未通过时暂停业务代码开发。通道能力未验证就开发业务，会把不确定性扩散到整条链路。
+
+## 2. 规划中的仓库结构
+
+### 2.1 目录树（规划中，尚未创建；已存在的项在注释中标明）
+
+```text
+wp-bot-assistant/
+├── README.md
+├── CONTRIBUTING.md
+├── CHANGELOG.md
+├── .env.example                  # 已创建：纯占位符模板
+├── .gitignore                    # 已创建
+├── .gitattributes                # 已创建：统一行尾
+├── .github/workflows/            # 已创建：docs-check
+├── go.work                       # 计划中：仅多模块时使用，见 2.3
+├── relay/
+│   ├── go.mod                    # 计划中：模块路径待定
+│   ├── cmd/
+│   │   └── wpbot-relay/          # 服务入口（main 包）
+│   ├── internal/
+│   │   ├── config/               # 配置加载、校验与 fail closed
+│   │   ├── store/                # SQLite 访问、迁移、事务
+│   │   ├── channel/              # Channel Adapter 与 iLink 适配
+│   │   ├── ai/                   # AI Provider 客户端与编排
+│   │   ├── wpclient/             # WordPress REST 客户端
+│   │   ├── tool/                 # 工具注册表与 schema 校验
+│   │   ├── confirmation/         # 确认状态机
+│   │   ├── task/                 # 任务队列、重试、恢复
+│   │   ├── audit/                # 审计事件
+│   │   ├── auth/                 # 身份绑定、站点作用域、角色
+│   │   └── httpapi/              # 面向运维的 HTTP 端点（健康检查、指标）
+│   ├── migrations/               # 版本化 SQL 迁移（只向前）
+│   └── testdata/                 # 合成测试数据
+├── wp-plugin/
+│   └── wpbot-assistant/          # PHP 插件（slug 待定）
+│       ├── includes/
+│       ├── admin/
+│       └── languages/
+├── docs/                         # 现有产品文档与开发文档
+│   ├── adr/                      # 架构决策记录（ADR-nnnn）
+│   ├── openapi/                  # 机器可读 API 契约
+│   └── sql/                      # 初始 DDL 设计稿
+├── deploy/                       # docker compose 与示例配置
+└── scripts/                      # 文档检查等开发脚本
+```
+
+除文档、脚本与被标注为“已创建”的项之外，`relay/`、`wp-plugin/`、`deploy/` 与根目录 `go.work` 都尚未创建，属规划中。
+
+### 2.2 目录用途
+
+| 路径 | 用途 | 状态 |
+|---|---|---|
+| `relay/cmd/wpbot-relay` | Relay 进程入口，只做装配与启动，不写业务规则 | 计划中 |
+| `relay/internal/*` | 按职责划分的内部包；`internal` 保证不被外部模块引用 | 计划中 |
+| `relay/migrations` | 只向前的版本化迁移；启动时检查并执行 | 计划中 |
+| `relay/testdata` | 合成夹具，禁止真实数据 | 计划中 |
+| `wp-plugin/wpbot-assistant` | 受控 REST API、WordPress 原生权限检查、安装与升级 | 计划中 |
+| `docs` | 产品、契约与运维文档；新文档必须登记到 [文档索引](README.md) | 已建立 |
+| `docs/adr` | 影响面大的技术决策留档，一决策一文件，见 [ADR 索引](adr/README.md) | 已建立（ADR-0001 至 0006） |
+| `docs/openapi` | `wpbot/v1` 的机器可读契约，与 [API 参考](api-reference.md) 对应 | 已建立（设计稿） |
+| `docs/sql` | 初始 DDL 设计稿，可执行形态，最终以 `relay/migrations` 为准 | 已建立（设计稿） |
+| `deploy` | docker compose、示例环境变量、反向代理与卷布局 | 计划中 |
+| `scripts` | 文档检查、契约校验等本地与 CI 脚本 | 文档检查脚本已存在，其余计划中 |
+| `.env.example` | 只含占位符的配置样板；真实 `.env` 永不入库 | 计划中 |
+
+### 2.3 尚未确定的工程决策
+
+- Go 模块路径待定，以未来 `go.mod` 为准；本文不预设 `github.com/...` 之类路径。
+- 根目录 `go.work` 只在 Relay 需要拆成多个模块时才需要；单一模块阶段不引入工作区，避免版本漂移。
+- 插件 slug、text domain、最低 WordPress 版本以插件 header 为准，定稿后同步到本节与 [部署指南](deployment.md)。
+- 迁移工具、镜像仓库与镜像命名待定；未定前不在文档中固定任何地址或版本号。文档检查已接入 GitHub Actions（`.github/workflows/docs-check.yml`，Python 3.12），产品代码的 CI 流水线待定。
+
+## 3. 工具链要求
+
+### 3.1 版本要求
+
+版本号以文件为准，不以本文为准；本文给出保守下限。
+
+| 工具或组件 | 最低版本 | 适用侧 | 说明 | 状态 |
+|---|---|---|---|---|
+| Go | 1.23+ | Relay | 最终以未来 `go.mod` 的 `go` 指令为准；本机版本不足时构建失败 | 计划中 |
+| PHP | 8.1+ | 插件 | 最终以插件 header 的 `Requires PHP` 为准，两者必须一致 | 计划中 |
+| WordPress | 6.x | 插件 | 需要稳定 REST API 与 Application Password 支持 | 计划中 |
+| MySQL 或 MariaDB | 5.7+ / 10.4+ | 仅 WordPress 侧 | Relay 不直连数据库，只经插件 REST API | 计划中 |
+| SQLite | 3.35+ | Relay 持久化 | 需要外键、WAL 模式与 Online Backup API | 计划中 |
+| Docker | 24+ | 本地与部署 | 镜像固定 tag，不使用 latest | 计划中 |
+| Docker Compose | v2 | 本地与部署 | 命令为 `docker compose`，不是 `docker-compose` | 计划中 |
+| Node.js | 20+ | 文档与工具链 | 仅用于文档与前端工具，不是运行时依赖 | 计划中 |
+| Python | 3.x | 文档检查 | 版本以脚本 shebang 与 CI 配置为准；CI 使用 Python 3.12 | 计划中 |
+
+另需 `git`、`curl` 与 `sqlite3` 命令行；它们只用于本地操作，不进入运行时依赖。
+
+### 3.2 跨平台差异
+
+| 差异点 | 注意事项 |
+|---|---|
+| 路径分隔 | Windows 用 `\`，macOS/Linux 用 `/`。配置项一律用正斜杠或容器内绝对路径（如 `/data/wpbot.db`）；避免盘符空格与中文路径，否则迁移与备份脚本可能解析失败 |
+| 行尾 | Windows 默认 CRLF 会破坏 shell 脚本与部分 SQL。仓库已用 `.gitattributes` 统一为 `* text=auto eol=lf`，仅 `.bat`、`.cmd`、`.ps1` 保留 CRLF；提交前仍建议跑一次 `git diff --check` |
+| 文件权限 | Windows 没有 POSIX 权限位。SQLite 文件与密钥文件在 Linux 上必须 `0600`、所在目录 `0700`；Windows 本地开发不代表满足生产权限要求，生产只按 Linux 验证 |
+| 端口占用 | 8080 常被其他服务占用。用 `HTTP_LISTEN_ADDR` 改到 `127.0.0.1:18080` 等空闲端口；默认只监听环回，不要直接监听 `0.0.0.0` |
+| 时区 | 开发机时区不影响内部逻辑。Relay 内部统一 UTC，数据库存 UTC；展示 WordPress 业务时间时用站点时区；测试断言固定按 UTC 写 |
+| 大小写敏感 | macOS 文件系统默认不区分大小写，Linux 区分。包名、文件名、import 路径必须严格一致，避免只在 CI 暴露的构建失败 |
+
+## 4. 本地开发流程
+
+以下步骤全部是设计基线，命令为占位示例，代码落地后生效。
+
+### 4.1 准备仓库与分支
+
+```bash
+git clone <repository-url> wp-bot-assistant
+cd wp-bot-assistant
+git switch -c docs/development-guide
+```
+
+- 本仓库为私有仓库，克隆 URL 由仓库 Owner 提供，不写入文档。
+- 分支前缀使用 `feat/`、`fix/`、`docs/`、`chore/`、`test/`；完整规则见 [贡献指南](../CONTRIBUTING.md)。
+- 仓库早期允许文档改动直接提交 `main`；代码落地后一律走 Pull Request，不再直接推送。
+
+### 4.2 配置与数据目录
+
+```bash
+cp .env.example .env          # 模板已存在，仅含占位符
+umask 077
+mkdir -p .local/data .local/secrets
+chmod 700 .local .local/data .local/secrets
+```
+
+- `.env`、SQLite 数据库文件、通道会话与凭据目录、备份文件必须被 `.gitignore` 忽略；`.env.example` 只放占位符并提交入库。
+- 仓库现有的 `.gitignore` 已覆盖这些路径，节选如下：
+
+```gitignore
+.env
+.env.local
+.local/
+data/
+backups/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+secrets/
+*.secret
+```
+
+- 新增本地产物（例如新通道的会话目录、调试转储）时，必须在同一次提交里补充忽略规则。
+
+- 密钥只放在本地 `.env` 或受限的 Secret 文件中（`ENCRYPTION_KEY_FILE`）；不写进代码、compose 文件、镜像或文档。文件注入时权限 `0600`，见 [配置与密钥参考](config-reference.md)。
+
+### 4.3 数据库迁移与启动
+
+```bash
+# 占位示例：二进制名与子命令以代码落地后的 CLI 为准
+go run ./cmd/wpbot-relay migrate status
+go run ./cmd/wpbot-relay migrate up
+go run ./cmd/wpbot-relay serve
+```
+
+约束（来自 [数据库设计](database-schema.md) 与 [任务、幂等与故障恢复](queue-and-recovery.md)）：
+
+- 只执行向前迁移；迁移失败立即停止服务并保留原库，不允许自动清库重来。
+- 迁移前备份；空库安装与上一版本升级必须分别验证。
+- 配置非法时进程直接退出，不进入半可用状态，见 [配置与密钥参考](config-reference.md) 第 7 节。
+
+### 4.4 健康检查与 WordPress 连通性
+
+```bash
+curl -fsS http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:8080/readyz
+```
+
+- `/healthz`：只判断进程存活与 HTTP 可响应，不查数据库、不访问 WordPress、不调用模型。
+- `/readyz`：按 database、migration、config、channel 四项检查依赖就绪；未就绪返回 503，并在 JSON 中给出逐项明细，字段与判定规则见 [可观测性](observability.md)，运行期错误码见 [错误码](error-codes.md)。
+
+连接测试站点时，凭据从受限权限的配置文件读取，不要写在命令行里（会进入 shell 历史）：
+
+```bash
+# .local/curl-wp.conf 内容形如：user = "<wp-user>:<application-password>"
+# 文件权限 0600，且被 .gitignore 忽略
+curl -fsS --config .local/curl-wp.conf \
+  https://<your-site>.example.com/wp-json/wpbot/v1/health
+```
+
+上述端点路径来自 [WordPress 插件 API 约定](wordpress-api.md)，是拟定接口，尚未实现；真实调用前先确认插件已安装并启用。
+
+### 4.5 iLink 独立 Demo
+
+- Demo 放在独立目录或独立临时仓库，不接 AI、不接 WordPress、不写业务库。
+- 凭据只经环境变量或 `0600` 文件注入，测试完立即撤销。
+- 每项测试记录 SDK 仓库、版本、许可证、commit SHA、运行环境与脱敏证据，格式见 [iLink 验证计划](ilink-validation.md)。
+- Demo 代码与凭据不并入业务仓库；结论以验证报告的 PASS/FAIL 为准，不以“能跑起来”为准。
+
+## 5. 本地 WordPress 测试环境
+
+### 5.1 环境选型
+
+二选一，不要在同一端口并行两套环境：
+
+| 方案 | 适合场景 | 优点 | 限制 |
+|---|---|---|---|
+| docker compose 自建 WordPress + 数据库 | 需要固定版本、干净环境和可重建数据 | 与 [部署指南](deployment.md) 的单机拓扑一致；可固定镜像 tag | 需要本地 Docker 与磁盘；端口冲突需改映射 |
+| wp-env | 只想快速起一个 WordPress | 官方工具链，启动快，配置少 | 具体版本映射与插件挂载行为待验证；不能替代真实 MySQL 版本验证 |
+
+两套方案都不代表生产环境，不能作为发布验收证据。
+
+### 5.2 测试站点要求
+
+- 固定 WordPress 版本，写进 compose 文件或 wp-env 配置，禁止使用 latest。
+- 创建低权限测试用户，不要用 administrator 账号。按用例给最小 capabilities：只读用例给只读角色，草稿用例才给 `edit_posts`。
+- 为该测试用户生成 Application Password。
+- 只读站点可以复用；写操作用一次性的、可随时重建的测试站点。
+- 禁止对生产站点做任何写测试，包括“只试一次”。
+- 禁用自动更新与来源不明的插件，保持环境可复现。
+- 记录 WordPress 版本、PHP 版本、数据库版本与镜像 tag，作为测试证据的一部分。
+
+### 5.3 生成 Application Password
+
+由站点管理员在 WordPress 后台手动生成，全程不经过聊天、issue 或日志：
+
+1. 用专用的低权限测试用户登录测试站点后台，不要用管理员账号生成后共享。
+2. 进入“用户 → 个人资料 → 应用程序密码”。
+3. 输入用途名称，例如 `wpbot-local-dev`，然后生成。
+4. 口令只显示一次，立即保存到本地受限文件（`0600`）或密码管理器。
+5. 不通过聊天发送，不贴进 issue/PR，不写入 `.env.example`，不截图，不打印到日志。
+6. 泄露或不再需要时，回到同一页面撤销该密码，并检查审计记录里有无异常请求。
+7. 非 HTTPS 的本地环境能否生成应用程序密码取决于 WordPress 版本与站点配置，该行为待验证；以官方文档为准，不为了本地调试关闭站点安全配置。
+
+注意：Application Password 不是细粒度 OAuth scope，实际权限等于该 WordPress 用户的角色与 capabilities，见 [权限模型](permissions.md)。
+
+## 6. 常用命令
+
+除文档检查脚本已存在外，其余命令都是占位示例，代码落地后生效；命令中的包路径与构建标签名以实际实现为准。
+
+| 目标 | 命令 | 状态 |
+|---|---|---|
+| 构建 Relay | `go build -o bin/wpbot-relay ./cmd/wpbot-relay` | 代码落地后生效 |
+| 单元测试 | `go test ./...` | 代码落地后生效 |
+| 集成测试 | `go test -tags=integration ./...` | 代码落地后生效 |
+| Go 静态检查 | `golangci-lint run ./...` | 代码落地后生效 |
+| PHP 语法检查 | `find wp-plugin -name '*.php' -print0 \| xargs -0 -n1 php -l` | 代码落地后生效 |
+| 数据库迁移（up） | `go run ./cmd/wpbot-relay migrate up` | 代码落地后生效 |
+| 迁移状态 | `go run ./cmd/wpbot-relay migrate status` | 代码落地后生效 |
+| 启动服务 | `go run ./cmd/wpbot-relay serve` | 代码落地后生效 |
+| 容器启动 | `docker compose -f deploy/docker-compose.yml up -d` | 代码落地后生效 |
+| 查看日志 | `docker compose -f deploy/docker-compose.yml logs -f relay` | 代码落地后生效 |
+| 文档检查 | `python3 scripts/check-docs.py` | 已存在，当前可运行 |
+
+## 7. 调试与排障
+
+### 7.1 日志与 request_id
+
+- 等级取 `debug`、`info`、`warn`、`error`，默认 `info`；本地排障可临时开 `debug`，提交前恢复。
+- 默认 `LOG_FORMAT=json`，便于检索；人读模式只用于本地。
+- 每个入站事件生成一个 `request_id`，在日志、任务记录、审计事件和发往插件的 `X-WPBot-Request-Id` 请求头中透传。排障时先拿 `request_id` 反查整条链路，不要凭时间戳猜。
+- 微信侧只回用户可理解的提示；内部错误码与 `request_id` 用于排障，映射关系见 [错误码](error-codes.md)。
+- 日志默认不记录完整消息正文、`Authorization` 头、Application Password、`AI_API_KEY`。调试日志必须脱敏，见 [安全设计](security.md) 与 [隐私与数据保留](privacy-and-retention.md)。
+
+字段与采集要求的详细约定见 [可观测性](observability.md)。
+
+### 7.2 SQLite 检查
+
+```bash
+sqlite3 .local/data/wpbot.db 'PRAGMA foreign_key_check;'   # 期望无输出
+sqlite3 .local/data/wpbot.db 'PRAGMA integrity_check;'     # 期望 ok
+sqlite3 .local/data/wpbot.db 'PRAGMA journal_mode;'        # DB_WAL_ENABLED=true 时期望 wal
+```
+
+- `foreign_keys` 与 `busy_timeout` 是连接级设置，命令行默认未开启；判断实际生效值以应用启动日志为准。
+- 备份使用 SQLite Online Backup API 或一致性快照，不能只复制单一数据库文件而忽略 WAL。
+- 服务运行时不要用命令行直接改业务数据，排障优先读审计与任务表。
+
+### 7.3 常见失败对照
+
+| 现象 | 常见原因 | 先查哪里 | 不要做 |
+|---|---|---|---|
+| 401 认证失败 | Application Password 失效、WordPress 用户被删或改密 | 插件健康检查端点；Relay 侧站点凭据引用；错误码 `WP_AUTH_FAILED`、`SITE_CREDENTIALS_INVALID` | 不要自动重试，不要临时放宽认证 |
+| 403 能力不足 | WordPress 用户缺 capability，或 Relay 角色不允许该工具 | [权限模型](permissions.md) 的逐次校验清单；测试用户角色；审计记录 | 不要用管理员账号“先跑通” |
+| 409 幂等冲突 | 同一幂等键提交了不同参数 | `tasks` 表的幂等键与参数摘要；`TASK_CONFLICT`、`WP_IDEMPOTENCY_CONFLICT` | 不要换新幂等键重发以绕过冲突 |
+| 429 限流 | 模型服务或插件侧限流 | `Retry-After`；退避配置 `TASK_BACKOFF_BASE_MS`；对应日志 | 不要压测式重试或降低限流阈值 |
+| SSRF 被拒 | 站点地址指向环回、私网、链路本地、云元数据或非 HTTPS | `SSRF_ALLOW_PRIVATE_NETWORKS` 当前值；站点登记地址；`SITE_SSRF_BLOCKED` | 不要为本地联调长期打开私网开关 |
+| 确认过期 | 超过 `CONFIRMATION_TTL_SECONDS` 未确认 | 确认记录的 `expires_at` 与状态；`CONFIRM_EXPIRED` | 不要复用旧确认码或重放请求 |
+| 任务 NEEDS_RECONCILIATION | 执行中断，远端结果不确定 | `tasks` 与 `audit_events`；目标站点真实状态；`TASK_NEEDS_RECONCILIATION` | 不要盲目重发写请求 |
+| 启动即退出 | 配置缺失或非法 | 启动日志中的校验失败项；`CFG_INVALID` | 不要注释掉校验或写死默认密钥 |
+
+## 8. 测试数据与环境隔离
+
+- 夹具只用合成数据：虚构站点、虚构文章、虚构用户。禁止把真实用户数据、真实文章正文、生产凭据写进夹具、快照或日志。
+- 测试站点与生产站点物理分离；集成测试在 `APP_ENV=prod` 下默认拒绝执行。
+- 用例编号沿用 [测试与验收计划](testing.md) 的 T-001 至 T-015；新增用例先登记再写代码。
+- 需要真实 WordPress 或真实通道的测试必须显式开关（环境变量或构建标签），默认跳过，避免 CI 误连外部站点。
+- 测试结束后清理 SQLite、上传目录与临时凭据文件，避免残留正文和密钥。
+- 测试证据只记录脱敏后的结论与请求标识，不粘贴原始响应正文。
+
+## 9. 开发安全红线
+
+以下八条是硬约束，任何“先这样、以后修”的例外都不接受：
+
+1. 凭据不入库、不入日志、不进模型上下文。iLink 凭据、Application Password、`AI_API_KEY` 只经环境变量或 Secret 文件注入。
+2. 不绕过服务端授权。不为了让流程跑通而临时放宽 capability、站点作用域或角色检查。
+3. 不在客户端或模型侧伪造 `confirmed`。确认只能由 Relay 服务端状态机签发与消费。
+4. 不给模型新增未登记工具。工具必须先进入白名单与 [AI 工具契约](ai-tools.md) 的 JSON Schema，再写实现。
+5. 不使用 latest 镜像或浮动版本。本地与部署都固定 tag，升级走显式变更。
+6. 不执行模型生成的 SQL、Shell、PHP 或任意 URL。
+7. 不把 `SSRF_ALLOW_PRIVATE_NETWORKS` 当成本地联调的默认开关。
+8. 不提交含真实站点 URL、微信号、密钥或完整日志的截图与测试报告。
+
+## 10. 提交前自检
+
+提交与开 PR 的完整要求见 [贡献指南](../CONTRIBUTING.md)。合并前至少自查：
+
+- [ ] 改动范围与提交信息一致，一个提交一个主题
+- [ ] 未提交 `.env`、SQLite 文件、通道会话文件或任何真实凭据
+- [ ] 新增或调整的文档已登记到 [文档索引](README.md) 与根 [README](../README.md)
+- [ ] 状态标签没有夸大：未验证的能力仍标「计划中」或「待验证」
+- [ ] 涉及契约（API、工具 schema、错误码）的改动已同步对应文档
+- [ ] 行为改动补了 T-xxx 用例，或说明了为何不需要
+- [ ] `python3 scripts/check-docs.py` 通过
+- [ ] 通读一遍 `git diff`：行尾无多余空格、文件以单个换行结尾、代码块标注语言

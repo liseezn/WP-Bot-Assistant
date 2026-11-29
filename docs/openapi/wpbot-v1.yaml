@@ -1,0 +1,1171 @@
+openapi: 3.1.0
+info:
+  title: WP Bot Assistant — WordPress 插件 REST API
+  version: 1.0.0
+  summary: 微信 Bot 的受控 WordPress 操作接口（设计基线，尚未实现）
+  description: |
+    `wpbot/v1` 契约，与 `docs/api-reference.md` 一一对应。所有端点均为设计基线，
+    插件尚未实现。错误响应统一使用 `Error` 结构；写操作必须携带 `Idempotency-Key`。
+
+    - 认证：HTTPS + HTTP Basic（WordPress 用户名 + Application Password）。
+    - 版本：路径版本 `/wp-json/wpbot/v1`；v1 冻结后仅允许向后兼容新增。
+    - 幂等：同键同请求体返回首次响应并带 `Idempotent-Replayed: true`。
+  contact:
+    name: WP Bot Assistant 项目
+    url: https://github.com/liseezn/WP-Bot-Assistant
+servers:
+  - url: https://{site_url}/wp-json/wpbot/v1
+    description: 目标 WordPress 站点
+    variables:
+      site_url:
+        default: example.com
+        description: 站点主机名（必须为 HTTPS）
+security:
+  - basicAuth: []
+tags:
+  - name: 连接与发现
+    description: 连通性、站点信息与能力发现
+  - name: 文章
+    description: 文章查询与写入
+  - name: 评论
+    description: 评论查询与审核
+  - name: 事件
+    description: 供 Relay 轮询的站点事件
+paths:
+  /health:
+    get:
+      tags: [连接与发现]
+      operationId: getHealth
+      summary: 连接与版本检查
+      description: 需认证，避免向匿名请求泄露站点组件版本。
+      responses:
+        '200':
+          description: 插件可用
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /site:
+    get:
+      tags: [连接与发现]
+      operationId: getSite
+      summary: 站点信息
+      description: 返回站点 URL、时区与版本，用于 Relay 侧站点身份校验。
+      responses:
+        '200':
+          description: 站点信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Site'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /capabilities:
+    get:
+      tags: [连接与发现]
+      operationId: getCapabilities
+      summary: 能力发现
+      description: 返回当前用户的 capability、可编辑 post type、特性开关与真实上限。
+      responses:
+        '200':
+          description: 能力清单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Capabilities'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /posts:
+    get:
+      tags: [文章]
+      operationId: listPosts
+      summary: 文章列表
+      parameters:
+        - name: type
+          in: query
+          required: false
+          description: post type 名，必须在 /capabilities 的 post_types 中
+          schema:
+            type: string
+            default: post
+            maxLength: 32
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            default: any
+            enum: [draft, pending, publish, private, future, trash, any]
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: per_page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: orderby
+          in: query
+          required: false
+          schema:
+            type: string
+            default: date
+            enum: [date, modified, id]
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            default: desc
+            enum: [asc, desc]
+        - name: author
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: 文章列表（不含正文）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    post:
+      tags: [文章]
+      operationId: createPost
+      summary: 创建草稿
+      description: 只允许创建 `draft` 或 `pending`；发布必须走 `/posts/{id}/publish`。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostCreateRequest'
+      responses:
+        '201':
+          description: 草稿已创建
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/Idempotent-Replayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /posts/{id}:
+    parameters:
+      - $ref: '#/components/parameters/PostId'
+    get:
+      tags: [文章]
+      operationId: getPost
+      summary: 文章详情
+      responses:
+        '200':
+          description: 文章详情（含正文）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    patch:
+      tags: [文章]
+      operationId: updatePost
+      summary: 更新文章
+      description: |
+        只更新非发布字段。请求体出现 `status=publish|future|private` 时返回
+        `409 WP_INVALID_STATUS_TRANSITION`。可用 `X-WPBot-Expected-Version` 做乐观并发校验。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/ExpectedVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostUpdateRequest'
+      responses:
+        '200':
+          description: 更新后的文章
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /posts/{id}/publish:
+    parameters:
+      - $ref: '#/components/parameters/PostId'
+    post:
+      tags: [文章]
+      operationId: publishPost
+      summary: 发布或定时发布
+      description: |
+        高风险操作。Relay 必须在调用前完成服务端确认；插件只做 capability 检查与执行。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishRequest'
+      responses:
+        '200':
+          description: 已发布或已排期
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /posts/{id}/trash:
+    parameters:
+      - $ref: '#/components/parameters/PostId'
+    post:
+      tags: [文章]
+      operationId: trashPost
+      summary: 移入回收站
+      description: 高风险操作；V1.0 不支持物理删除（`force_delete` 必须为 false）。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrashRequest'
+      responses:
+        '200':
+          description: 已移入回收站
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrashResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /comments:
+    get:
+      tags: [评论]
+      operationId: listComments
+      summary: 评论列表
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            default: hold
+            enum: [hold, approve, spam, trash, all]
+        - name: post
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: per_page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: 评论列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /comments/{id}:
+    parameters:
+      - $ref: '#/components/parameters/CommentId'
+    get:
+      tags: [评论]
+      operationId: getComment
+      summary: 评论详情
+      responses:
+        '200':
+          description: 评论详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /comments/{id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/CommentId'
+    post:
+      tags: [评论]
+      operationId: approveComment
+      summary: 批准评论
+      description: 天然幂等：已批准再调用返回 `changed: false` 与 200。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              maxProperties: 0
+      responses:
+        '200':
+          description: 审核结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentStatusResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /comments/{id}/spam:
+    parameters:
+      - $ref: '#/components/parameters/CommentId'
+    post:
+      tags: [评论]
+      operationId: spamComment
+      summary: 标记垃圾评论
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              maxProperties: 0
+      responses:
+        '200':
+          description: 审核结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentStatusResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /comments/{id}/trash:
+    parameters:
+      - $ref: '#/components/parameters/CommentId'
+    post:
+      tags: [评论]
+      operationId: trashComment
+      summary: 删除（回收）评论
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              maxProperties: 0
+      responses:
+        '200':
+          description: 审核结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentStatusResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /events:
+    get:
+      tags: [事件]
+      operationId: listEvents
+      summary: 站点事件轮询
+      description: 返回当前用户可见、且 `occurred_at > since` 的事件。事件不保证恰好一次，Relay 必须按 event_id 去重。
+      parameters:
+        - name: since
+          in: query
+          required: false
+          description: ISO 8601 UTC；默认 24 小时前
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: types
+          in: query
+          required: false
+          description: 逗号分隔的事件类型
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 事件列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+components:
+  securitySchemes:
+    basicAuth:
+      type: http
+      scheme: basic
+      description: WordPress 用户名 + Application Password
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 1–128 字符，`[A-Za-z0-9._:-]`
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: '^[A-Za-z0-9._:-]+$'
+    RequestId:
+      name: X-WPBot-Request-Id
+      in: header
+      required: false
+      description: 客户端追踪 ID；插件未收到时自行生成
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+    ExpectedVersion:
+      name: X-WPBot-Expected-Version
+      in: header
+      required: false
+      description: 期望的 `modified_gmt`，用于乐观并发校验
+      schema:
+        type: string
+        format: date-time
+    PostId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    CommentId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+  headers:
+    X-Request-Id:
+      description: 追踪 ID，与错误体 `request_id` 一致
+      schema:
+        type: string
+    Idempotent-Replayed:
+      description: 为 true 时表示本次是幂等重放
+      schema:
+        type: boolean
+    Retry-After:
+      description: 429 时的建议等待秒数
+      schema:
+        type: integer
+        minimum: 1
+  responses:
+    BadRequest:
+      description: 参数非法（`WP_INVALID_PARAM` / `WP_UNKNOWN_FIELD`）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: 认证失败（`WP_AUTH_FAILED`）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: 权限不足（`WP_CAPABILITY_DENIED`）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: 对象不存在或不可见（`WP_OBJECT_NOT_FOUND`）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: 状态、幂等或并发冲突（`WP_IDEMPOTENCY_CONFLICT`、`WP_INVALID_STATUS_TRANSITION`、`WP_VERSION_CONFLICT`、`WP_POST_LOCKED`）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    PayloadTooLarge:
+      description: 请求体或字段超限（`WP_BODY_TOO_LARGE`）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RateLimited:
+      description: 触发限流（`WP_RATE_LIMITED`）
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/Retry-After'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotImplemented:
+      description: 能力未开放（`WP_NOT_SUPPORTED`）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BadGateway:
+      description: WordPress 内部错误（`WP_UPSTREAM_ERROR`）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required: [code, message, request_id, retryable]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          description: 稳定错误码，见 docs/error-codes.md
+          examples: [WP_CAPABILITY_DENIED]
+        message:
+          type: string
+          description: 面向开发者的中文简述，不含凭据与正文
+        request_id:
+          type: string
+          description: 全链路追踪 ID
+        retryable:
+          type: boolean
+          description: 是否允许自动重试
+        details:
+          type: object
+          description: 白名单结构化补充信息
+          additionalProperties: true
+    Pagination:
+      type: object
+      required: [page, per_page, total, total_pages]
+      additionalProperties: false
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        per_page:
+          type: integer
+          minimum: 1
+          maximum: 50
+        total:
+          type: integer
+          minimum: 0
+        total_pages:
+          type: integer
+          minimum: 0
+    Author:
+      type: object
+      required: [id, display_name]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        display_name:
+          type: string
+    Term:
+      type: object
+      required: [id, name]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+    PostStatus:
+      type: string
+      enum: [draft, pending, publish, private, future, trash]
+    PostSummary:
+      type: object
+      required: [id, type, status, title, slug, link, edit_link, author, date_gmt, modified_gmt, site_timezone, content_truncated]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        type:
+          type: string
+          maxLength: 32
+        status:
+          $ref: '#/components/schemas/PostStatus'
+        title:
+          type: string
+        slug:
+          type: string
+        excerpt:
+          type: string
+        link:
+          type: string
+          format: uri
+        edit_link:
+          type: string
+          format: uri
+        author:
+          $ref: '#/components/schemas/Author'
+        date_gmt:
+          type: string
+          format: date-time
+        modified_gmt:
+          type: string
+          format: date-time
+        site_timezone:
+          type: string
+        content_truncated:
+          type: boolean
+    Post:
+      allOf:
+        - $ref: '#/components/schemas/PostSummary'
+        - type: object
+          required: [content_format, content, categories, tags]
+          properties:
+            content_format:
+              type: string
+              enum: [html, blocks]
+            content:
+              type: string
+              maxLength: 20000
+            categories:
+              type: array
+              maxItems: 20
+              items:
+                $ref: '#/components/schemas/Term'
+            tags:
+              type: array
+              maxItems: 30
+              items:
+                $ref: '#/components/schemas/Term'
+    PostList:
+      type: object
+      required: [items, pagination]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PostSummary'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+    PostCreateRequest:
+      type: object
+      required: [title, content]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          default: post
+          maxLength: 32
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        content:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        excerpt:
+          type: string
+          maxLength: 500
+        slug:
+          type: string
+          maxLength: 200
+        status:
+          type: string
+          enum: [draft, pending]
+          default: draft
+        content_format:
+          type: string
+          enum: [html, blocks]
+          default: html
+        categories:
+          type: array
+          maxItems: 20
+          items:
+            type: integer
+            minimum: 1
+        tags:
+          type: array
+          maxItems: 30
+          items:
+            type: integer
+            minimum: 1
+    PostUpdateRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      description: 发布相关字段不在白名单内，必须使用 /posts/{id}/publish
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        content:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        excerpt:
+          type: string
+          maxLength: 500
+        slug:
+          type: string
+          maxLength: 200
+        content_format:
+          type: string
+          enum: [html, blocks]
+        categories:
+          type: array
+          maxItems: 20
+          items:
+            type: integer
+            minimum: 1
+        tags:
+          type: array
+          maxItems: 30
+          items:
+            type: integer
+            minimum: 1
+    PublishRequest:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [publish, future]
+        date_gmt:
+          type: string
+          format: date-time
+          description: status 为 future 时必填，且至少晚于当前 UTC 时间 60 秒
+    TrashRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        force_delete:
+          type: boolean
+          default: false
+          description: V1.0 只接受 false
+    TrashResult:
+      type: object
+      required: [id, status, changed, modified_gmt]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        status:
+          $ref: '#/components/schemas/PostStatus'
+        changed:
+          type: boolean
+        modified_gmt:
+          type: string
+          format: date-time
+    CommentStatus:
+      type: string
+      enum: [hold, approve, spam, trash]
+    Comment:
+      type: object
+      required: [id, post_id, author_name, author_email_masked, content, content_truncated, status, date_gmt, site_timezone]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        post_id:
+          type: integer
+          minimum: 1
+        post_title:
+          type: string
+        parent_id:
+          type: integer
+          minimum: 0
+        author_name:
+          type: string
+        author_email_masked:
+          type: string
+          description: 永远脱敏，如 a***@example.com
+        content:
+          type: string
+          maxLength: 500
+        content_truncated:
+          type: boolean
+        status:
+          $ref: '#/components/schemas/CommentStatus'
+        link:
+          type: string
+          format: uri
+        date_gmt:
+          type: string
+          format: date-time
+        site_timezone:
+          type: string
+    CommentList:
+      type: object
+      required: [items, pagination]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Comment'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+    CommentStatusResult:
+      type: object
+      required: [id, status, changed]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        status:
+          $ref: '#/components/schemas/CommentStatus'
+        changed:
+          type: boolean
+        date_gmt:
+          type: string
+          format: date-time
+    Health:
+      type: object
+      required: [ok, plugin_version, api_version, wp_version, php_version, db_ok, server_time_gmt]
+      additionalProperties: false
+      properties:
+        ok:
+          type: boolean
+        plugin_version:
+          type: string
+        api_version:
+          type: string
+          examples: [wpbot/v1]
+        wp_version:
+          type: string
+        php_version:
+          type: string
+        db_ok:
+          type: boolean
+        server_time_gmt:
+          type: string
+          format: date-time
+        supported_api_versions:
+          type: array
+          items:
+            type: string
+    Site:
+      type: object
+      required: [name, url, home_url, wp_version, plugin_version, api_version, timezone, locale, permalink_structure, https, multisite, server_time_gmt]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+        home_url:
+          type: string
+          format: uri
+        wp_version:
+          type: string
+        plugin_version:
+          type: string
+        api_version:
+          type: string
+        timezone:
+          type: string
+          description: IANA 时区名，如 Asia/Shanghai
+        locale:
+          type: string
+        permalink_structure:
+          type: string
+        https:
+          type: boolean
+        multisite:
+          type: boolean
+        server_time_gmt:
+          type: string
+          format: date-time
+    Capabilities:
+      type: object
+      required: [user, post_types, features, limits]
+      additionalProperties: false
+      properties:
+        user:
+          type: object
+          required: [id, display_name, roles, can]
+          additionalProperties: false
+          properties:
+            id:
+              type: integer
+              minimum: 1
+            display_name:
+              type: string
+            roles:
+              type: array
+              items:
+                type: string
+            can:
+              type: object
+              description: capability 名到布尔值的映射
+              additionalProperties:
+                type: boolean
+        post_types:
+          type: array
+          items:
+            type: object
+            required: [name, label, rest_base, rest_enabled, supports_editor, capabilities]
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+              label:
+                type: string
+              rest_base:
+                type: string
+              rest_enabled:
+                type: boolean
+              supports_editor:
+                type: boolean
+              capabilities:
+                type: object
+                required: [create, edit, publish, delete]
+                additionalProperties: false
+                properties:
+                  create:
+                    type: string
+                  edit:
+                    type: string
+                  publish:
+                    type: string
+                  delete:
+                    type: string
+        features:
+          type: object
+          required: [comments, blocks, media_upload, idempotency]
+          additionalProperties: false
+          properties:
+            comments:
+              type: boolean
+            blocks:
+              type: boolean
+            media_upload:
+              type: boolean
+            idempotency:
+              type: boolean
+        limits:
+          type: object
+          required: [max_per_page, max_body_bytes, content_max_chars]
+          additionalProperties: false
+          properties:
+            max_per_page:
+              type: integer
+              minimum: 1
+            max_body_bytes:
+              type: integer
+              minimum: 1024
+            content_max_chars:
+              type: integer
+              minimum: 1000
+    Event:
+      type: object
+      required: [event_id, type, object, summary, occurred_at]
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+        type:
+          type: string
+          enum: [comment.pending, comment.approved, comment.spam, comment.trash, post.updated, post.published, site.health]
+        object:
+          type: object
+          required: [type, id]
+          additionalProperties: false
+          properties:
+            type:
+              type: string
+              enum: [post, comment, site]
+            id:
+              type: integer
+              minimum: 0
+            post_id:
+              type: integer
+              minimum: 1
+        summary:
+          type: string
+          maxLength: 200
+        occurred_at:
+          type: string
+          format: date-time
+    EventList:
+      type: object
+      required: [items, next_since]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        next_since:
+          type: string
+          format: date-time

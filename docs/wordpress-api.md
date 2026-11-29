@@ -1,6 +1,8 @@
 # WordPress 插件 API 约定
 
-**版本：1.0.0｜设计建议，尚未代表实际实现**
+**版本：1.0.0｜文档修订：2026-11-29｜状态：设计建议，尚未代表实际实现**
+
+本文只保留设计原则与职责边界。端点参数、响应结构、错误码与幂等语义以 [API 参考](api-reference.md) 和 [OpenAPI 规范](openapi/wpbot-v1.yaml) 为准；两者必须与本文同时演进。
 
 ## 插件职责
 
@@ -10,20 +12,25 @@
 
 wpbot/v1
 
-| 方法 | 路径 | 用途 |
-|---|---|---|
-| GET | /wp-json/wpbot/v1/health | 连接与版本检查 |
-| GET | /wp-json/wpbot/v1/site | 站点信息、时区和能力 |
-| GET | /wp-json/wpbot/v1/posts | 文章列表 |
-| GET | /wp-json/wpbot/v1/posts/{id} | 文章详情 |
-| POST | /wp-json/wpbot/v1/posts | 创建草稿 |
-| PATCH | /wp-json/wpbot/v1/posts/{id} | 更新文章 |
-| POST | /wp-json/wpbot/v1/posts/{id}/publish | 发布文章 |
-| GET | /wp-json/wpbot/v1/comments | 评论列表 |
-| POST | /wp-json/wpbot/v1/comments/{id}/approve | 审核评论 |
-| POST | /wp-json/wpbot/v1/comments/{id}/spam | 标记垃圾评论 |
+| 方法 | 路径 | 用途 | 是否有详细契约 |
+|---|---|---|---|
+| GET | /wp-json/wpbot/v1/health | 连接与版本检查 | 是 |
+| GET | /wp-json/wpbot/v1/site | 站点信息、时区和版本 | 是 |
+| GET | /wp-json/wpbot/v1/capabilities | 当前用户能力、post type、真实上限 | 是 |
+| GET | /wp-json/wpbot/v1/posts | 文章列表 | 是 |
+| POST | /wp-json/wpbot/v1/posts | 创建草稿 | 是 |
+| GET | /wp-json/wpbot/v1/posts/{id} | 文章详情 | 是 |
+| PATCH | /wp-json/wpbot/v1/posts/{id} | 更新文章（不含发布） | 是 |
+| POST | /wp-json/wpbot/v1/posts/{id}/publish | 发布或定时发布 | 是 |
+| POST | /wp-json/wpbot/v1/posts/{id}/trash | 移入回收站 | 是 |
+| GET | /wp-json/wpbot/v1/comments | 评论列表 | 是 |
+| GET | /wp-json/wpbot/v1/comments/{id} | 评论详情 | 是 |
+| POST | /wp-json/wpbot/v1/comments/{id}/approve | 批准评论 | 是 |
+| POST | /wp-json/wpbot/v1/comments/{id}/spam | 标记垃圾评论 | 是 |
+| POST | /wp-json/wpbot/v1/comments/{id}/trash | 删除（回收）评论 | 是 |
+| GET | /wp-json/wpbot/v1/events | 站点事件轮询（供 Relay 主动拉取） | 是 |
 
-以上是拟定接口，不代表端点已经存在。
+以上是拟定接口，不代表端点已经存在。逐端点的参数、响应、错误码、幂等与上限见 [API 参考](api-reference.md)；稳定错误码见 [错误码目录](error-codes.md)。
 
 ## 认证与授权
 
@@ -35,7 +42,7 @@ wpbot/v1
 
 ## 请求约定
 
-JSON 请求体；限制 body size；写操作支持 Idempotency-Key；分页设置最大上限；返回稳定错误 code、简短 message 和 request_id；日期返回 ISO 8601 并提供站点时区。
+JSON 请求体；限制 body size；写操作**必须**携带 `Idempotency-Key`（同键同请求体返回首次结果，不同请求体返回冲突）；分页设置最大上限；错误返回稳定 code、简短 message 和 request_id；日期返回 ISO 8601 并提供站点时区。完整约定见 [API 参考](api-reference.md) 第 1 节。
 
 ## CPT 与说说
 

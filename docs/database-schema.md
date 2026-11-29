@@ -1,6 +1,6 @@
 # 数据库设计（SQLite）
 
-**版本：1.0.0｜逻辑模型，最终 DDL 以迁移文件为准**
+**版本：1.0.0｜文档修订：2026-11-29｜状态：设计基线（最终 DDL 以迁移文件为准）**
 
 ## 设计原则
 
@@ -17,7 +17,7 @@
 - conversations：principal、可选 site_id 和会话状态。
 - tasks：site_id、user_id、动作、参数 JSON、参数摘要、状态、幂等键、重试次数和错误码。
 - confirmations：任务、principal、site_id、动作、目标、参数摘要、状态、过期和消费时间。
-- audit_events：操作者、principal、site_id、任务、事件类型、结果、安全元数据和时间。
+- audit_events：操作者、principal、site_id、任务、目标对象（target_type/target_id）、事件类型、结果、安全元数据和时间。
 
 ## 索引与约束
 
