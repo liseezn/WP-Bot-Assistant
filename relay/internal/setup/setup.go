@@ -532,16 +532,7 @@ func (s *Server) audit(ctx context.Context, eventType string, siteID *int64, met
 // defaultLogin 使用真实 iLink SDK 扫码登录并保存 0600 凭据。
 func defaultLogin(credentialFile string) LoginFunc {
 	return func(ctx context.Context, onQR func(scanURL, qrCode string)) error {
-		session, err := channel.StartIlinkLogin(ctx)
-		if err != nil {
-			return err
-		}
-		onQR(session.URL, session.QRCode)
-		token, err := session.Wait(ctx)
-		if err != nil {
-			return err
-		}
-		return channel.SaveIlinkToken(credentialFile, token)
+		return channel.LoginAndSave(ctx, credentialFile, onQR)
 	}
 }
 

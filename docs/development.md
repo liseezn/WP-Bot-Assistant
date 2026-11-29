@@ -16,7 +16,7 @@
 
 | 工程产物 | 当前状态 |
 |---|---|
-| Go Relay 源码与 `go.mod` | 已创建（config、store 仓储、迁移、wpclient、relay 业务层、AI 编排、工具注册表、Channel Adapter 接口与 Bridge、确认状态机、任务队列与 Worker、评论审核、站点事件轮询、审计、CLI；320 个 Go 顶层测试） |
+| Go Relay 源码与 `go.mod` | 已创建（config、store 仓储、迁移、wpclient、relay 业务层、AI 编排、工具注册表、Channel Adapter 接口与 Bridge、确认状态机、任务队列与 Worker、评论审核、站点事件轮询、审计、CLI；321 个 Go 顶层测试） |
 | WordPress 插件源码与插件 header | 已创建（15 个端点 + 按用户限流，59 个契约测试；未在真实站点验收） |
 | `deploy/` 下 Dockerfile 与 Docker Compose | 已创建（单机 Compose + 健康检查；未在生产环境验收） |
 | `.env.example` | 已创建（纯占位符，未含真实值） |
@@ -379,7 +379,7 @@ printf '%s\n' '{"event_id":"evt_1","schema_version":"1.0","event_type":"message.
 | 目标 | 命令 | 状态 |
 |---|---|---|
 | 构建 Relay | `cd relay && go build -o bin/wpbot-relay ./cmd/wpbot-relay` | 可运行 |
-| Go 单元测试 | `cd relay && go test ./...` | 可运行（320 个顶层测试） |
+| Go 单元测试 | `cd relay && go test ./...` | 可运行（321 个顶层测试） |
 | Go 格式检查 | `cd relay && test -z "$(gofmt -l .)"` | 可运行（CI 同款） |
 | Go 静态检查 | `cd relay && go vet ./...` | 可运行 |
 | 集成测试 | `cd relay && go test -tags=integration ./...` | 计划中 |
@@ -387,6 +387,7 @@ printf '%s\n' '{"event_id":"evt_1","schema_version":"1.0","event_type":"message.
 | PHP 契约测试 | `php wp-plugin/wpbot-assistant/tests/run-tests.php` | 可运行 |
 | 数据库迁移（up） | `cd relay && go run ./cmd/wpbot-relay migrate up` | 可运行 |
 | 迁移状态 | `cd relay && go run ./cmd/wpbot-relay migrate status` | 可运行 |
+| 构建插件 zip | `bash scripts/build-plugin-zip.sh` | 可运行（输出 `dist/wpbot-assistant-<version>.zip`） |
 | 启动服务（容器入口） | `cd relay && go run ./cmd/wpbot-relay up` | 可运行（首次生成密钥文件 + 迁移 + 启动） |
 | 启动服务（手动） | `cd relay && go run ./cmd/wpbot-relay serve` | 可运行（需先迁移 + 密钥；同时启动任务 Worker） |
 | 首次安装向导 | 浏览器打开 `http://127.0.0.1:8080/setup` | 可运行（无用户时自动启用；本地无 `/data` 时设 `SETUP_TOKEN_FILE=/tmp/wpbot-setup-token`） |
