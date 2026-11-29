@@ -27,6 +27,20 @@
 
 ## 未发布（Unreleased）
 
+### Added — 插件 ZIP 安装包与 CI 发布（2026-11-29）
+
+- 新增 `scripts/build-plugin-zip.sh`：按插件 header 版本打包为 `dist/wpbot-assistant-<version>.zip`（排除 tests；无 `zip` 时用 Python zipfile）。
+- 新增 `plugin-zip` 工作流：tag 发布时构建 zip、上传 artifact，并自动附加到 GitHub Release；`dist/` 加入 .gitignore。
+- `v0.0.1` Release 已附加 `wpbot-assistant-0.4.1.zip`，可直接在 WordPress 后台「上传插件」安装。
+
+### Added — 管理台 iLink 二维码登录（2026-11-29）
+
+- `/admin` 新增 iLink 区域：获取二维码、轮询扫码状态、显示凭据/通道状态；扫码成功后凭据写入 0600 文件。
+- 新增接口：`GET /admin/api/ilink/status`、`POST /admin/api/ilink/login`（登录 + CSRF）、`GET /admin/api/ilink/login/{id}`。
+- 管理台登录与安装向导共用 `channel.LoginAndSave`，避免两套登录实现漂移；适配器启停仍需设置 `ILINK_SDK` 并重启（页面有提示）。
+- 新增 1 个 Go 测试（合计 321）：iLink 状态鉴权、CSRF 要求、二维码会话轮询。
+
+
 ### Added — 运行配置热更新（2026-11-29）
 
 - 新增 `internal/settings`：环境变量为基线、`app_settings` 覆盖值在启动时加载并校验；保存时先构建候选运行快照，校验通过才落库并原子切换，失败不改变现有配置。

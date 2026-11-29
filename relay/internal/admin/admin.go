@@ -15,13 +15,18 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/adminauth"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/settings"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
 )
+
+// LoginFunc 执行一次 iLink 扫码登录：拿到二维码后回调 onQR，再阻塞到确认或失败。
+type LoginFunc func(ctx context.Context, onQR func(scanURL, qrCode string)) error
 
 // Options 是管理台的依赖。
 type Options struct {
@@ -30,6 +35,23 @@ type Options struct {
 	Manager *settings.Manager
 	Logger  *slog.Logger
 	Now     func() time.Time
+
+	// IlinkLogin 为空表示未编译/未启用 iLink 登录（接口返回 503）。
+	IlinkLogin         LoginFunc
+	IlinkCredentialRef string
+	IlinkSDK           string
+}
+
+// ilinkSession 是一次扫码登录的进度。
+type ilinkSession struct {
+	id      string
+	scanURL string
+	qrCode  string
+	status  string
+	message string
+	cancel  context.CancelFunc
+
+	mu sync.Mutex
 }
 
 // Handler 是 /admin 的处理器集合。
@@ -39,6 +61,12 @@ type Handler struct {
 	manager *settings.Manager
 	logger  *slog.Logger
 	now     func() time.Time
+
+	ilinkLogin    LoginFunc
+	ilinkRef      string
+	ilinkSDK      string
+	ilinkMu       sync.Mutex
+	ilinkSessions map[string]*ilinkSession
 }
 
 // New 校验依赖并返回管理台处理器。
@@ -55,6 +83,8 @@ func New(opts Options) (*Handler, error) {
 	return &Handler{
 		store: opts.Store, auth: opts.Auth, manager: opts.Manager,
 		logger: opts.Logger, now: opts.Now,
+		ilinkLogin: opts.IlinkLogin, ilinkRef: opts.IlinkCredentialRef,
+		ilinkSDK: opts.IlinkSDK, ilinkSessions: make(map[string]*ilinkSession),
 	}, nil
 }
 
@@ -70,6 +100,9 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/api/logout", h.handleLogout)
 	mux.HandleFunc("GET /admin/api/settings", h.handleSettings)
 	mux.HandleFunc("PUT /admin/api/settings", h.handleUpdateSettings)
+	mux.HandleFunc("GET /admin/api/ilink/status", h.handleIlinkStatus)
+	mux.HandleFunc("POST /admin/api/ilink/login", h.handleIlinkLogin)
+	mux.HandleFunc("GET /admin/api/ilink/login/{id}", h.handleIlinkLoginStatus)
 	return mux
 }
 
@@ -156,6 +189,113 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"user":       map[string]any{"id": session.UserID, "name": session.DisplayName},
 		"csrf":       session.CSRF,
 		"expires_at": session.ExpiresAt,
+	})
+}
+
+// handleIlinkStatus 返回 iLink 通道就绪情况（不返回凭据内容）。
+func (h *Handler) handleIlinkStatus(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAuth(w, r); !ok {
+		return
+	}
+	exists := false
+	if h.ilinkRef != "" {
+		if info, err := os.Stat(h.ilinkRef); err == nil && info.Mode().IsRegular() {
+			exists = true
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"credential_ref":    h.ilinkRef,
+		"credential_exists": exists,
+		"sdk_configured":    strings.TrimSpace(h.ilinkSDK) != "",
+		"enabled":           exists && strings.TrimSpace(h.ilinkSDK) != "",
+	})
+}
+
+// handleIlinkLogin 发起扫码登录并返回二维码；登录在后台继续，用状态接口轮询。
+func (h *Handler) handleIlinkLogin(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	if h.ilinkLogin == nil {
+		writeError(w, http.StatusServiceUnavailable, "CHANNEL_NOT_CONNECTED", "当前构建未启用 iLink 登录")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	loginSession := &ilinkSession{
+		id: randomHex(12), status: "waiting", message: "等待扫码确认", cancel: cancel,
+	}
+	qrReady := make(chan struct{})
+	go func() {
+		err := h.ilinkLogin(ctx, func(scanURL, qrCode string) {
+			loginSession.mu.Lock()
+			loginSession.scanURL = scanURL
+			loginSession.qrCode = qrCode
+			loginSession.mu.Unlock()
+			select {
+			case <-qrReady:
+			default:
+				close(qrReady)
+			}
+		})
+		loginSession.mu.Lock()
+		if err != nil {
+			loginSession.status = "failed"
+			loginSession.message = "扫码登录失败：" + err.Error()
+		} else {
+			loginSession.status = "succeeded"
+			loginSession.message = "登录成功，凭据已保存"
+		}
+		loginSession.mu.Unlock()
+	}()
+
+	h.ilinkMu.Lock()
+	h.ilinkSessions[loginSession.id] = loginSession
+	h.ilinkMu.Unlock()
+
+	select {
+	case <-qrReady:
+	case <-time.After(15 * time.Second):
+		cancel()
+		writeError(w, http.StatusGatewayTimeout, "CHANNEL_NOT_CONNECTED", "获取二维码超时，请重试")
+		return
+	case <-r.Context().Done():
+		cancel()
+		return
+	}
+
+	loginSession.mu.Lock()
+	defer loginSession.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"session_id": loginSession.id,
+		"status":     loginSession.status,
+		"scan_url":   loginSession.scanURL,
+		"qrcode":     loginSession.qrCode,
+	})
+}
+
+// handleIlinkLoginStatus 返回扫码进度。
+func (h *Handler) handleIlinkLoginStatus(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAuth(w, r); !ok {
+		return
+	}
+	h.ilinkMu.Lock()
+	session := h.ilinkSessions[r.PathValue("id")]
+	h.ilinkMu.Unlock()
+	if session == nil {
+		writeError(w, http.StatusNotFound, "AUTH_SESSION_NOT_FOUND", "登录会话不存在或已过期")
+		return
+	}
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":   session.status,
+		"scan_url": session.scanURL,
+		"qrcode":   session.qrCode,
+		"message":  session.message,
 	})
 }
 

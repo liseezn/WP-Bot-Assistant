@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/adminauth"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
@@ -66,7 +67,13 @@ func newAdminFixture(t *testing.T, password string) *adminFixture {
 		}
 	}
 	handler, err := New(Options{Store: st, Auth: auth, Manager: manager,
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		IlinkLogin: func(ctx context.Context, onQR func(scanURL, qrCode string)) error {
+			onQR("https://example.com/qr.png", "raw-qr")
+			return nil
+		},
+		IlinkCredentialRef: filepath.Join(t.TempDir(), "ilink-token.json"),
+	})
 	if err != nil {
 		t.Fatalf("admin.New() error = %v", err)
 	}
@@ -261,5 +268,50 @@ func TestSettingsAPI(t *testing.T) {
 	}
 	if f.manager.Runtime().RateLimitPerMinute != 10 {
 		t.Fatal("invalid update must not change runtime")
+	}
+}
+
+func TestIlinkLoginAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	csrf, _ := loginPayload["csrf"].(string)
+
+	if response, _ := f.request(t, http.MethodGet, "/admin/api/ilink/status", nil, "", ""); response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status without auth = %d", response.StatusCode)
+	}
+	response, payload := f.request(t, http.MethodGet, "/admin/api/ilink/status", nil, cookie, "")
+	if response.StatusCode != http.StatusOK || payload["credential_exists"] != false || payload["enabled"] != false {
+		t.Fatalf("status = %d %v", response.StatusCode, payload)
+	}
+
+	if response, _ := f.request(t, http.MethodPost, "/admin/api/ilink/login", map[string]any{}, cookie, ""); response.StatusCode != http.StatusForbidden {
+		t.Fatalf("login without csrf = %d, want 403", response.StatusCode)
+	}
+	response, payload = f.request(t, http.MethodPost, "/admin/api/ilink/login", map[string]any{}, cookie, csrf)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("start login = %d %v", response.StatusCode, payload)
+	}
+	sessionID, _ := payload["session_id"].(string)
+	if sessionID == "" || payload["scan_url"] != "https://example.com/qr.png" {
+		t.Fatalf("payload = %v", payload)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		response, payload = f.request(t, http.MethodGet, "/admin/api/ilink/login/"+sessionID, nil, cookie, "")
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("poll = %d", response.StatusCode)
+		}
+		if payload["status"] == "succeeded" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("poll timeout: %v", payload)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

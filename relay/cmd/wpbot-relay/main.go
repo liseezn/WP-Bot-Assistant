@@ -383,8 +383,17 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 			"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
 		return exitFailure
 	}
+	ilinkCredentialFile := strings.TrimSpace(cfg.IlinkCredentialRef)
+	if ilinkCredentialFile == "" {
+		ilinkCredentialFile = setup.DefaultIlinkCredentialFile
+	}
 	adminHandler, err := admin.New(admin.Options{
 		Store: st, Auth: authService, Manager: settingsManager, Logger: logger,
+		IlinkLogin: func(ctx context.Context, onQR func(scanURL, qrCode string)) error {
+			return channel.LoginAndSave(ctx, ilinkCredentialFile, onQR)
+		},
+		IlinkCredentialRef: ilinkCredentialFile,
+		IlinkSDK:           cfg.IlinkSDK,
 	})
 	if err != nil {
 		logger.Error("build admin handler failed",
@@ -408,10 +417,6 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 			logger.Error("initialize setup wizard failed",
 				"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
 			return exitFailure
-		}
-		ilinkCredentialFile := strings.TrimSpace(cfg.IlinkCredentialRef)
-		if ilinkCredentialFile == "" {
-			ilinkCredentialFile = setup.DefaultIlinkCredentialFile
 		}
 		setupServer, err := setup.New(setup.Options{
 			Store:               st,

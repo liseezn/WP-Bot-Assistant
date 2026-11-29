@@ -39,3 +39,6 @@ coverage.out
 # 依赖目录（代码落地后使用）
 node_modules/
 vendor/
+
+# 发布产物
+dist/

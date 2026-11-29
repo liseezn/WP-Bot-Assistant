@@ -379,6 +379,22 @@ func (l *IlinkLogin) Wait(ctx context.Context) (ilink.Token, error) {
 	return *token, nil
 }
 
+// LoginAndSave 执行扫码登录并把凭据写入 0600 文件（管理台与安装向导共用）。
+func LoginAndSave(ctx context.Context, credentialFile string, onQR func(scanURL, qrCode string)) error {
+	session, err := StartIlinkLogin(ctx)
+	if err != nil {
+		return err
+	}
+	if onQR != nil {
+		onQR(session.URL, session.QRCode)
+	}
+	token, err := session.Wait(ctx)
+	if err != nil {
+		return err
+	}
+	return SaveIlinkToken(credentialFile, token)
+}
+
 // LoginIlink 执行扫码登录：先把二维码 URL 交给 onQR 展示，再阻塞到扫码确认。
 func LoginIlink(ctx context.Context, onQR func(url, rawQRCode string)) (ilink.Token, error) {
 	session, err := StartIlinkLogin(ctx)

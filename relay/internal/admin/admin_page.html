@@ -46,6 +46,18 @@
     <div class="hint" id="noCredentialHint" class="hidden"></div>
   </section>
 
+  <section id="ilinkSection" class="hidden">
+    <h2>微信 iLink 绑定</h2>
+    <div class="hint" id="ilinkState">加载中…</div>
+    <button onclick="startIlink()">获取登录二维码</button>
+    <div id="qrBox" class="hidden">
+      <p class="hint">用微信扫码并在手机上确认：</p>
+      <img id="qrImage" alt="iLink 登录二维码" style="max-width:240px;width:100%;background:#fff;border-radius:8px">
+      <div class="hint" id="qrStatus">等待扫码…</div>
+    </div>
+    <div class="hint">扫码成功后凭据保存到 <code>/data/ilink/token.json</code>（0600）。启用通道还需在 <code>.env</code> 设置 <code>ILINK_SDK=lib-x/ilink@v0.2.0</code> 并重启 Relay。</div>
+  </section>
+
   <section id="settingsSection" class="hidden">
     <h2>运行配置（保存后即时生效）</h2>
     <div class="hint" id="overridden"></div>
@@ -120,11 +132,13 @@ async function refresh() {
     document.getElementById('loginSection').classList.toggle('hidden', s.authenticated);
     document.getElementById('sessionSection').classList.toggle('hidden', !s.authenticated);
     document.getElementById('settingsSection').classList.toggle('hidden', !s.authenticated);
+    document.getElementById('ilinkSection').classList.toggle('hidden', !s.authenticated);
     if (s.authenticated) {
       csrf = s.csrf;
       document.getElementById('welcome').textContent = '已登录：' + s.user.name;
       document.getElementById('expires').textContent = s.expires_at;
       loadSettings();
+      loadIlinkStatus();
     } else if (!s.has_credential) {
       document.getElementById('loginHint').innerHTML = '尚未设置管理口令：请先用安装向导或 <code>wpbot-relay admin set-password --user-id 1</code> 设置。';
     }
@@ -144,6 +158,39 @@ async function login() {
     refresh();
   } catch (e) { log('登录失败：' + e.message, true); refresh(); }
 }
+async function loadIlinkStatus() {
+  try {
+    const s = await api('/admin/api/ilink/status');
+    let text = '凭据：' + (s.credential_exists ? '已保存' : '未登录');
+    text += '；通道：' + (s.enabled ? '已启用' : (s.sdk_configured ? '等待凭据' : '未配置 ILINK_SDK'));
+    document.getElementById('ilinkState').textContent = text;
+  } catch (e) { document.getElementById('ilinkState').textContent = '读取 iLink 状态失败：' + e.message; }
+}
+
+async function startIlink() {
+  try {
+    const payload = await api('/admin/api/ilink/login', {});
+    if (payload.scan_url) {
+      document.getElementById('qrImage').src = payload.scan_url;
+      document.getElementById('qrBox').classList.remove('hidden');
+      document.getElementById('qrStatus').textContent = '等待扫码…';
+      pollIlink(payload.session_id);
+    } else {
+      log('未获取到二维码：' + (payload.status || ''), true);
+    }
+  } catch (e) { log('发起 iLink 登录失败：' + e.message, true); }
+}
+
+async function pollIlink(sessionId) {
+  try {
+    const s = await api('/admin/api/ilink/login/' + encodeURIComponent(sessionId));
+    document.getElementById('qrStatus').textContent = s.message || s.status;
+    if (s.status === 'succeeded') { log('iLink 登录成功，凭据已保存'); loadIlinkStatus(); return; }
+    if (s.status === 'failed') { log('iLink 登录失败：' + (s.message || ''), true); loadIlinkStatus(); return; }
+    setTimeout(function () { pollIlink(sessionId); }, 2000);
+  } catch (e) { log('查询 iLink 状态失败：' + e.message, true); }
+}
+
 async function loadSettings() {
   try {
     const payload = await api('/admin/api/settings');
