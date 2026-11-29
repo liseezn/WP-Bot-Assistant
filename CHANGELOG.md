@@ -17,6 +17,12 @@
 
 ## 未发布（Unreleased）
 
+### Docs — Docker Compose 编排部署教程（2026-11-29）
+
+- 新增 [Docker Compose 编排部署教程](docs/docker-compose-tutorial.md)：仓库 Compose 与 1Panel 编排两条路径、插件 ZIP 安装、`/setup` 向导、`/admin` 配置/配对、反向代理与 `/pair` 暴露、备份升级与排障清单。
+- 文档索引与 README 增加入口。
+
+
 ### Added — 管理台 iLink 二维码登录（2026-11-29）
 
 - `/admin` 新增 iLink 区域：获取二维码、轮询扫码状态、显示凭据/通道状态；扫码成功后凭据写入 0600 文件。
