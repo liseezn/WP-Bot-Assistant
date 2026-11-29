@@ -6,6 +6,7 @@
 
 - **方式 A（推荐）：Docker + Web 安装向导** —— 一条命令启动，浏览器完成管理员、站点、iLink 与绑定码配置。
 - **方式 B：CLI 分步** —— 适合自动化/无浏览器环境，命令与参数更透明。
+- **方式 C：1Panel** —— 面板内创建编排，模板与镜像发布见第 7 节。
 
 > 这是操作教程；拓扑取舍、备份策略与发布门槛见 [部署指南](deployment.md)。当前 P0 验收尚未全部通过，**不要直接对真实用户开放**（见文末检查清单）。
 
@@ -228,7 +229,32 @@ docker compose -f deploy/docker-compose.yml exec relay wpbot-relay version
 | 微信消息无响应 | 通道未登录/凭据失效/未绑定 | 看 `channel.adapter_started`、`session.credential_expired`、`AUTH_PRINCIPAL_UNBOUND` |
 | 高风险操作不执行 | 未回复确认码或确认过期 | 回复「确认 <码>」；过期重新发起 |
 
-## 6. 上线前检查清单
+## 6. 1Panel 面板部署（可选）
+
+1Panel 用户可以直接用编排模板：[deploy/1panel/docker-compose.yml](../deploy/1panel/docker-compose.yml)（详细说明见 [1Panel README](../deploy/1panel/README.md)）。
+
+1. **拿到镜像**（二选一）
+   - 预构建：CI 会发布 `ghcr.io/liseezn/wpbot-relay:latest`（amd64 + arm64）；首次使用前到 GitHub → Packages 把该包设为 public，或在 1Panel「容器 → 仓库」添加 GHCR 凭据。
+   - 本地构建：
+     ```bash
+     git clone https://github.com/liseezn/WP-Bot-Assistant.git /opt/wpbot-assistant
+     cd /opt/wpbot-assistant
+     docker build -f deploy/Dockerfile --build-arg VERSION=local -t wpbot-relay:local .
+     ```
+     然后把模板里的 `image:` 改为 `wpbot-relay:local`。
+2. 1Panel → **容器 → 编排 → 创建编排**，粘贴模板，按需在项目 `.env` 填 `HTTP_PORT`（默认 18080）、`TZ`、`AI_*`、`ILINK_*`。
+3. 启动后取安装令牌：
+   ```bash
+   docker exec wpbot-relay cat /data/setup-token
+   ```
+4. 访问 `/setup`（默认只绑定 `127.0.0.1`）：
+   - 推荐用 1Panel 「网站 → 反向代理」指向 `http://127.0.0.1:18080`，开启 HTTPS 与访问密码；
+   - 或 SSH 隧道：`ssh -L 18080:127.0.0.1:18080 user@server`，浏览器打开 `http://127.0.0.1:18080/setup`。
+5. 向导完成后，日常管理用 `docker exec wpbot-relay wpbot-relay ...`（如 `task list`、`bind code`）。
+
+> 不要直接把 `0.0.0.0:18080` 暴露公网；如确需，必须先在 1Panel 防火墙与反向代理上做来源限制与访问认证。
+
+## 7. 上线前检查清单
 
 - [ ] 密钥文件已离线备份（`/data/secrets/encryption.key`），`deploy/.env` 权限 0600
 - [ ] `migrate status` 无待应用项；`/readyz` 三项为 true
