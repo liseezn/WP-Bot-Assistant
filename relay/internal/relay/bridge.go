@@ -219,6 +219,7 @@ func (b *Bridge) sendSegments(ctx context.Context, envelope channel.Envelope, re
 		RequestID:        requestID,
 		To:               *envelope.ExternalUserID,
 		ReplyToMessageID: *envelope.ExternalMessageID,
+		ConversationRef:  conversationRef(envelope),
 		Format:           channel.FormatText,
 		Segments:         segments,
 	})
@@ -281,4 +282,12 @@ func (p *Processor) auditBridgeEvent(
 		ErrorCode:    &errorCode,
 		MetadataJSON: string(encoded),
 	})
+}
+
+// conversationRef 返回事件里的适配器路由引用（可能为空，例如 stdio 适配器）。
+func conversationRef(envelope channel.Envelope) string {
+	if envelope.ConversationRef == nil {
+		return ""
+	}
+	return *envelope.ConversationRef
 }

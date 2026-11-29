@@ -16,7 +16,7 @@
 
 | 工程产物 | 当前状态 |
 |---|---|
-| Go Relay 源码与 `go.mod` | 已创建（config、store 仓储、迁移、wpclient、relay 业务层、AI 编排、工具注册表、Channel Adapter 接口与 Bridge、确认状态机、任务队列与 Worker、评论审核、站点事件轮询、审计、CLI；284 个 Go 顶层测试） |
+| Go Relay 源码与 `go.mod` | 已创建（config、store 仓储、迁移、wpclient、relay 业务层、AI 编排、工具注册表、Channel Adapter 接口与 Bridge、确认状态机、任务队列与 Worker、评论审核、站点事件轮询、审计、CLI；296 个 Go 顶层测试） |
 | WordPress 插件源码与插件 header | 已创建（15 个端点 + 按用户限流，58 个契约测试；未在真实站点验收） |
 | `deploy/` 下 Dockerfile 与 Docker Compose | 已创建（单机 Compose + 健康检查；未在生产环境验收） |
 | `.env.example` | 已创建（纯占位符，未含真实值） |
@@ -324,7 +324,7 @@ printf '%s\n' '{"event_id":"evt_1","schema_version":"1.0","event_type":"message.
 ```
 
 - 前置条件与 `serve` 相同：迁移已最新、`ENCRYPTION_KEY` 可用、身份已用 `bind --external-user-id wx_dev_1` 绑定、站点已注册；任务 Worker 与事件轮询会随命令启动。
-- 它是**本地联调适配器，不是产品通道**；真实 iLink 适配器必须等 Phase 0 报告通过后实现（[通道契约](channel-contract.md)）。
+- 它是**本地联调适配器，不是产品通道**；真实 iLink 适配器已按 [ADR-0009](adr/0009-ilink-sdk-selection.md) 接入 `lib-x/ilink v0.2.0`（`ILINK_SDK` 启用、`channel login` 生成凭据），但尚未用真实微信账号验收。
 - V1.0 只支持单个通道账号：`channel_account_id` 必须为 `default`，其他账号的事件按 `CHANNEL_MESSAGE_INVALID` 拒收并审计。
 - 事件格式见 [通道契约](channel-contract.md) 第 3 节；非法事件返回 `CHANNEL_MESSAGE_INVALID` 并记 `message.rejected`。
 
@@ -379,7 +379,7 @@ printf '%s\n' '{"event_id":"evt_1","schema_version":"1.0","event_type":"message.
 | 目标 | 命令 | 状态 |
 |---|---|---|
 | 构建 Relay | `cd relay && go build -o bin/wpbot-relay ./cmd/wpbot-relay` | 可运行 |
-| Go 单元测试 | `cd relay && go test ./...` | 可运行（284 个顶层测试） |
+| Go 单元测试 | `cd relay && go test ./...` | 可运行（296 个顶层测试） |
 | Go 格式检查 | `cd relay && test -z "$(gofmt -l .)"` | 可运行（CI 同款） |
 | Go 静态检查 | `cd relay && go vet ./...` | 可运行 |
 | 集成测试 | `cd relay && go test -tags=integration ./...` | 计划中 |
@@ -398,6 +398,7 @@ printf '%s\n' '{"event_id":"evt_1","schema_version":"1.0","event_type":"message.
 | 列出站点 | `cd relay && go run ./cmd/wpbot-relay site list --user-id 1` | 可运行 |
 | 绑定通道身份（管理员代绑） | `cd relay && go run ./cmd/wpbot-relay bind --external-user-id wx_dev_1 --user-id 1` | 可运行 |
 | 生成一次性绑定码 | `cd relay && go run ./cmd/wpbot-relay bind code --user-id 1 --ttl 600` | 可运行（明文码只输出一次） |
+| iLink 扫码登录 | `cd relay && go run ./cmd/wpbot-relay channel login --credential-ref /data/ilink/token.json` | 可运行（需真实微信账号；产出 0600 凭据文件） |
 | 解绑并撤销访问 | `cd relay && go run ./cmd/wpbot-relay unbind --external-user-id wx_dev_1` | 可运行 |
 | 本地消息联调 | `curl -sS -X POST .../dev/message -d '{...}'` | 可运行（仅 dev + 环回） |
 | 本地通道联调 | `printf '%s\n' '{"event_type":"message.text",...}' \| go run ./cmd/wpbot-relay channel stdio` | 可运行（stdio 适配器，非产品通道） |

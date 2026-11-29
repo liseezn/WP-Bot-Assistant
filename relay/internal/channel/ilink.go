@@ -1,0 +1,365 @@
+package channel
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	ilink "github.com/lib-x/ilink"
+)
+
+// IlinkSDKVersion 是适配器实现标识：写入 channel.source、日志与审计。
+// 取值必须与 docs/ilink-validation.md 登记的上游版本一致。
+const IlinkSDKVersion = "lib-x/ilink@v0.2.0"
+
+// IlinkConfig 是 iLink 适配器的构造参数。
+type IlinkConfig struct {
+	// CredentialFile 是 0600 的凭据 JSON 文件（bot_token + baseurl）；
+	// 由 `wpbot-relay channel login` 生成。
+	CredentialFile string
+	// AccountID 是通道账号标识，默认 default（对应 channel_accounts.external_account_id）。
+	AccountID string
+	Logger    *slog.Logger
+	// BaseURL 覆盖 API 端点，仅测试使用（生产必须走官方 HTTPS 端点）。
+	BaseURL string
+	// HTTPClient 覆盖 HTTP 客户端，仅测试使用。
+	HTTPClient *http.Client
+}
+
+// IlinkAdapter 把上游 lib-x/ilink SDK 接到 channel 契约。
+//
+// 它只做协议适配：入站消息转统一事件、回复转 sendmessage 调用；
+// 身份、权限、确认、任务与审计仍由 Relay 处理。
+type IlinkAdapter struct {
+	client    *ilink.Client
+	accountID string
+	logger    *slog.Logger
+
+	connectedOnce sync.Once
+}
+
+// NewIlinkAdapter 读取凭据并构造适配器；凭据文件缺失、权限过宽或内容非法都直接失败。
+func NewIlinkAdapter(cfg IlinkConfig) (*IlinkAdapter, error) {
+	token, err := LoadIlinkToken(cfg.CredentialFile)
+	if err != nil {
+		return nil, err
+	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	accountID := strings.TrimSpace(cfg.AccountID)
+	if accountID == "" {
+		accountID = "default"
+	}
+
+	options := []ilink.Option{ilink.WithLogger(logger)}
+	if cfg.BaseURL != "" {
+		options = append(options, ilink.WithBaseURL(cfg.BaseURL))
+	}
+	if cfg.HTTPClient != nil {
+		options = append(options, ilink.WithHTTPClient(cfg.HTTPClient))
+	}
+	return &IlinkAdapter{
+		client:    ilink.NewClient(token, options...),
+		accountID: accountID,
+		logger:    logger,
+	}, nil
+}
+
+// Name 实现 Adapter。
+func (a *IlinkAdapter) Name() string { return IlinkSDKVersion }
+
+// Run 启动上游长轮询，把消息转换后交给 handler。
+//
+// 上游会话失效（errcode=-14）时返回 ilink.ErrSessionTimeout，并先投递
+// session.credential_expired 事件，让 Bridge 暂停业务并记录审计；
+// ctx 取消时按优雅停止返回 nil。
+func (a *IlinkAdapter) Run(ctx context.Context, handler Handler) error {
+	err := a.client.ListenAndServe(ctx, ilink.HandlerFunc(func(_ context.Context, msg *ilink.Message) error {
+		if msg == nil {
+			return nil
+		}
+		// 群聊在 V1.0 未验证：不进入业务处理，也不回复，避免错发到群里。
+		if msg.IsGroup() {
+			a.logger.Warn("ilink: group message ignored",
+				"event", "message.rejected",
+				"error_code", CodeUnsupportedMessage,
+				"reason", "group_chat_unverified",
+			)
+			return nil
+		}
+		envelope, ok := a.envelopeFromMessage(msg)
+		if !ok {
+			a.logger.Warn("ilink: message skipped",
+				"event", "message.rejected",
+				"error_code", CodeUnsupportedMessage,
+				"reason", "no_convertible_item",
+			)
+			return nil
+		}
+		a.connectedOnce.Do(func() {
+			handler(a.sessionEnvelope(EventSessionConnected, "first_message_received"))
+		})
+		handler(envelope)
+		return nil
+	}))
+
+	if errors.Is(err, ilink.ErrSessionTimeout) {
+		handler(a.sessionEnvelope(EventSessionCredentialExpired, "session_timeout"))
+		return err
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+// Send 把回复转成上游 sendmessage 调用。
+func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
+	if err := reply.Validate(); err != nil {
+		return Failed(CodeMessageInvalid, 0), nil
+	}
+	items := make([]ilink.Item, 0, len(reply.Segments))
+	for _, segment := range reply.Segments {
+		items = append(items, ilink.TextMessage(segment.Text))
+	}
+
+	err := a.client.Send(ctx, &ilink.OutboundMessage{
+		To:           reply.To,
+		ContextToken: reply.ConversationRef,
+		Items:        items,
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			code := CodeSendFailed
+			return Result{Result: OutcomeUnknown, ErrorCode: &code}, nil
+		}
+		if errors.Is(err, ilink.ErrSessionTimeout) {
+			return Failed(CodeCredentialExpired, 0), nil
+		}
+		a.logger.Warn("ilink: send failed",
+			"event", "channel.send_failed",
+			"request_id", reply.RequestID,
+			"error_code", CodeSendFailed,
+			"error", err,
+		)
+		return Failed(CodeSendFailed, 0), nil
+	}
+	return Sent(""), nil
+}
+
+// envelopeFromMessage 把上游消息转换为统一事件；无法识别时返回 false。
+func (a *IlinkAdapter) envelopeFromMessage(msg *ilink.Message) (Envelope, bool) {
+	if strings.TrimSpace(msg.From) == "" || msg.MessageID == 0 {
+		return Envelope{}, false
+	}
+	eventType, payload, ok := ilinkEventFromMessage(msg)
+	if !ok {
+		return Envelope{}, false
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return Envelope{}, false
+	}
+
+	receivedAt := time.Now().UTC()
+	if msg.CreateTimeMs > 0 {
+		receivedAt = time.UnixMilli(msg.CreateTimeMs).UTC()
+	}
+	externalID := strconv.FormatInt(msg.MessageID, 10)
+	from := msg.From
+	var conversationRef *string
+	if token := strings.TrimSpace(msg.ContextToken); token != "" {
+		conversationRef = &token
+	}
+	return Envelope{
+		EventID:           "evt_" + externalID,
+		SchemaVersion:     SchemaVersion,
+		EventType:         eventType,
+		ChannelAccountID:  a.accountID,
+		ExternalUserID:    &from,
+		ExternalMessageID: &externalID,
+		ConversationRef:   conversationRef,
+		ReceivedAt:        receivedAt.Format("2006-01-02T15:04:05.000Z"),
+		Payload:           encoded,
+		Source:            IlinkSDKVersion,
+		DedupKey:          a.accountID + ":" + externalID,
+	}, true
+}
+
+// ilinkEventFromMessage 按首个可识别的内容项决定事件类型与最小负载。
+//
+// 负载只放契约允许的摘要信息：媒体只传引用（截断），不内联二进制与凭据。
+func ilinkEventFromMessage(msg *ilink.Message) (string, map[string]any, bool) {
+	if text := strings.TrimSpace(msg.Text()); text != "" {
+		return EventMessageText, map[string]any{"text": text}, true
+	}
+	for _, item := range msg.Items {
+		switch item.Type {
+		case ilink.ItemTypeImage:
+			if item.Image != nil {
+				return EventMessageImage, map[string]any{
+					"media_ref": truncateRef(ilinkMediaRef(item.Image.Media, item.Image.URL), 256),
+					"width":     item.Image.ThumbWidth,
+					"height":    item.Image.ThumbHeight,
+				}, true
+			}
+		case ilink.ItemTypeVoice:
+			if item.Voice != nil {
+				return EventMessageVoice, map[string]any{
+					"media_ref":   truncateRef(ilinkMediaRef(item.Voice.Media, ""), 256),
+					"duration_ms": item.Voice.PlaytimeMs,
+					"encode_type": int(item.Voice.EncodeType),
+				}, true
+			}
+		case ilink.ItemTypeFile:
+			if item.File != nil {
+				return EventMessageFile, map[string]any{
+					"media_ref":  truncateRef(ilinkMediaRef(item.File.Media, ""), 256),
+					"file_name":  truncateRef(item.File.FileName, 128),
+					"size_bytes": item.File.Size,
+				}, true
+			}
+		case ilink.ItemTypeVideo:
+			return EventMessageUnknown, map[string]any{"reason": "video_unverified"}, true
+		}
+	}
+	return EventMessageUnknown, map[string]any{"reason": "no_supported_item"}, true
+}
+
+// ilinkMediaRef 优先使用完整 URL，其次加密查询参数；两者都只作为不透明引用。
+func ilinkMediaRef(media *ilink.CDNMedia, fallbackURL string) string {
+	if media != nil {
+		if media.FullURL != "" {
+			return media.FullURL
+		}
+		return media.EncryptQueryParam
+	}
+	return fallbackURL
+}
+
+// sessionEnvelope 构造会话事件（无消息 ID）。
+func (a *IlinkAdapter) sessionEnvelope(eventType, reason string) Envelope {
+	encoded, _ := json.Marshal(map[string]string{"reason": reason})
+	eventID := "evt_" + eventType + "_" + randomHex(8)
+	return Envelope{
+		EventID:          eventID,
+		SchemaVersion:    SchemaVersion,
+		EventType:        eventType,
+		ChannelAccountID: a.accountID,
+		ReceivedAt:       time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
+		Payload:          encoded,
+		Source:           IlinkSDKVersion,
+		DedupKey:         "session:" + eventID,
+	}
+}
+
+// truncateRef 截断不透明引用，避免把超长 CDN 参数写进日志、审计或模型上下文。
+func truncateRef(value string, max int) string {
+	runes := []rune(value)
+	if len(runes) <= max {
+		return value
+	}
+	return string(runes[:max])
+}
+
+func randomHex(bytes int) string {
+	buffer := make([]byte, bytes)
+	if _, err := rand.Read(buffer); err != nil {
+		return strconv.FormatInt(time.Now().UnixNano(), 16)
+	}
+	return hex.EncodeToString(buffer)
+}
+
+// LoadIlinkToken 读取并校验凭据文件：必须是 0600/0400 的普通文件，JSON 含非空 bot_token。
+func LoadIlinkToken(path string) (ilink.Token, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return ilink.Token{}, fmt.Errorf("ilink: credential file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return ilink.Token{}, fmt.Errorf("ilink: credential file %s must be a regular file", path)
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return ilink.Token{}, fmt.Errorf("ilink: credential file %s must not be group/world accessible", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ilink.Token{}, fmt.Errorf("ilink: read credential file: %w", err)
+	}
+	var token ilink.Token
+	if err := json.Unmarshal(data, &token); err != nil {
+		return ilink.Token{}, fmt.Errorf("ilink: credential file is not valid JSON: %w", err)
+	}
+	if strings.TrimSpace(token.BotToken) == "" {
+		return ilink.Token{}, errors.New("ilink: credential file has empty bot_token")
+	}
+	return token, nil
+}
+
+// SaveIlinkToken 以 0600 原子写入凭据文件（父目录 0700）。
+func SaveIlinkToken(path string, token ilink.Token) error {
+	if strings.TrimSpace(path) == "" {
+		return errors.New("ilink: credential file path is required")
+	}
+	data, err := json.MarshalIndent(token, "", "  ")
+	if err != nil {
+		return fmt.Errorf("ilink: encode credential: %w", err)
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("ilink: create credential directory: %w", err)
+	}
+	tmp, err := os.CreateTemp(dir, ".ilink-token-*")
+	if err != nil {
+		return fmt.Errorf("ilink: create credential file: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer func() { _ = os.Remove(tmpName) }()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("ilink: chmod credential file: %w", err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("ilink: write credential file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("ilink: close credential file: %w", err)
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return fmt.Errorf("ilink: replace credential file: %w", err)
+	}
+	return nil
+}
+
+// LoginIlink 执行扫码登录：先把二维码 URL 交给 onQR 展示，再阻塞到扫码确认。
+func LoginIlink(ctx context.Context, onQR func(url, rawQRCode string)) (ilink.Token, error) {
+	login, err := ilink.StartLogin(ctx)
+	if err != nil {
+		return ilink.Token{}, fmt.Errorf("ilink: start login: %w", err)
+	}
+	if onQR != nil {
+		onQR(login.URL, login.QRCode)
+	}
+	token, err := login.Wait(ctx)
+	if err != nil {
+		return ilink.Token{}, fmt.Errorf("ilink: login: %w", err)
+	}
+	if token == nil {
+		return ilink.Token{}, errors.New("ilink: login returned no token")
+	}
+	return *token, nil
+}

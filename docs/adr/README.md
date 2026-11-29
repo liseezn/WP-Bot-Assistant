@@ -81,8 +81,9 @@ ADR 不记录日常实现细节、不做需求管理，也不替代 [测试与�
 | 0006 | [先验证通道再开发业务](0006-validate-channel-before-development.md) | 已接受 | 2026-11-29 | V1.0 交付边界与排期（[iLink 通道验证计划](../ilink-validation.md)、[开发路线图](../roadmap.md)） |
 | 0007 | [工程基线与工具链](0007-engineering-baseline.md) | 已接受 | 2026-11-29 | Go 模块/驱动/迁移/日志/CLI、插件形态、测试与 CI、依赖门槛（[开发者指南](../development.md)、[初始 DDL](../sql/0001_init.sql)） |
 | 0008 | [许可证选择](0008-license-proposal.md) | 提议中 | 2026-11-29 | 分发与合规、SDK 许可证边界、贡献者许可（[贡献指南](../../CONTRIBUTING.md)） |
+| 0009 | [iLink SDK 选型（lib-x/ilink）](0009-ilink-sdk-selection.md) | 已接受 | 2026-11-29 | 通道适配器依赖与许可证（[通道契约](../channel-contract.md)、[iLink 验证计划](../ilink-validation.md)、[第三方声明](../../THIRD_PARTY_NOTICES.md)） |
 
-共 6 篇，全部为已接受的设计基线：没有产品代码实现，没有测试证据，任何能力的实际状态仍为计划中或待验证。
+共 9 篇：ADR-0001 至 0007、0009 已接受，ADR-0008 仍为提议中。ADR 状态只代表决策是否有效，不代表对应能力已实现或已验收；能力状态以 [路线图](../roadmap.md) 与 [测试与验收](../testing.md) 的证据为准。
 
 ## 7. 与状态标签的关系
 

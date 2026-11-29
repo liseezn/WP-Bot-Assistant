@@ -4,6 +4,16 @@
 
 ## 未发布（Unreleased）
 
+### Added — 真实 iLink 通道适配器（lib-x/ilink v0.2.0）
+
+- 选型 [ADR-0009](docs/adr/0009-ilink-sdk-selection.md)：对比 `lib-x/ilink`（MIT、零依赖、v0.2.0）与 `the-yex/wechat-ilink-sdk`（Apache-2.0、CGO sqlite3 示例依赖、无 tag）后选择前者；[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 随附 MIT 声明。
+- `relay/internal/channel/ilink.go`：消息 → `channel.Envelope`（message_id/context_token/create_time_ms 映射，群聊忽略，媒体只传引用），回复 → `sendmessage`（`Reply.ConversationRef` 透传 context_token），会话失效（errcode=-14）转 `session.credential_expired`。
+- 凭据：`channel login` 扫码登录并原子写入 0600 JSON；启动校验文件权限与 `bot_token` 非空。
+- 配置：实现 `ILINK_SDK`（白名单 `lib-x/ilink@v0.2.0`）、`ILINK_CREDENTIAL_REF`；`ILINK_SESSION_FILE`/`ILINK_RECONNECT_BACKOFF_MS` 暂为保留配置（已校验未接线，原因见配置参考）。
+- `serve` 在 `ILINK_SDK` 非空时启动适配器与 Bridge；适配器异常退出则以失败码退出进程。
+- 测试：假 iLink 服务端覆盖消息转换、发送、会话失效、发送失败、群聊忽略、媒体映射、凭据权限，新增 12 个 Go 测试（合计 296）。
+- 文档：通道契约、iLink 验证计划、配置参考、部署指南、开发者指南、README、路线图同步；**IL-01 至 IL-12 仍为 NOT TESTED**，真实通道能力未获验证。
+
 ### Docs — P0 验收证据对照（2026-11-29）
 
 - 测试与验收计划增加「当前证据」列：区分自动化覆盖与需要真实环境的 NOT TESTED，并给出测试规模（284 Go / 58 插件契约）。
