@@ -345,16 +345,31 @@ func SaveIlinkToken(path string, token ilink.Token) error {
 	return nil
 }
 
-// LoginIlink 执行扫码登录：先把二维码 URL 交给 onQR 展示，再阻塞到扫码确认。
-func LoginIlink(ctx context.Context, onQR func(url, rawQRCode string)) (ilink.Token, error) {
+// IlinkLogin 是一次进行中的扫码登录会话。
+type IlinkLogin struct {
+	// URL 是可直接展示的二维码图片地址。
+	URL string
+	// QRCode 是二维码原始内容，供自绘或排障使用。
+	QRCode string
+
+	login *ilink.Login
+}
+
+// StartIlinkLogin 发起扫码登录并立即返回二维码信息；调用方随后 Wait 等待确认。
+func StartIlinkLogin(ctx context.Context) (*IlinkLogin, error) {
 	login, err := ilink.StartLogin(ctx)
 	if err != nil {
-		return ilink.Token{}, fmt.Errorf("ilink: start login: %w", err)
+		return nil, fmt.Errorf("ilink: start login: %w", err)
 	}
-	if onQR != nil {
-		onQR(login.URL, login.QRCode)
+	return &IlinkLogin{URL: login.URL, QRCode: login.QRCode, login: login}, nil
+}
+
+// Wait 阻塞到扫码确认、取消或超时。
+func (l *IlinkLogin) Wait(ctx context.Context) (ilink.Token, error) {
+	if l == nil || l.login == nil {
+		return ilink.Token{}, errors.New("ilink: login session is not initialized")
 	}
-	token, err := login.Wait(ctx)
+	token, err := l.login.Wait(ctx)
 	if err != nil {
 		return ilink.Token{}, fmt.Errorf("ilink: login: %w", err)
 	}
@@ -362,4 +377,16 @@ func LoginIlink(ctx context.Context, onQR func(url, rawQRCode string)) (ilink.To
 		return ilink.Token{}, errors.New("ilink: login returned no token")
 	}
 	return *token, nil
+}
+
+// LoginIlink 执行扫码登录：先把二维码 URL 交给 onQR 展示，再阻塞到扫码确认。
+func LoginIlink(ctx context.Context, onQR func(url, rawQRCode string)) (ilink.Token, error) {
+	session, err := StartIlinkLogin(ctx)
+	if err != nil {
+		return ilink.Token{}, err
+	}
+	if onQR != nil {
+		onQR(session.URL, session.QRCode)
+	}
+	return session.Wait(ctx)
 }

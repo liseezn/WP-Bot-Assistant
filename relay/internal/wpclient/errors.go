@@ -169,3 +169,11 @@ func mapTransportError(err error) *Error {
 		Cause:     cause,
 	}
 }
+
+// CodeOfOr 返回稳定错误码；没有包装 *Error 时返回 fallback。
+func CodeOfOr(err error, fallback string) string {
+	if code := CodeOf(err); code != "" {
+		return code
+	}
+	return fallback
+}

@@ -33,6 +33,7 @@ import (
 	"github.com/liseezn/wp-bot-assistant/relay/internal/httpapi"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/relay"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/setup"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/task"
 )
@@ -84,6 +85,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "serve":
 		return runServe(args[1:], stdout, stderr)
+	case "up":
+		return runUp(args[1:], stdout, stderr)
 	case "channel":
 		return runChannel(args[1:], stdout, stderr)
 	case "backup":
@@ -121,6 +124,7 @@ func usage(w io.Writer) {
 
 用法：
   wpbot-relay serve             启动 HTTP 服务（要求数据库迁移已是最新）
+  wpbot-relay up                容器入口：首次生成密钥文件、迁移数据库并启动服务
   wpbot-relay channel stdio     启动本地联调通道（stdin 读事件、stdout 写回复）
   wpbot-relay channel login     扫码登录 iLink 并写入 0600 凭据文件
   wpbot-relay backup --to <绝对路径>
@@ -336,7 +340,53 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	if cfg.AppEnv == config.EnvDev {
 		inbound = inboundAdapter{processor: processor}
 	}
-	handler := httpapi.NewWithInbound(st, *cfg, logger, buildInfo(), inbound)
+	var extraRoutes []httpapi.Route
+	if users, err := countUsers(st); err == nil && users == 0 {
+		// SETUP_TOKEN_FILE 仅供本地/测试覆盖默认路径；生产使用 /data/setup-token。
+		tokenFile := strings.TrimSpace(os.Getenv("SETUP_TOKEN_FILE"))
+		if tokenFile == "" {
+			tokenFile = setup.DefaultTokenFile
+		}
+		created, err := setup.EnsureTokenFile(tokenFile, time.Now)
+		if err != nil {
+			logger.Error("initialize setup wizard failed",
+				"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
+			return exitFailure
+		}
+		ilinkCredentialFile := strings.TrimSpace(cfg.IlinkCredentialRef)
+		if ilinkCredentialFile == "" {
+			ilinkCredentialFile = setup.DefaultIlinkCredentialFile
+		}
+		setupServer, err := setup.New(setup.Options{
+			Store:               st,
+			Cipher:              cipher,
+			Config:              *cfg,
+			Logger:              logger,
+			TokenFile:           tokenFile,
+			IlinkCredentialFile: ilinkCredentialFile,
+			Login:               nil,
+		})
+		if err != nil {
+			logger.Error("build setup wizard failed",
+				"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
+			return exitFailure
+		}
+		if setupServer.Enabled() {
+			setupHandler := setupServer.Handler()
+			extraRoutes = append(extraRoutes,
+				httpapi.Route{Pattern: "/setup", Handler: setupHandler},
+				httpapi.Route{Pattern: "/setup/", Handler: setupHandler},
+			)
+			defer setupServer.Close()
+			logger.Warn("setup wizard enabled",
+				"event", "setup.wizard_enabled",
+				"setup_url", "http://127.0.0.1"+listenPortOf(cfg.HTTPListenAddr)+"/setup",
+				"token_file", tokenFile,
+				"created", created,
+			)
+		}
+	}
+	handler := httpapi.NewWithInbound(st, *cfg, logger, buildInfo(), inbound, extraRoutes...)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPListenAddr,

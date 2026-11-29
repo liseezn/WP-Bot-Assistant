@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WP Bot Assistant 安装向导</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans SC", sans-serif; margin: 0; background: #0f172a; color: #e2e8f0; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  p.sub { color: #94a3b8; margin: 0 0 24px; }
+  section { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+  h2 { font-size: 17px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+  h2 span.badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #334155; color: #cbd5e1; }
+  h2 span.badge.done { background: #14532d; color: #86efac; }
+  label { display: block; font-size: 13px; color: #cbd5e1; margin: 10px 0 4px; }
+  input, select { width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #e2e8f0; font-size: 14px; }
+  button { margin-top: 14px; padding: 9px 16px; border-radius: 8px; border: 0; background: #2563eb; color: white; font-size: 14px; cursor: pointer; }
+  button.secondary { background: #334155; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .row > div { flex: 1 1 220px; }
+  pre#log { margin: 0; padding: 12px; background: #0b1220; border-radius: 8px; min-height: 48px; max-height: 220px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+  .hint { color: #94a3b8; font-size: 12px; margin-top: 8px; }
+  .qr { margin-top: 12px; display: none; }
+  .qr img { width: 180px; height: 180px; background: white; padding: 8px; border-radius: 8px; }
+  code { background: #0b1220; padding: 1px 5px; border-radius: 5px; }
+  .error { color: #fca5a5; }
+  .ok { color: #86efac; }
+</style>
+</head>
+<body>
+<main>
+  <h1>WP Bot Assistant 安装向导</h1>
+  <p class="sub">首次安装：创建管理员 → 注册 WordPress 站点 → 登录微信 iLink → 生成绑定码。向导只在首次安装时可用。</p>
+
+  <section id="statusSection">
+    <h2>当前状态 <span class="badge" id="statusBadge">读取中</span></h2>
+    <div id="statusText" class="hint"></div>
+  </section>
+
+  <section>
+    <h2>1. 安装令牌 <span class="badge">必填</span></h2>
+    <p class="hint">令牌保存在服务器的 <code>/data/setup-token</code>。在服务器执行：
+      <code>docker compose exec relay cat /data/setup-token</code>，粘贴到下面。</p>
+    <label for="token">安装令牌</label>
+    <input id="token" type="password" autocomplete="off" placeholder="粘贴一次性安装令牌">
+    <button class="secondary" onclick="saveToken()">保存令牌</button>
+  </section>
+
+  <section>
+    <h2>2. 创建管理员 <span class="badge" id="adminBadge">待完成</span></h2>
+    <label for="adminName">管理员显示名</label>
+    <input id="adminName" placeholder="例如：站长">
+    <button onclick="createAdmin()">创建管理员</button>
+    <div class="hint" id="adminHint"></div>
+  </section>
+
+  <section>
+    <h2>3. 注册 WordPress 站点 <span class="badge" id="siteBadge">待完成</span></h2>
+    <div class="row">
+      <div><label for="siteURL">站点地址（HTTPS）</label><input id="siteURL" placeholder="https://blog.example.com"></div>
+      <div><label for="siteName">站点显示名</label><input id="siteName" placeholder="我的博客"></div>
+    </div>
+    <div class="row">
+      <div><label for="siteUser">WordPress 用户名</label><input id="siteUser" placeholder="wpbot"></div>
+      <div><label for="sitePass">Application Password</label><input id="sitePass" type="password" placeholder="xxxx xxxx xxxx xxxx"></div>
+    </div>
+    <button onclick="registerSite()">验证并注册站点</button>
+    <div class="hint" id="siteHint"></div>
+  </section>
+
+  <section>
+    <h2>4. 登录微信 iLink（可选） <span class="badge" id="ilinkBadge">未登录</span></h2>
+    <button class="secondary" onclick="startIlink()">获取登录二维码</button>
+    <div class="qr" id="qrBox"><img id="qrImg" alt="iLink 登录二维码"></div>
+    <div class="hint" id="ilinkHint"></div>
+  </section>
+
+  <section>
+    <h2>5. 生成微信绑定码 <span class="badge" id="bindBadge">待生成</span></h2>
+    <button class="secondary" onclick="createBinding()">生成一次性绑定码</button>
+    <div class="hint" id="bindHint"></div>
+  </section>
+
+  <section>
+    <h2>6. 完成安装 <span class="badge">最后一步</span></h2>
+    <p class="hint">完成后向导关闭，安装令牌文件会被删除。后续管理请使用 CLI（<code>wpbot-relay</code>）。</p>
+    <button onclick="completeSetup()">完成安装</button>
+    <div class="hint" id="completeHint"></div>
+  </section>
+
+  <section>
+    <h2>操作结果</h2>
+    <pre id="log">等待操作…</pre>
+  </section>
+</main>
+<script>
+const state = { userId: 0, siteId: 0, token: sessionStorage.getItem('setup_token') || '' };
+const $ = (id) => document.getElementById(id);
+$('token').value = state.token;
+
+function log(message, isError) {
+  const el = $('log');
+  el.textContent = message;
+  el.className = isError ? 'error' : 'ok';
+}
+
+function saveToken() {
+  state.token = $('token').value.trim();
+  sessionStorage.setItem('setup_token', state.token);
+  log(state.token ? '安装令牌已保存在本标签页（sessionStorage）。' : '安装令牌为空。', !state.token);
+}
+
+async function api(path, body) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Setup-Token': state.token },
+    body: JSON.stringify(body || {})
+  });
+  let payload = {};
+  try { payload = await response.json(); } catch (e) {}
+  if (!response.ok) {
+    const message = payload.error ? payload.error.code + '：' + payload.error.message : ('HTTP ' + response.status);
+    throw new Error(message);
+  }
+  return payload;
+}
+
+async function refreshStatus() {
+  try {
+    const response = await fetch('/setup/api/status', { headers: { 'Cache-Control': 'no-cache' } });
+    const s = await response.json();
+    $('statusBadge').textContent = s.enabled ? '可安装' : '已完成';
+    $('statusBadge').className = 'badge ' + (s.enabled ? '' : 'done');
+    $('statusText').textContent = `用户：${s.users} ｜ 站点：${s.sites} ｜ iLink 凭据：${s.ilink_credential ? '已保存' : '未保存'}` + (s.enabled ? '' : ' ｜ 向导已关闭');
+    if (s.users > 0) { $('adminBadge').textContent = '已完成'; $('adminBadge').className = 'badge done'; }
+    if (s.sites > 0) { $('siteBadge').textContent = '已完成'; $('siteBadge').className = 'badge done'; }
+    if (s.ilink_credential) { $('ilinkBadge').textContent = '已保存'; $('ilinkBadge').className = 'badge done'; }
+    if (!s.enabled) {
+      document.querySelectorAll('button').forEach((b) => { if (!b.classList.contains('secondary') || b.onclick) b.disabled = true; });
+    }
+  } catch (e) {
+    $('statusBadge').textContent = '读取失败';
+    $('statusText').textContent = e.message;
+  }
+}
+
+async function createAdmin() {
+  try {
+    const payload = await api('/setup/api/admin', { name: $('adminName').value.trim() });
+    state.userId = payload.user_id;
+    $('adminBadge').textContent = '已完成';
+    $('adminBadge').className = 'badge done';
+    $('adminHint').textContent = '管理员 ID：' + payload.user_id + '（后续站点与绑定码都用这个 ID）';
+    log('管理员创建成功：' + payload.name);
+    refreshStatus();
+  } catch (e) { log(e.message, true); }
+}
+
+async function registerSite() {
+  try {
+    const payload = await api('/setup/api/site', {
+      url: $('siteURL').value.trim(),
+      name: $('siteName').value.trim(),
+      username: $('siteUser').value.trim(),
+      app_password: $('sitePass').value,
+      user_id: state.userId || Number($('adminHint').dataset.userId || 0) || 1,
+      role: 'owner'
+    });
+    state.siteId = payload.site_id;
+    $('siteBadge').textContent = '已完成';
+    $('siteBadge').className = 'badge done';
+    $('siteHint').textContent = '站点 ID：' + payload.site_id + '；健康检查与凭据验证通过。';
+    log('站点注册成功：' + payload.name + '（' + payload.url + '）');
+    refreshStatus();
+  } catch (e) { log(e.message, true); }
+}
+
+let ilinkTimer = null;
+
+async function startIlink() {
+  try {
+    const payload = await api('/setup/api/ilink/login', {});
+    $('ilinkHint').textContent = '请用微信扫码并在手机上确认；页面会自动轮询状态。';
+    if (payload.scan_url) {
+      $('qrImg').src = payload.scan_url;
+      $('qrBox').style.display = 'block';
+    }
+    if (ilinkTimer) clearInterval(ilinkTimer);
+    ilinkTimer = setInterval(() => pollIlink(payload.session_id), 2000);
+    log('二维码已生成，等待扫码…');
+  } catch (e) { log(e.message, true); }
+}
+
+async function pollIlink(sessionId) {
+  try {
+    const response = await fetch('/setup/api/ilink/login/' + encodeURIComponent(sessionId));
+    const payload = await response.json();
+    if (payload.status === 'succeeded') {
+      clearInterval(ilinkTimer); ilinkTimer = null;
+      $('ilinkBadge').textContent = '已保存';
+      $('ilinkBadge').className = 'badge done';
+      $('ilinkHint').textContent = payload.message + '。还需要在 .env 设置 ILINK_SDK 并重启服务。';
+      log('iLink 登录成功，凭据已写入 /data/ilink/token.json');
+      refreshStatus();
+    } else if (payload.status === 'failed') {
+      clearInterval(ilinkTimer); ilinkTimer = null;
+      $('ilinkHint').textContent = payload.message;
+      log(payload.message, true);
+    }
+  } catch (e) { /* 轮询失败继续重试 */ }
+}
+
+async function createBinding() {
+  try {
+    const payload = await api('/setup/api/binding-code', { user_id: state.userId || 1, ttl_seconds: 600 });
+    $('bindBadge').textContent = '已生成';
+    $('bindBadge').className = 'badge done';
+    $('bindHint').textContent = '在微信里给 Bot 发送：绑定 ' + payload.binding_code + '（' + payload.expires_at + ' 前有效）';
+    log('绑定码：' + payload.binding_code);
+  } catch (e) { log(e.message, true); }
+}
+
+async function completeSetup() {
+  try {
+    await api('/setup/api/complete', {});
+    $('completeHint').textContent = '安装已完成。向导已关闭；可关闭此页面。';
+    log('安装完成。建议按部署教程继续：设置 ILINK_SDK（如已登录）、重启服务并做收发验证。');
+    refreshStatus();
+  } catch (e) { log(e.message, true); }
+}
+
+$('adminHint').dataset.userId = '0';
+refreshStatus();
+</script>
+</body>
+</html>

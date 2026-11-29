@@ -79,7 +79,14 @@ func (b BuildInfo) VersionString() string {
 // store 必须已完成迁移校验（serve 在启动前检查并拒绝在迁移未最新时启动），
 // 本包只做只读检查，不执行迁移、不访问 WordPress、不调用模型。
 // inbound 非空且处于 dev 环境、只监听环回时，额外注册本地联调端点（见 dev.go）。
-func newHandler(st *store.Store, cfg config.Config, logger *slog.Logger, build BuildInfo, inbound InboundHandler) http.Handler {
+func newHandler(
+	st *store.Store,
+	cfg config.Config,
+	logger *slog.Logger,
+	build BuildInfo,
+	inbound InboundHandler,
+	extra []Route,
+) http.Handler {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
@@ -94,6 +101,12 @@ func newHandler(st *store.Store, cfg config.Config, logger *slog.Logger, build B
 	mux.HandleFunc("GET /readyz", s.handleReadyz)
 	if cfg.MetricsEnabled {
 		mux.HandleFunc("GET /metrics", s.handleMetrics)
+	}
+	for _, route := range extra {
+		if route.Pattern == "" || route.Handler == nil {
+			continue
+		}
+		mux.Handle(route.Pattern, route.Handler)
 	}
 	if inbound != nil && cfg.AppEnv == config.EnvDev && isLoopbackListen(cfg.HTTPListenAddr) {
 		mux.HandleFunc("POST /dev/message", s.handleDevMessage)

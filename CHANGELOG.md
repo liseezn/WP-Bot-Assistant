@@ -4,6 +4,16 @@
 
 ## 未发布（Unreleased）
 
+### Added — 一键启动与 Web 安装向导（2026-11-29）
+
+- 新增 `wpbot-relay up` 容器入口：首次启动生成 32 字节加密密钥文件（`/data/secrets/encryption.key`，0600）→ 应用迁移 → 启动服务；镜像默认 `CMD ["up"]`。
+- 新增 Web 安装向导 `/setup`（[internal/setup](relay/internal/setup/)）：首次安装时自动生成一次性令牌（`/data/setup-token`），浏览器完成创建管理员、注册站点（真实 `/health` + `/site` 校验）、扫码登录 iLink、生成微信绑定码、完成安装（删除令牌并关闭向导）。
+- 安全：全部写操作要求 `X-Setup-Token`（常量时间比较）；安装完成后 API 返回 410；页面带严格 CSP；令牌与凭据只写 0600 文件、不回显日志。
+- 站点注册逻辑抽到 `relay.RegisterSite`（CLI 与向导共用），补上文档承诺的健康检查与站点信息校验，失败不入库。
+- Docker Compose 简化：`env_file` 可选（Compose ≥2.24）、加密密钥自动生成、一条 `docker compose up -d --build` 即可启动；新增 `deploy` 默认 `ENCRYPTION_KEY_FILE`。
+- 新增 11 个 Go 测试（合计 307）：密钥生成、向导令牌/管理员/站点/绑定码/iLink 轮询/完成关闭、站点注册校验。
+- 文档：部署教程改为「方式 A Web 向导 / 方式 B CLI」双轨，部署指南、可观测性（新增 3 个事件，共 74 个）、README、开发者指南同步。
+
 ### Added — 真实 iLink 通道适配器（lib-x/ilink v0.2.0）
 
 - 选型 [ADR-0009](docs/adr/0009-ilink-sdk-selection.md)：对比 `lib-x/ilink`（MIT、零依赖、v0.2.0）与 `the-yex/wechat-ilink-sdk`（Apache-2.0、CGO sqlite3 示例依赖、无 tag）后选择前者；[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 随附 MIT 声明。
