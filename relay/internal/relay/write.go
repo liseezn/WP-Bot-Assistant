@@ -16,6 +16,7 @@ import (
 const (
 	actionPostPublish    = "post.publish"
 	actionPostTrash      = "post.trash"
+	actionPostUpdate     = "post.update"
 	actionCommentApprove = "comment.approve"
 	actionCommentSpam    = "comment.spam"
 	actionCommentTrash   = "comment.trash"

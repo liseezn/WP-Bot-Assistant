@@ -225,7 +225,7 @@ func Default() *Registry {
 			Risk:      RiskLowWrite,
 			MinRole:   "editor",
 			Endpoint:  "PATCH /posts/{id}",
-			Available: false,
+			Available: true,
 			Schema: Schema{MinProperties: 2, Fields: []Field{
 				{Name: "post_id", Kind: KindInteger, Required: true, Minimum: 1},
 				{Name: "title", Kind: KindString, MinLength: 1, MaxLength: 200},

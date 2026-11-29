@@ -522,9 +522,20 @@ func (c *Client) getJSONWithStatus(ctx context.Context, u *url.URL, out any) (in
 // postJSON 发起带 Idempotency-Key 的 JSON POST 请求（docs/api-reference.md 1.3、1.6），
 // 返回实际 HTTP 状态码（无响应时为 0），便于调用方在 2xx 字段校验失败时补齐 StatusCode。
 func (c *Client) postJSON(ctx context.Context, u *url.URL, payload []byte, idempotencyKey string, out any) (int, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(payload))
+	req, reqErr := c.newWriteRequest(ctx, http.MethodPost, u, payload, idempotencyKey)
+	if reqErr != nil {
+		return 0, reqErr
+	}
+	return c.doJSON(req, out)
+}
+
+// newWriteRequest 构造带认证与幂等头的写请求；PATCH 与 POST 共用同一套头。
+func (c *Client) newWriteRequest(
+	ctx context.Context, method string, u *url.URL, payload []byte, idempotencyKey string,
+) (*http.Request, *Error) {
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(payload))
 	if err != nil {
-		return 0, &Error{
+		return nil, &Error{
 			Code:      CodeSiteSSRFBlocked,
 			Message:   "无法构造站点请求 URL",
 			Retryable: false,
@@ -536,8 +547,77 @@ func (c *Client) postJSON(ctx context.Context, u *url.URL, payload []byte, idemp
 	req.Header.Set("User-Agent", c.userAgent)
 	req.Header.Set("Idempotency-Key", idempotencyKey)
 	req.SetBasicAuth(c.username, c.appPassword)
+	return req, nil
+}
 
-	return c.doJSON(req, out)
+// UpdatePostRequest 对应 PATCH /posts/{id} 的请求体（docs/api-reference.md 4.7）。
+//
+// 指针字段用于区分「未提供」与「显式清空」：分类/标签传空数组表示清空，
+// 不传则保持原值。状态字段故意不存在：公开状态变更只能走 /publish。
+type UpdatePostRequest struct {
+	Title         *string  `json:"title,omitempty"`
+	Content       *string  `json:"content,omitempty"`
+	Excerpt       *string  `json:"excerpt,omitempty"`
+	Slug          *string  `json:"slug,omitempty"`
+	ContentFormat *string  `json:"content_format,omitempty"`
+	Categories    *[]int64 `json:"categories,omitempty"`
+	Tags          *[]int64 `json:"tags,omitempty"`
+}
+
+// UpdatePost 调用 PATCH /wp-json/wpbot/v1/posts/{id} 更新文章内容（docs/api-reference.md 4.7）。
+//
+// idempotencyKey 必填；expectedVersion 非空时作为 X-WPBot-Expected-Version 发送，
+// 插件在版本不一致时返回 409 WP_VERSION_CONFLICT。2xx 响应按 Post 解析并校验必填字段。
+func (c *Client) UpdatePost(
+	ctx context.Context, id int64, req UpdatePostRequest, expectedVersion, idempotencyKey string,
+) (Post, error) {
+	if id <= 0 {
+		return Post{}, invalidParamError("文章 ID 必须为正整数")
+	}
+	if idempotencyKey == "" {
+		return Post{}, invalidParamError("Idempotency-Key 不能为空")
+	}
+	payload, err := json.Marshal(req)
+	if err != nil {
+		// UpdatePostRequest 只含字符串、字符串切片指针与整数切片指针，编码不会失败；留作防御。
+		return Post{}, &Error{
+			Code:      CodeSiteResponseInvalid,
+			Message:   "无法编码更新请求体",
+			Retryable: false,
+			Cause:     err,
+		}
+	}
+
+	u := c.endpoint("posts", strconv.FormatInt(id, 10))
+	httpReq, reqErr := c.newWriteRequest(ctx, http.MethodPatch, u, payload, idempotencyKey)
+	if reqErr != nil {
+		return Post{}, reqErr
+	}
+	if expectedVersion != "" {
+		httpReq.Header.Set("X-WPBot-Expected-Version", expectedVersion)
+	}
+
+	var out Post
+	status, err := c.doJSON(httpReq, &out)
+	if err != nil {
+		return Post{}, err
+	}
+	if verr := validateUpdatedPost(out); verr != nil {
+		verr.StatusCode = status
+		return Post{}, verr
+	}
+	return out, nil
+}
+
+// validateUpdatedPost 校验更新响应的最小必填字段。
+func validateUpdatedPost(p Post) *Error {
+	switch {
+	case p.ID <= 0:
+		return responseInvalidError("站点更新响应缺少合法的 id")
+	case p.Status == "":
+		return responseInvalidError("站点更新响应缺少 status")
+	}
+	return nil
 }
 
 // doJSON 发送已构造的请求，把 2xx 响应解码到 out，并返回实际状态码。

@@ -54,6 +54,9 @@ type WPClient interface {
 	ListPosts(ctx context.Context, p wpclient.ListPostsParams) (wpclient.PostList, error)
 	GetPost(ctx context.Context, id int64) (wpclient.Post, error)
 	CreatePost(ctx context.Context, req wpclient.CreatePostRequest, idempotencyKey string) (wpclient.Post, error)
+	UpdatePost(
+		ctx context.Context, id int64, req wpclient.UpdatePostRequest, expectedVersion, idempotencyKey string,
+	) (wpclient.Post, error)
 	PublishPost(ctx context.Context, id int64, req wpclient.PublishRequest, idempotencyKey string) (wpclient.Post, error)
 	TrashPost(ctx context.Context, id int64, forceDelete bool, idempotencyKey string) (wpclient.TrashResult, error)
 

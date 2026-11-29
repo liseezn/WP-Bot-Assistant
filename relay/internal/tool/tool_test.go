@@ -34,21 +34,23 @@ func TestDefaultRegistryContract(t *testing.T) {
 	if !ok || !publish.RequiresConfirmation || publish.Risk != RiskHighWrite || publish.Action != "post.publish" {
 		t.Fatalf("publish definition = %+v", publish)
 	}
-	if _, ok := registry.Get(ToolUpdatePost); !ok {
-		t.Fatal("wp_update_post must stay registered for contract traceability")
+	update, ok := registry.Get(ToolUpdatePost)
+	if !ok || !update.Available {
+		t.Fatalf("wp_update_post definition = %+v", update)
 	}
-	update, _ := registry.Get(ToolUpdatePost)
-	if update.Available {
-		t.Fatal("wp_update_post must be unavailable until PATCH endpoint ships")
+	if update.RequiresConfirmation {
+		t.Fatal("wp_update_post is R1: confirmation depends on target status, not the registry")
 	}
 
-	// 提示词只包含本版可调用工具；已登记未接通的工具不能出现在清单里。
+	// 提示词列出的正是可调用工具（当前 11 个全部接通）。
 	prompt := registry.Prompt()
-	if !strings.Contains(prompt, ToolListPosts) || !strings.Contains(prompt, ToolModerateComment) {
-		t.Fatal("prompt missing available tools")
+	for _, name := range wantNames {
+		if !strings.Contains(prompt, name) {
+			t.Fatalf("prompt missing available tool %q", name)
+		}
 	}
-	if strings.Contains(prompt, ToolUpdatePost) {
-		t.Fatal("prompt must not advertise unavailable tools")
+	if len(registry.Available()) != len(all) {
+		t.Fatalf("available tools = %d, want %d", len(registry.Available()), len(all))
 	}
 }
 

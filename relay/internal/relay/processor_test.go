@@ -75,6 +75,12 @@ type fakeWP struct {
 	lastCreateReq wpclient.CreatePostRequest
 	lastCreateKey string
 
+	updated           wpclient.Post
+	updatedErr        error
+	lastUpdateID      int64
+	lastUpdateReq     wpclient.UpdatePostRequest
+	lastUpdateVersion string
+
 	lastListParams wpclient.ListPostsParams
 	lastPostID     int64
 
@@ -135,6 +141,17 @@ func (f *fakeWP) CreatePost(
 	f.lastCreateReq = req
 	f.lastCreateKey = idempotencyKey
 	return f.created, f.createdErr
+}
+
+func (f *fakeWP) UpdatePost(
+	_ context.Context, id int64, req wpclient.UpdatePostRequest, expectedVersion, idempotencyKey string,
+) (wpclient.Post, error) {
+	f.calls++
+	f.lastUpdateID = id
+	f.lastUpdateReq = req
+	f.lastUpdateVersion = expectedVersion
+	f.lastIdeaKey = idempotencyKey
+	return f.updated, f.updatedErr
 }
 
 func (f *fakeWP) PublishPost(
