@@ -476,6 +476,12 @@ func runAdmin(args []string, stdout, stderr io.Writer) int {
 			"error_code", codeInternal, "error", err)
 		return exitFailure
 	}
+	// 改密后强制该账号所有管理台会话下线。
+	if err := st.DeleteAdminSessionsByUserID(ctx, *userID); err != nil {
+		logger.Error("invalidate admin sessions failed", "event", "admin.password_changed",
+			"error_code", codeInternal, "error", err)
+		return exitFailure
+	}
 	auditAdmin(ctx, st, logger, "admin.password_changed", "", nil,
 		fmt.Sprintf(`{"source":"cli","user_id":%d}`, *userID))
 	logger.Info("admin password updated", "event", "admin.password_changed", "user_id", *userID)

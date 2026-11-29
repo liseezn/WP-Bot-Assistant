@@ -47,6 +47,33 @@ iLink 凭据、WordPress Application Password 和模型 API Key 不得提交到 
 - 不执行模型生成的 SQL、Shell、PHP 或任意 URL。
 - 媒体上传检查文件大小、MIME、扩展名和文件签名。
 
+## 0.0.1 安全核查（2026-11-29）
+
+发布 0.0.1 前对插件与 Relay 做了一轮内部安全核查（**非外部渗透测试**），结论是未发现高危问题；以下是核查范围与已修复项。
+
+| 范围 | 检查点 | 结论 |
+|---|---|---|
+| 插件认证 | 15 个端点均有 `permission_callback`；Application Password 由 WP 核心校验；REST 不使用 Cookie 会话 | 通过 |
+| 插件授权 | 端点级能力 + 对象级 `edit_post`/`delete_post`/`publish` 复核；不可见对象返回 404；`author` 参数越权被拒 | 通过 |
+| 插件输入 | 未知字段拒绝、body 大小限制、控制字符/长度/枚举校验、`wp_kses_post` 过滤正文 | 通过 |
+| 插件 SQL | 仅 idempotency 表使用 `$wpdb`，全部 `prepare`/`$wpdb->insert`；表名来自固定前缀 | 通过 |
+| 插件输出 | 全部 JSON 数据；错误信封不返回堆栈/SQL；作者邮箱脱敏 | 通过 |
+| 插件重放/限流 | Idempotency 作用域按用户隔离、请求哈希、按用户固定窗口限流 + `Retry-After` | 通过 |
+| 插件响应头 | 新增 `X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`（0.4.1） | 已修复 |
+| Relay 认证 | `/admin` PBKDF2 + HttpOnly/SameSite=Strict 会话 + CSRF；登录限流；未知用户做等价 PBKDF2 | 已修复（时间侧信道） |
+| Relay 管理面 | 管理台/安装向导仅建议环回或 HTTPS 反代；页面 CSP + `X-Frame-Options: DENY` + nosniff/referrer | 已修复 |
+| Relay 凭据 | 站点凭据 AES-256-GCM 加密；iLink 凭据 0600；日志/审计不含密钥、令牌 | 通过 |
+| Relay 出站 | SSRF 校验 + 安全拨号（拒绝私网/环回/元数据）；不跟随重定向；TLS 校验 | 通过 |
+| Relay 会话/改密 | 改密删除全部旧会话（CLI 也已补上） | 已修复 |
+| Relay 数据库 | 全部参数化查询；迁移 checksum 校验；备份路径校验且不覆盖 | 通过 |
+
+**残留风险（上线前必须处理）**
+
+- 未经外部安全审计/渗透测试；本表是内部检查。
+- 管理台默认依赖环回或反向代理保护；不要把 `0.0.1` 直接暴露公网。
+- 真实 WordPress 多版本、真实 iLink 账号、真实模型均未验收；iLink 会话语义（重启补偿、群聊）未验证。
+- 许可证仍未确定（[ADR-0008](adr/0008-license-proposal.md)），对外分发前必须完成决策。
+
 ## 发布门槛
 
 明文凭据、绕过服务端授权、确认可重放或严重 SSRF 风险未解决时，不得发布 V1.0。

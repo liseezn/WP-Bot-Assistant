@@ -138,6 +138,13 @@ func hashPassword(password string, iterations int) (hashHex, saltHex string, use
 	return hex.EncodeToString(key), hex.EncodeToString(salt), iterations, nil
 }
 
+// dummyCredential 用于用户不存在时的等价计算（全零盐/哈希，永不匹配）。
+var dummyCredential = store.AdminCredential{
+	PasswordHash: "0000000000000000000000000000000000000000000000000000000000000000",
+	Salt:         "00000000000000000000000000000000",
+	Iterations:   DefaultIterations,
+}
+
 // verifyPassword 校验口令；任何格式问题都按失败处理。
 func verifyPassword(cred store.AdminCredential, password string) bool {
 	if cred.Iterations <= 0 || cred.Salt == "" || cred.PasswordHash == "" {
@@ -190,7 +197,9 @@ func (s *Service) Login(ctx context.Context, displayName, password, sourceIP str
 
 	cred, err := s.store.GetAdminCredentialByName(ctx, displayName)
 	if err != nil {
-		// 不存在与显示名歧义都按凭据无效返回，避免枚举账号。
+		// 不存在与显示名歧义都按凭据无效返回，避免枚举账号；
+		// 仍执行一次等价 PBKDF2，避免用响应时间区分「用户不存在」与「口令错误」。
+		_ = verifyPassword(dummyCredential, password)
 		return store.AdminSession{}, "", ErrInvalidCredentials
 	}
 	if !verifyPassword(cred, password) {

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/adminauth"
@@ -175,6 +176,23 @@ func TestLoginRateLimited(t *testing.T) {
 		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
 	if response.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("rate limited status = %d %v", response.StatusCode, payload)
+	}
+}
+
+func TestAdminPageSecurityHeaders(t *testing.T) {
+	f := newAdminFixture(t, "")
+	response, _ := f.request(t, http.MethodGet, "/admin", nil, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", response.StatusCode)
+	}
+	if got := response.Header.Get("X-Frame-Options"); got != "DENY" {
+		t.Fatalf("X-Frame-Options = %q", got)
+	}
+	if got := response.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("X-Content-Type-Options = %q", got)
+	}
+	if got := response.Header.Get("Content-Security-Policy"); !strings.Contains(got, "frame-ancestors 'none'") {
+		t.Fatalf("CSP = %q", got)
 	}
 }
 

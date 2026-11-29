@@ -481,6 +481,9 @@ abstract class Rest_Controller {
 			}
 		}
 
+		$headers['X-Content-Type-Options'] = 'nosniff';
+		$headers['Referrer-Policy']        = 'no-referrer';
+
 		return new \WP_REST_Response( $envelope, $status, $headers );
 	}
 
@@ -541,6 +544,9 @@ abstract class Rest_Controller {
 
 			if ( method_exists( $response, 'header' ) ) {
 				$response->header( 'X-Request-Id', $request_id );
+				// JSON API 不应被浏览器嗅探成 HTML，也不应泄露来源页面。
+				$response->header( 'X-Content-Type-Options', 'nosniff' );
+				$response->header( 'Referrer-Policy', 'no-referrer' );
 			}
 
 			return $response;
