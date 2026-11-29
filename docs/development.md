@@ -1,6 +1,6 @@
 # 开发者入门与本地开发指南
 
-**版本：1.0.0｜文档修订：2026-11-29｜状态：设计基线（未实现）**
+**版本：1.0.0｜文档修订：2026-11-29｜状态：与代码同步维护**
 
 ## 1. 文档目的与当前状态
 
@@ -16,15 +16,15 @@
 
 | 工程产物 | 当前状态 |
 |---|---|
-| Go Relay 源码与 `go.mod` | 已创建（config、store 仓储、迁移、wpclient、消息处理、确认状态机、任务队列与 Worker、评论审核、站点事件轮询、审计、CLI；通道与 AI 未接入） |
-| WordPress 插件源码与插件 header | 已创建（Phase 1 骨架：health/site/capabilities/posts；未在真实站点验收） |
+| Go Relay 源码与 `go.mod` | 已创建（config、store 仓储、迁移、wpclient、relay 业务层、AI 编排、工具注册表、Channel Adapter 接口与 Bridge、确认状态机、任务队列与 Worker、评论审核、站点事件轮询、审计、CLI；265 个 Go 顶层测试） |
+| WordPress 插件源码与插件 header | 已创建（15 个端点 + 按用户限流，58 个契约测试；未在真实站点验收） |
 | `deploy/` 下 Docker Compose 与示例配置 | 未创建（计划中） |
 | `.env.example` | 已创建（纯占位符，未含真实值） |
 | `.gitignore`、`.gitattributes` | 已创建 |
 | 文档检查脚本与 CI | `scripts/check-docs.py` 与 `.github/workflows/{docs-check,go,php}.yml` 已创建 |
-| 数据库迁移脚本 | `relay/migrations/0001_init.sql` 已创建（权威版本），`docs/sql/0001_init.sql` 为文档镜像，由检查脚本强制同步 |
+| 数据库迁移脚本 | `relay/migrations/0001_init.sql`、`0002_confirmation_payload.sql`、`0003_site_events.sql`（权威版本），`docs/sql/` 为文档镜像，由检查脚本强制同步 |
 
-因此本文命令除文档检查外都是占位示例，统一标注「代码落地后生效」。执行前先确认目标文件存在；本文不构成任何已验证的产品操作流程。
+本文命令均可在本地运行；**真实通道、真实 WordPress 站点与真实模型尚未验收**，任何“可用”判断以验证证据为准。
 
 ### 1.3 代码落地顺序
 
@@ -41,7 +41,7 @@
 两个必须遵守的顺序约束：
 
 1. WordPress 插件先于 Relay 落地。Relay 的 WordPress 客户端必须对着插件的真实行为写，而不是对着文档想象写；插件未定稿时，Relay 侧只允许写可丢弃的探针代码。
-2. Phase 0 未通过时暂停业务代码开发。通道能力未验证就开发业务，会把不确定性扩散到整条链路。
+2. Phase 0 未通过时不得宣称产品通道可用。业务代码可以先用 Fake 与 stdio 适配器开发（通道契约已固定），但真实通道联调必须等验证报告 PASS；未通过的能力不得写进发布说明。
 
 ## 2. 规划中的仓库结构
 
@@ -100,7 +100,7 @@ wp-bot-assistant/
 | 路径 | 用途 | 状态 |
 |---|---|---|
 | `relay/cmd/wpbot-relay` | Relay 进程入口，只做装配与启动，不写业务规则 | 已创建 |
-| `relay/internal/*` | 按职责划分的内部包；`internal` 保证不被外部模块引用 | config/store/httpapi/relay/confirm/task/secret/wpclient/ai/tool 已创建；channel/audit/auth 计划中 |
+| `relay/internal/*` | 按职责划分的内部包；`internal` 保证不被外部模块引用 | config/store/httpapi/relay/confirm/task/secret/wpclient/ai/tool/channel 已创建；audit/auth 计划中 |
 | `relay/migrations` | 只向前的版本化迁移；启动时检查并执行 | 已创建（权威 DDL） |
 | `relay/testdata` | 合成夹具，禁止真实数据 | 计划中 |
 | `wp-plugin/wpbot-assistant` | 受控 REST API、WordPress 原生权限检查、安装与升级 | 已创建（Phase 1 骨架） |
@@ -299,6 +299,21 @@ cd relay && go run ./cmd/wpbot-relay events list --limit 20
 
 上述端点由 Phase 1 插件实现（[API 参考](api-reference.md)），但**尚未在真实站点验收**。本地调试注意两点：Application Password 默认要求 HTTPS，`localhost` 或显式过滤 `wp_is_application_passwords_available` 才可用；插件激活后才会创建幂等表。
 
+#### 本地联调通道（stdio）
+
+没有真实 iLink 时，除了 `/dev/message`，还可以用 `channel stdio` 走完整的通道契约链路（事件校验 → Bridge → Processor → 发送重试 → 审计）。每行输入一个 JSON 事件，stdout 每行输出一条结果（`type=reply` 或 `type=error`），日志固定写 stderr：
+
+```bash
+cd relay
+printf '%s\n' '{"event_id":"evt_1","schema_version":"1.0","event_type":"message.text","channel_account_id":"default","external_user_id":"wx_dev_1","external_message_id":"m-001","received_at":"2026-11-29T09:00:00.000Z","payload":{"text":"帮助"},"source":"stdio@dev","dedup_key":"default:m-001"}' \
+  | go run ./cmd/wpbot-relay channel stdio
+```
+
+- 前置条件与 `serve` 相同：迁移已最新、`ENCRYPTION_KEY` 可用、身份已用 `bind --external-user-id wx_dev_1` 绑定、站点已注册；任务 Worker 与事件轮询会随命令启动。
+- 它是**本地联调适配器，不是产品通道**；真实 iLink 适配器必须等 Phase 0 报告通过后实现（[通道契约](channel-contract.md)）。
+- V1.0 只支持单个通道账号：`channel_account_id` 必须为 `default`，其他账号的事件按 `CHANNEL_MESSAGE_INVALID` 拒收并审计。
+- 事件格式见 [通道契约](channel-contract.md) 第 3 节；非法事件返回 `CHANNEL_MESSAGE_INVALID` 并记 `message.rejected`。
+
 ### 4.5 iLink 独立 Demo
 
 - Demo 放在独立目录或独立临时仓库，不接 AI、不接 WordPress、不写业务库。
@@ -350,7 +365,7 @@ cd relay && go run ./cmd/wpbot-relay events list --limit 20
 | 目标 | 命令 | 状态 |
 |---|---|---|
 | 构建 Relay | `cd relay && go build -o bin/wpbot-relay ./cmd/wpbot-relay` | 可运行 |
-| Go 单元测试 | `cd relay && go test ./...` | 可运行（240 个顶层测试） |
+| Go 单元测试 | `cd relay && go test ./...` | 可运行（265 个顶层测试） |
 | Go 格式检查 | `cd relay && test -z "$(gofmt -l .)"` | 可运行（CI 同款） |
 | Go 静态检查 | `cd relay && go vet ./...` | 可运行 |
 | 集成测试 | `cd relay && go test -tags=integration ./...` | 计划中 |
@@ -367,6 +382,7 @@ cd relay && go run ./cmd/wpbot-relay events list --limit 20
 | 列出站点 | `cd relay && go run ./cmd/wpbot-relay site list --user-id 1` | 可运行 |
 | 绑定通道身份 | `cd relay && go run ./cmd/wpbot-relay bind --external-user-id wx_dev_1 --user-id 1` | 可运行 |
 | 本地消息联调 | `curl -sS -X POST .../dev/message -d '{...}'` | 可运行（仅 dev + 环回） |
+| 本地通道联调 | `printf '%s\n' '{"event_type":"message.text",...}' \| go run ./cmd/wpbot-relay channel stdio` | 可运行（stdio 适配器，非产品通道） |
 | 容器启动 | `docker compose -f deploy/docker-compose.yml up -d` | 计划中（Phase 4） |
 | 查看日志 | `docker compose -f deploy/docker-compose.yml logs -f relay` | 计划中（Phase 4） |
 | 文档检查 | `python3 scripts/check-docs.py` | 可运行 |

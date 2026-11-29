@@ -1,9 +1,18 @@
 # 通道适配器内部事件契约
-**版本：1.0.0｜文档修订：2026-11-29｜状态：设计基线（未实现，依赖 iLink 验证报告）**
+**版本：1.0.0｜文档修订：2026-11-29｜状态：接口层已实现（真实适配器待 Phase 0 验证报告）**
 
 > 本文件是设计基线：**不代表 Channel Adapter 已实现，也不构成任何通道能力承诺**。
 > 通道能力结论以 [iLink 验证计划](ilink-validation.md) 的验证报告为准；未通过验证的项在 V1.0 一律按「不宣称支持」处理。
 > 术语与状态标签遵循 [项目定义](project.md) 第 5 节；错误码以 [错误码目录](error-codes.md) 为准；日志与审计事件名以 [可观测性](observability.md) 第 4 节为准。
+
+**实现状态（2026-11-29）**
+
+- 事件信封、出站 Reply、三态结果、错误分类与退避发送已实现于 `relay/internal/channel`；契约版本主版本不匹配、缺必填字段、未知 event_type、payload 超限均按 `CHANNEL_MESSAGE_INVALID` 拒收。
+- `relay/internal/relay/bridge.go` 已把 `message.text` 接入业务处理器：去重、身份/站点解析、AI/命令处理仍由 Processor 完成；回复按分段交回适配器，最终失败与未知结果写审计（`channel.send_failed`）。
+- 会话事件：`session.connected` 恢复处理、`session.credential_expired` 置暂停并审计、`session.disconnected`/`session.rate_limited` 只记日志；`system.error` 记 `channel.system_error`。
+- 已提供 `Fake`（测试替身）与 `stdio`（本地联调，`wpbot-relay channel stdio`）两个适配器；**真实 iLink 适配器未实现**，不得据此宣称任何通道能力。
+- V1.0 只支持单个通道账号：`channel_account_id` 必须等于 `default`，其他账号事件按 `CHANNEL_MESSAGE_INVALID` 拒收；多账号路由属 P1。
+- 媒体、语音与主动通知未验证：`message.image/file/voice/unknown` 只回复固定提示并记审计，不做业务处理。
 
 ## 1. 目的与适用范围
 

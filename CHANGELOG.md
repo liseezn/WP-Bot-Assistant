@@ -4,6 +4,16 @@
 
 ## 未发布（Unreleased）
 
+### Added — 通道适配器接口与本地联调通道（2026-11-29）
+
+- [relay/internal/channel](relay/internal/channel/)：统一事件信封（`schema_version` 主版本、必填字段、event_type 枚举、payload 上限、RFC3339 时间）与校验；出站 `Reply` 请求、三态结果（`sent`/`failed`/`unknown`）与通道域错误分类。
+- `Sender`：可重试错误指数退避 + ±20% 抖动、遵守 `Retry-After`、单次等待超过 300 秒转最终失败；`unknown` 不自动重发；永久失败不重试。
+- `Fake`（测试替身）与 `Stdio`（逐行 JSON 事件/回复）两个适配器；新增 CLI `wpbot-relay channel stdio`，与 `serve` 共用任务 Worker 与事件轮询。
+- [relay/internal/relay/bridge.go](relay/internal/relay/bridge.go)：把 `message.text` 接入业务处理器，回复按分段交回适配器；会话事件更新暂停状态；被拒事件、凭据失效与最终发送失败写审计。
+- 单账号约束：`channel_account_id` 非 `default` 的事件按 `CHANNEL_MESSAGE_INVALID` 拒收，避免串号。
+- 文档同步：通道契约标记接口层实现状态，可观测性登记 8 个通道事件（共 66 个），开发者指南补 stdio 联调与当前仓库状态，README/路线图更新。
+- 新增 25 个 Go 测试（合计 265）。
+
 ### Added — Relay 内容更新工具（2026-11-29）
 
 - `wpclient` 新增 `UpdatePost`（`PATCH /posts/{id}`）：幂等键必填、`X-WPBot-Expected-Version` 乐观并发透传、指针字段区分“未提供”与“清空分类/标签”。

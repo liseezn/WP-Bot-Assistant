@@ -187,6 +187,14 @@
 | session.connected | 通道连接建立或重连成功 | info | request_id、channel_account_id、duration_ms | 否 |
 | session.disconnected | 连接断开或心跳超时 | warn | channel_account_id、error_code、duration_ms | 否 |
 | session.credential_expired | 通道返回凭据失效 | error | channel_account_id、error_code | 是 |
+| session.rate_limited | 通道侧限流或封禁风险 | warn | channel_account_id、source | 否 |
+| channel.adapter_started | Channel Adapter 启动 | info | adapter | 否 |
+| channel.adapter_stopped | Channel Adapter 停止（含异常退出） | info / error | adapter、error | 否 |
+| channel.reply_invalid | 回复形状或分段不满足契约 | warn | request_id、error_code | 否 |
+| channel.retry_scheduled | 可重试发送失败进入退避 | warn | request_id、attempt、wait_ms、error_code | 否 |
+| channel.send_failed | 发送最终失败或结果未知 | warn | request_id、error_code、delivered_segments、unknown_result | 是 |
+| channel.send_unknown | 发送结果未知，不自动重发 | warn | request_id、attempt、delivered_segments | 否 |
+| channel.system_error | 适配器内部错误或契约校验失败 | warn | channel_account_id、source | 否 |
 | binding.created | 新身份绑定完成 | info | principal_id、request_id | 是 |
 | binding.revoked | 解绑完成并撤销访问 | warn | principal_id、outcome | 是 |
 | site.registered | 站点通过 HTTPS、SSRF 与健康检查并入库 | info | site_id、request_id、duration_ms | 是 |
@@ -242,7 +250,7 @@
 | site.events_poll_failed | 站点事件轮询或落库失败 | warn | site_id、error_code、error | 否 |
 | admin.events_list_failed | CLI 列出站点事件失败 | error | error_code | 否 |
 
-共 58 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
+共 66 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
 
 ### 4.3 等级与审计判定
 
