@@ -4,6 +4,11 @@
 
 ## 未发布（Unreleased）
 
+### Docs — P0 验收证据对照（2026-11-29）
+
+- 测试与验收计划增加「当前证据」列：区分自动化覆盖与需要真实环境的 NOT TESTED，并给出测试规模（284 Go / 58 插件契约）。
+- README 与路线图 Phase 2 状态补充绑定码与解绑能力。
+
 ### Added — 一次性绑定码与解绑（2026-11-29）
 
 - 迁移 `0004_binding_codes.sql`：`binding_codes` 表只存 `code_hash`（SHA-256），状态 pending/consumed/revoked/expired，记录消费产生的 principal；同一用户重新生成时旧码在同一事务内置为 revoked。

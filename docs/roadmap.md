@@ -22,7 +22,7 @@
 
 ## Phase 2：Go Relay 基础
 
-当前状态：底座与业务层已实现（配置校验、SQLite 迁移与仓储、凭据加密、WordPress 客户端、消息去重、身份/站点解析、只读命令闭环、审计、CLI；dev 联调端点），任务队列、确认状态机与服务端 Worker 已提前落地；**Channel Adapter 接口与 Bridge 已实现（Fake 与 stdio 本地联调通道）**，真实 iLink 适配器等待 Phase 0 报告；284 个 Go 顶层测试；尚未连接真实 WordPress 站点做验收。
+当前状态：底座与业务层已实现（配置校验、SQLite 迁移与仓储、凭据加密、WordPress 客户端、消息去重、身份/站点解析、只读命令闭环、审计、CLI；dev 联调端点），任务队列、确认状态机与服务端 Worker 已提前落地；**Channel Adapter 接口与 Bridge 已实现（Fake 与 stdio 本地联调通道）**、**一次性绑定码与解绑（聊天自助绑定）**，真实 iLink 适配器等待 Phase 0 报告；284 个 Go 顶层测试；尚未连接真实 WordPress 站点做验收。
 
 接入 Channel Adapter；实现身份绑定、站点注册、SQLite 迁移、消息去重、会话、审计和 WordPress 客户端。
 
