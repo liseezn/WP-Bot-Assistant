@@ -12,17 +12,17 @@
 
 ### 1.2 当前仓库状态
 
-仓库当前只有文档基线，没有产品代码；唯一已存在的代码是文档工具脚本 `scripts/check-docs.py`。下表是规划产物与真实状态的对照，不要把计划当成已完成：
+仓库已有可运行的骨架代码（Go Relay 与 WordPress 插件），但**业务功能尚未验收**；文档工具脚本 `scripts/check-docs.py` 也在运行。下表是规划产物与真实状态的对照，不要把骨架当成功能完成：
 
 | 工程产物 | 当前状态 |
 |---|---|
-| Go Relay 源码与 `go.mod` | 未创建（计划中） |
-| WordPress 插件源码与插件 header | 未创建（计划中） |
+| Go Relay 源码与 `go.mod` | 已创建（骨架：config、store、迁移、healthz/readyz、CLI；业务未接入） |
+| WordPress 插件源码与插件 header | 已创建（Phase 1 骨架：health/site/capabilities/posts；未在真实站点验收） |
 | `deploy/` 下 Docker Compose 与示例配置 | 未创建（计划中） |
 | `.env.example` | 已创建（纯占位符，未含真实值） |
 | `.gitignore`、`.gitattributes` | 已创建 |
-| 文档检查脚本与 CI | `scripts/check-docs.py` 与 `.github/workflows/docs-check.yml` 已创建 |
-| 数据库迁移脚本 | 仅有设计稿 `docs/sql/0001_init.sql`；`relay/migrations` 未创建（计划中） |
+| 文档检查脚本与 CI | `scripts/check-docs.py` 与 `.github/workflows/{docs-check,go,php}.yml` 已创建 |
+| 数据库迁移脚本 | `relay/migrations/0001_init.sql` 已创建（权威版本），`docs/sql/0001_init.sql` 为文档镜像，由检查脚本强制同步 |
 
 因此本文命令除文档检查外都是占位示例，统一标注「代码落地后生效」。执行前先确认目标文件存在；本文不构成任何已验证的产品操作流程。
 
@@ -45,7 +45,7 @@
 
 ## 2. 规划中的仓库结构
 
-### 2.1 目录树（规划中，尚未创建；已存在的项在注释中标明）
+### 2.1 目录树（已创建项标注为「已创建」，其余为计划中）
 
 ```text
 wp-bot-assistant/
@@ -53,66 +53,67 @@ wp-bot-assistant/
 ├── CONTRIBUTING.md
 ├── CHANGELOG.md
 ├── .env.example                  # 已创建：纯占位符模板
-├── .gitignore                    # 已创建
+├── .gitignore                    # 已创建：忽略本地数据与凭据
 ├── .gitattributes                # 已创建：统一行尾
-├── .github/workflows/            # 已创建：docs-check
+├── .github/workflows/            # 已创建：docs-check、go、php
 ├── go.work                       # 计划中：仅多模块时使用，见 2.3
-├── relay/
-│   ├── go.mod                    # 计划中：模块路径待定
+├── relay/                        # 已创建（Go 骨架）
+│   ├── go.mod                    # module github.com/liseezn/wp-bot-assistant/relay
 │   ├── cmd/
-│   │   └── wpbot-relay/          # 服务入口（main 包）
+│   │   └── wpbot-relay/          # 已创建：serve / migrate status / migrate up / version
 │   ├── internal/
-│   │   ├── config/               # 配置加载、校验与 fail closed
-│   │   ├── store/                # SQLite 访问、迁移、事务
-│   │   ├── channel/              # Channel Adapter 与 iLink 适配
-│   │   ├── ai/                   # AI Provider 客户端与编排
-│   │   ├── wpclient/             # WordPress REST 客户端
-│   │   ├── tool/                 # 工具注册表与 schema 校验
-│   │   ├── confirmation/         # 确认状态机
-│   │   ├── task/                 # 任务队列、重试、恢复
-│   │   ├── audit/                # 审计事件
-│   │   ├── auth/                 # 身份绑定、站点作用域、角色
-│   │   └── httpapi/              # 面向运维的 HTTP 端点（健康检查、指标）
-│   ├── migrations/               # 版本化 SQL 迁移（只向前）
-│   └── testdata/                 # 合成测试数据
+│   │   ├── config/               # 已创建：环境变量加载与 fail closed 校验
+│   │   ├── store/                # 已创建：SQLite 打开、PRAGMA、只向前迁移器
+│   │   ├── httpapi/              # 已创建：/healthz、/readyz、/metrics 与 request id
+│   │   ├── channel/              # 计划中：Channel Adapter 与 iLink 适配
+│   │   ├── ai/                   # 计划中：AI Provider 客户端与编排
+│   │   ├── wpclient/             # 计划中：WordPress REST 客户端
+│   │   ├── tool/                 # 计划中：工具注册表与 schema 校验
+│   │   ├── confirmation/         # 计划中：确认状态机
+│   │   ├── task/                 # 计划中：任务队列、重试、恢复
+│   │   ├── audit/                # 计划中：审计事件
+│   │   └── auth/                 # 计划中：身份绑定、站点作用域、角色
+│   ├── migrations/               # 已创建：权威 DDL + embed.go
+│   └── testdata/                 # 计划中：合成测试数据
 ├── wp-plugin/
-│   └── wpbot-assistant/          # PHP 插件（slug 待定）
-│       ├── includes/
-│       ├── admin/
-│       └── languages/
-├── docs/                         # 现有产品文档与开发文档
-│   ├── adr/                      # 架构决策记录（ADR-nnnn）
-│   ├── openapi/                  # 机器可读 API 契约
-│   └── sql/                      # 初始 DDL 设计稿
-├── deploy/                       # docker compose 与示例配置
-└── scripts/                      # 文档检查等开发脚本
+│   └── wpbot-assistant/          # 已创建（Phase 1 插件骨架）
+│       ├── includes/             # 已创建：控制器、错误信封、幂等、请求上下文
+│       ├── tests/                # 已创建：WP 函数桩 + 自写契约测试
+│       ├── readme.txt            # 已创建
+│       └── admin/、languages/   # 计划中
+├── docs/                         # 已建立：产品、契约与开发文档
+│   ├── adr/                      # 已建立（ADR-0001…0008）
+│   ├── openapi/                  # 已建立：wpbot/v1 机器可读契约
+│   └── sql/                      # 已建立：DDL 文档镜像
+├── deploy/                       # 计划中：docker compose 与示例配置
+└── scripts/                      # 已建立：check-docs.py
 ```
 
-除文档、脚本与被标注为“已创建”的项之外，`relay/`、`wp-plugin/`、`deploy/` 与根目录 `go.work` 都尚未创建，属规划中。
+标注「计划中」的目录与文件尚未创建；已创建项的验收状态见第 1.2 节，不要把「能编译、测试通过」当成「功能已验收」。
 
 ### 2.2 目录用途
 
 | 路径 | 用途 | 状态 |
 |---|---|---|
-| `relay/cmd/wpbot-relay` | Relay 进程入口，只做装配与启动，不写业务规则 | 计划中 |
-| `relay/internal/*` | 按职责划分的内部包；`internal` 保证不被外部模块引用 | 计划中 |
-| `relay/migrations` | 只向前的版本化迁移；启动时检查并执行 | 计划中 |
+| `relay/cmd/wpbot-relay` | Relay 进程入口，只做装配与启动，不写业务规则 | 已创建 |
+| `relay/internal/*` | 按职责划分的内部包；`internal` 保证不被外部模块引用 | config/store/httpapi 已创建，其余计划中 |
+| `relay/migrations` | 只向前的版本化迁移；启动时检查并执行 | 已创建（权威 DDL） |
 | `relay/testdata` | 合成夹具，禁止真实数据 | 计划中 |
-| `wp-plugin/wpbot-assistant` | 受控 REST API、WordPress 原生权限检查、安装与升级 | 计划中 |
+| `wp-plugin/wpbot-assistant` | 受控 REST API、WordPress 原生权限检查、安装与升级 | 已创建（Phase 1 骨架） |
 | `docs` | 产品、契约与运维文档；新文档必须登记到 [文档索引](README.md) | 已建立 |
-| `docs/adr` | 影响面大的技术决策留档，一决策一文件，见 [ADR 索引](adr/README.md) | 已建立（ADR-0001 至 0006） |
+| `docs/adr` | 影响面大的技术决策留档，一决策一文件，见 [ADR 索引](adr/README.md) | 已建立（ADR-0001 至 0008） |
 | `docs/openapi` | `wpbot/v1` 的机器可读契约，与 [API 参考](api-reference.md) 对应 | 已建立（设计稿） |
-| `docs/sql` | 初始 DDL 设计稿，可执行形态，最终以 `relay/migrations` 为准 | 已建立（设计稿） |
+| `docs/sql` | DDL 文档镜像，权威版本在 `relay/migrations`，二者由检查脚本比对 | 已建立 |
 | `deploy` | docker compose、示例环境变量、反向代理与卷布局 | 计划中 |
-| `scripts` | 文档检查、契约校验等本地与 CI 脚本 | 文档检查脚本已存在，其余计划中 |
-| `.env.example` | 只含占位符的配置样板；真实 `.env` 永不入库 | 计划中 |
+| `scripts` | 文档检查、契约校验等本地与 CI 脚本 | `check-docs.py` 已存在，其余计划中 |
+| `.env.example` | 只含占位符的配置样板；真实 `.env` 永不入库 | 已创建 |
 
 ### 2.3 尚未确定的工程决策
 
-- Go 模块路径待定，以未来 `go.mod` 为准；本文不预设 `github.com/...` 之类路径。
+- Go 模块路径已定：`github.com/liseezn/wp-bot-assistant/relay`（[ADR-0007](adr/0007-engineering-baseline.md)）；`go` 指令为 `1.26.0`，由 `modernc.org/sqlite v1.63.0` 的最低要求决定，降级需固定旧版驱动。
 - 根目录 `go.work` 只在 Relay 需要拆成多个模块时才需要；单一模块阶段不引入工作区，避免版本漂移。
-- 插件 slug、text domain、最低 WordPress 版本以插件 header 为准，定稿后同步到本节与 [部署指南](deployment.md)。
-- 迁移工具、镜像仓库与镜像命名待定；未定前不在文档中固定任何地址或版本号。文档检查已接入 GitHub Actions（`.github/workflows/docs-check.yml`，Python 3.12），产品代码的 CI 流水线待定。
+- 插件 slug 与 text domain 已定为 `wpbot-assistant`，Requires PHP 8.1、Requires at least WordPress 6.5；真实站点版本上限仍需在 Phase 1 验收时确认。
+- 迁移工具已定为自研内嵌迁移器（[ADR-0007](adr/0007-engineering-baseline.md)）；镜像仓库与镜像命名待定，未定前不在文档中固定任何地址。CI 已有 `docs-check.yml`、`go.yml`、`php.yml` 三个工作流，容器构建与发布流水线待 Phase 4。
 
 ## 3. 工具链要求
 
@@ -122,15 +123,15 @@ wp-bot-assistant/
 
 | 工具或组件 | 最低版本 | 适用侧 | 说明 | 状态 |
 |---|---|---|---|---|
-| Go | 1.23+ | Relay | 最终以未来 `go.mod` 的 `go` 指令为准；本机版本不足时构建失败 | 计划中 |
-| PHP | 8.1+ | 插件 | 最终以插件 header 的 `Requires PHP` 为准，两者必须一致 | 计划中 |
-| WordPress | 6.x | 插件 | 需要稳定 REST API 与 Application Password 支持 | 计划中 |
+| Go | 1.26+ | Relay | 以 `relay/go.mod` 的 `go 1.26.0` 为准；低于该版本构建失败 | 已定 |
+| PHP | 8.1+ | 插件 | 以插件 header 的 `Requires PHP: 8.1` 为准；CI 覆盖 8.1 与 8.3 | 已定 |
+| WordPress | 6.5+ | 插件 | 需要稳定 REST API 与 Application Password 支持；真实站点验收待 Phase 1 | 已定 |
 | MySQL 或 MariaDB | 5.7+ / 10.4+ | 仅 WordPress 侧 | Relay 不直连数据库，只经插件 REST API | 计划中 |
-| SQLite | 3.35+ | Relay 持久化 | 需要外键、WAL 模式与 Online Backup API | 计划中 |
-| Docker | 24+ | 本地与部署 | 镜像固定 tag，不使用 latest | 计划中 |
-| Docker Compose | v2 | 本地与部署 | 命令为 `docker compose`，不是 `docker-compose` | 计划中 |
+| SQLite | 3.35+ | Relay 持久化 | 需要外键、WAL 模式与备份能力；驱动为纯 Go 的 `modernc.org/sqlite` | 已定 |
+| Docker | 24+ | 本地与部署 | 镜像固定 tag，不使用 latest | 计划中（Phase 4） |
+| Docker Compose | v2 | 本地与部署 | 命令为 `docker compose`，不是 `docker-compose` | 计划中（Phase 4） |
 | Node.js | 20+ | 文档与工具链 | 仅用于文档与前端工具，不是运行时依赖 | 计划中 |
-| Python | 3.x | 文档检查 | 版本以脚本 shebang 与 CI 配置为准；CI 使用 Python 3.12 | 计划中 |
+| Python | 3.x | 文档检查 | 版本以脚本 shebang 与 CI 配置为准；CI 使用 Python 3.12 | 已定 |
 
 另需 `git`、`curl` 与 `sqlite3` 命令行；它们只用于本地操作，不进入运行时依赖。
 
@@ -194,11 +195,13 @@ secrets/
 ### 4.3 数据库迁移与启动
 
 ```bash
-# 占位示例：二进制名与子命令以代码落地后的 CLI 为准
-go run ./cmd/wpbot-relay migrate status
-go run ./cmd/wpbot-relay migrate up
-go run ./cmd/wpbot-relay serve
+cd relay
+go run ./cmd/wpbot-relay migrate status   # 查看已应用与待应用版本
+go run ./cmd/wpbot-relay migrate up       # 在空库或待升级库上执行
+APP_ENV=dev DATABASE_PATH=../.local/data/wpbot.db go run ./cmd/wpbot-relay serve
 ```
+
+迁移文件 `relay/migrations/0001_init.sql` 是权威版本，`docs/sql/0001_init.sql` 是文档镜像，两者由 `scripts/check-docs.py` 比对；改表结构时必须同时改两处。
 
 约束（来自 [数据库设计](database-schema.md) 与 [任务、幂等与故障恢复](queue-and-recovery.md)）：
 
@@ -214,7 +217,7 @@ curl -fsS http://127.0.0.1:8080/readyz
 ```
 
 - `/healthz`：只判断进程存活与 HTTP 可响应，不查数据库、不访问 WordPress、不调用模型。
-- `/readyz`：按 database、migration、config、channel 四项检查依赖就绪；未就绪返回 503，并在 JSON 中给出逐项明细，字段与判定规则见 [可观测性](observability.md)，运行期错误码见 [错误码](error-codes.md)。
+- `/readyz`：检查 `database`、`migrations`、`config` 三项（`channel` 在 Phase 2 接入后加入）；未就绪返回 503，JSON 中给出布尔明细与 `error_code`，字段与扩展规则见 [可观测性](observability.md) 第 7.2 节。
 
 连接测试站点时，凭据从受限权限的配置文件读取，不要写在命令行里（会进入 shell 历史）：
 
@@ -225,7 +228,7 @@ curl -fsS --config .local/curl-wp.conf \
   https://<your-site>.example.com/wp-json/wpbot/v1/health
 ```
 
-上述端点路径来自 [WordPress 插件 API 约定](wordpress-api.md)，是拟定接口，尚未实现；真实调用前先确认插件已安装并启用。
+上述端点由 Phase 1 插件实现（[API 参考](api-reference.md)），但**尚未在真实站点验收**。本地调试注意两点：Application Password 默认要求 HTTPS，`localhost` 或显式过滤 `wp_is_application_passwords_available` 才可用；插件激活后才会创建幂等表。
 
 ### 4.5 iLink 独立 Demo
 
@@ -273,21 +276,23 @@ curl -fsS --config .local/curl-wp.conf \
 
 ## 6. 常用命令
 
-除文档检查脚本已存在外，其余命令都是占位示例，代码落地后生效；命令中的包路径与构建标签名以实际实现为准。
+除标注「计划中」的项外均可直接运行。Go 命令在 `relay/` 下执行，PHP 命令在仓库根目录执行。
 
 | 目标 | 命令 | 状态 |
 |---|---|---|
-| 构建 Relay | `go build -o bin/wpbot-relay ./cmd/wpbot-relay` | 代码落地后生效 |
-| 单元测试 | `go test ./...` | 代码落地后生效 |
-| 集成测试 | `go test -tags=integration ./...` | 代码落地后生效 |
-| Go 静态检查 | `golangci-lint run ./...` | 代码落地后生效 |
-| PHP 语法检查 | `find wp-plugin -name '*.php' -print0 \| xargs -0 -n1 php -l` | 代码落地后生效 |
-| 数据库迁移（up） | `go run ./cmd/wpbot-relay migrate up` | 代码落地后生效 |
-| 迁移状态 | `go run ./cmd/wpbot-relay migrate status` | 代码落地后生效 |
-| 启动服务 | `go run ./cmd/wpbot-relay serve` | 代码落地后生效 |
-| 容器启动 | `docker compose -f deploy/docker-compose.yml up -d` | 代码落地后生效 |
-| 查看日志 | `docker compose -f deploy/docker-compose.yml logs -f relay` | 代码落地后生效 |
-| 文档检查 | `python3 scripts/check-docs.py` | 已存在，当前可运行 |
+| 构建 Relay | `cd relay && go build -o bin/wpbot-relay ./cmd/wpbot-relay` | 可运行 |
+| Go 单元测试 | `cd relay && go test ./...` | 可运行（34 个测试） |
+| Go 格式检查 | `cd relay && test -z "$(gofmt -l .)"` | 可运行（CI 同款） |
+| Go 静态检查 | `cd relay && go vet ./...` | 可运行 |
+| 集成测试 | `cd relay && go test -tags=integration ./...` | 计划中 |
+| PHP 语法检查 | `find wp-plugin -name '*.php' -print0 \| xargs -0 -n1 php -l` | 可运行 |
+| PHP 契约测试 | `php wp-plugin/wpbot-assistant/tests/run-tests.php` | 可运行 |
+| 数据库迁移（up） | `cd relay && go run ./cmd/wpbot-relay migrate up` | 可运行 |
+| 迁移状态 | `cd relay && go run ./cmd/wpbot-relay migrate status` | 可运行 |
+| 启动服务 | `cd relay && go run ./cmd/wpbot-relay serve` | 可运行（需先迁移） |
+| 容器启动 | `docker compose -f deploy/docker-compose.yml up -d` | 计划中（Phase 4） |
+| 查看日志 | `docker compose -f deploy/docker-compose.yml logs -f relay` | 计划中（Phase 4） |
+| 文档检查 | `python3 scripts/check-docs.py` | 可运行 |
 
 ## 7. 调试与排障
 
@@ -358,5 +363,7 @@ sqlite3 .local/data/wpbot.db 'PRAGMA journal_mode;'        # DB_WAL_ENABLED=true
 - [ ] 状态标签没有夸大：未验证的能力仍标「计划中」或「待验证」
 - [ ] 涉及契约（API、工具 schema、错误码）的改动已同步对应文档
 - [ ] 行为改动补了 T-xxx 用例，或说明了为何不需要
+- [ ] `cd relay && go vet ./... && go test ./...` 通过
+- [ ] `php wp-plugin/wpbot-assistant/tests/run-tests.php` 与 `php -l` 通过
 - [ ] `python3 scripts/check-docs.py` 通过
 - [ ] 通读一遍 `git diff`：行尾无多余空格、文件以单个换行结尾、代码块标注语言

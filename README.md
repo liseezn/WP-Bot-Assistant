@@ -72,30 +72,37 @@ Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状�
 
 ```text
 .
-├── README.md              # 本文件
-├── CONTRIBUTING.md        # 贡献与文档规范
-├── CHANGELOG.md           # 变更记录
-├── .env.example           # 环境变量占位模板（无真实值）
-├── .gitignore             # 本地配置与数据忽略规则
-├── .gitattributes         # 行尾与二进制规则
-├── .github/workflows/     # CI：docs-check.yml 运行文档检查
-├── docs/                  # 全部设计与契约文档
-│   ├── README.md          # 文档索引与阅读路径
-│   ├── adr/               # 架构决策记录
-│   ├── openapi/           # 机器可读 API 契约
-│   └── sql/               # 初始 DDL（设计基线）
-└── scripts/
-    └── check-docs.py      # 文档一致性检查（链接、错误码、端点、SQL、YAML）
+├── README.md                  # 本文件
+├── CONTRIBUTING.md            # 贡献与文档规范
+├── CHANGELOG.md               # 变更记录
+├── .env.example               # 环境变量占位模板（无真实值）
+├── .gitignore / .gitattributes
+├── .github/workflows/         # CI：docs-check、go、php
+├── relay/                     # Go Relay（Phase 2 骨架：config / store / 迁移 / 探针 / CLI）
+│   ├── cmd/wpbot-relay/       # serve、migrate status、migrate up、version
+│   ├── internal/              # config、store、httpapi（其余包计划中）
+│   └── migrations/            # 权威 DDL（docs/sql 为文档镜像）
+├── wp-plugin/wpbot-assistant/ # WordPress 插件（Phase 1 骨架）
+│   ├── includes/              # 控制器、错误信封、幂等、请求上下文
+│   └── tests/                 # WP 函数桩 + 自写契约测试
+├── docs/                      # 全部设计与契约文档
+│   ├── README.md              # 文档索引与阅读路径
+│   ├── adr/                   # 架构决策记录（ADR-0001…0008）
+│   ├── openapi/               # 机器可读 API 契约
+│   └── sql/                   # DDL 文档镜像
+└── scripts/check-docs.py      # 文档一致性检查
 ```
 
-`relay/`（Go 服务）与 `wp-plugin/`（PHP 插件）尚未创建，按 [路线图](docs/roadmap.md) 的 Phase 1、Phase 2 落地，规划见 [开发者指南](docs/development.md)。
+`deploy/`（Docker Compose）与 Relay 的通道/任务/AI 包尚未创建，按 [路线图](docs/roadmap.md) 推进，规划见 [开发者指南](docs/development.md)。
 
 ## 当前状态
 
 - 文档基线与开发契约已建立：架构、权限、确认、任务、错误码、API、工具、通道、配置、可观测性。
-- **代码尚未开始**：iLink 通路、WordPress 插件、Go Relay、AI 工具和端到端流程均需按路线图实现与验收。
-- iLink 通道能力仍为待验证；未通过 IL-01…IL-07 前不进入业务开发。
-- 文档不代表软件功能已经交付；任何能力声明必须附验证证据。
+- **Phase 0（通道验证）**：操作方案与报告模板已就绪，尚未开始实测；IL-01…IL-07 仍是业务开发的硬门槛。
+- **Phase 1（WordPress 插件）**：骨架已实现并通过 `php -l` 与契约测试，端点仅覆盖 health、site、capabilities、posts 查询与草稿创建；**未在真实站点验收**，发布/删除/评论/媒体均未实现。
+- **Phase 2（Go Relay）**：骨架已实现并通过 Go 单元测试，包含配置校验、SQLite 迁移、`/healthz`、`/readyz`、`/metrics` 与 CLI；通道适配、任务队列、AI 编排、WordPress 客户端均未接入。
+- **Phase 3/4（AI 工具、部署发布）**：未开始。
+- 文档与骨架代码均不代表功能已交付；任何能力声明必须附验证证据。
 
 ## 开发原则
 

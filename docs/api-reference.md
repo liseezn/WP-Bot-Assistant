@@ -43,6 +43,8 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 | 头 | 说明 |
 |---|---|
 | `X-Request-Id` | 回显或新生成的追踪 ID，错误体里的 `request_id` 与之一致 |
+
+`request_id` 统一格式：`req_` + 32 位小写十六进制（16 字节随机）。客户端通过 `X-WPBot-Request-Id` 提供的值只做字符集（`[A-Za-z0-9._:-]`）与长度（1–64）校验；不合法时不回显，由服务端生成新值，避免日志注入与超长字段。
 | `Idempotent-Replayed` | `true` 表示本次是幂等重放，响应体为首次结果 |
 | `X-RateLimit-Remaining` | 当前窗口剩余配额 |
 | `Retry-After` | 429 时的建议等待秒数 |
@@ -59,7 +61,7 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 {
   "code": "WP_CAPABILITY_DENIED",
   "message": "当前 WordPress 用户缺少 publish_posts 能力",
-  "request_id": "req_01J8Z3K4M5N6P7Q8R9S0T1U2V3",
+  "request_id": "req_0f3a9c1d2e4b678901234567890abcde",
   "retryable": false,
   "details": { "capability": "publish_posts" }
 }
@@ -70,11 +72,13 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 ### 1.6 幂等
 
 - `POST`、`PATCH`、`DELETE` 语义端点必须带 `Idempotency-Key`。
-- 插件持久化键：`sha256(wp_user_id + endpoint + key)`，保存请求体哈希、响应哈希、HTTP 状态与创建时间，保留 24 小时。
-- 同键同请求体 → 返回首次响应（含原状态码），加 `Idempotent-Replayed: true`。
+- 插件持久化键：`sha256(wp_user_id + endpoint + key)`，保存请求体哈希、首次响应体、HTTP 状态与创建时间，保留 24 小时；保存响应体而不是响应哈希，才能逐字节重放同一结果。
+- 同键同请求体 → 返回首次响应（含原状态码与相同 body），仅通过响应头 `Idempotent-Replayed: true` 标识重放；**不在资源对象中新增 `replayed` 字段**，避免破坏 schema。
 - 同键不同请求体 → `409 WP_IDEMPOTENCY_CONFLICT`，不执行。
+- 只有成功响应（2xx）写入幂等记录；失败响应不持久化，允许客户端修正后用同一键重试。
 - 幂等记录不跨用户共享；被撤销的用户键不再可用。
 - 幂等记录只保证**插件侧**最多一次；远端 WordPress 插件/钩子的副作用仍需 Relay 侧的对账策略配合，见 [任务与恢复](queue-and-recovery.md)。
+- 已知限制：查找与写入不是原子 claim，极端并发下同一键可能被重复执行一次。Phase 2 改用「先占位再执行」的事务/锁方案，在此之前 Relay 必须保证同一任务键串行。
 
 ### 1.7 分页、时间与字符集
 
@@ -126,6 +130,8 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 
 `delete_post` 是 WP 中区分 post type 的能力（文章为 `delete_post`，页面为 `delete_page`）；插件按目标 post type 解析实际能力名。
 
+查询参数严格性：`GET /posts` 与 `GET /comments` 对未知 query 参数返回 `400 WP_UNKNOWN_FIELD`，仅放行 WordPress 内部保留参数（`_fields`、`_locale`、`_envelope`、`_method`、`_`、`rest_route`、`_wpnonce`）。`author` 参数在缺少 `edit_others_posts` 时只能取自己：缺省强制为自己，显式请求他人返回 `403 WP_CAPABILITY_DENIED`，不静默返回空列表。
+
 ## 3. 资源对象
 
 ### 3.1 Post
@@ -152,8 +158,10 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 }
 ```
 
+- 列表与详情都返回 `site_timezone`，便于客户端按站点时区展示时间。
 - 列表端点不返回 `content`，只返回 `excerpt` 与 `content_truncated`。
 - 详情端点返回 `content`（最多 20000 字符，超出则 `content_truncated: true`）。
+- `content_format` 记录创建时的格式意图；插件当前不持久化该标记，详情接口在无法读取时返回 `html`（Phase 2 评估存入 post meta）。
 - `status` 取值：`draft`、`pending`、`publish`、`private`、`future`、`trash`。
 
 ### 3.2 Comment
@@ -215,6 +223,7 @@ Authorization: Basic base64(<wp_user>:<application_password>)
   "plugin_version": "0.1.0",
   "api_version": "wpbot/v1",
   "timezone": "Asia/Shanghai",
+  "timezone_source": "timezone_string",
   "locale": "zh_CN",
   "permalink_structure": "/%postname%/",
   "https": true,
@@ -223,7 +232,7 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 }
 ```
 
-Relay 用 `url` 与 `https` 做站点身份校验（防止 Application Password 被误配到别的主机）；`multisite: true` 时 V1.0 标记为受限支持并在绑定界面提示。
+Relay 用 `url` 与 `https` 做站点身份校验（防止 Application Password 被误配到别的主机）；`multisite: true` 时 V1.0 标记为受限支持并在绑定界面提示。`timezone` 优先 IANA 名；站点只配置了 UTC 偏移时返回 `UTC±HH:MM` 形式，并用 `timezone_source: gmt_offset` 标记，Relay 应提示管理员改为 IANA 时区。
 
 ### 4.3 GET /capabilities
 
@@ -304,6 +313,7 @@ Relay 用 `url` 与 `https` 做站点身份校验（防止 Application Password 
       "author": { "id": 7, "display_name": "站点管理员" },
       "date_gmt": "2026-11-29T02:10:00Z",
       "modified_gmt": "2026-11-29T02:10:00Z",
+      "site_timezone": "Asia/Shanghai",
       "content_truncated": false
     }
   ],
@@ -538,7 +548,7 @@ Relay 用 `url` 与 `https` 做站点身份校验（防止 Application Password 
 
 | 表 | 用途 | 保留 |
 |---|---|---|
-| `*_idempotency` | 幂等键 → 请求哈希、响应哈希、状态码、时间 | 24 小时 |
+| `*_idempotency` | 幂等键 → 请求哈希、首次响应体（longtext）、状态码（smallint）、时间；唯一键 `(user_id, scope, idem_key)` | 24 小时 |
 | `*_ops` | 最近写操作摘要（用于 Relay 对账：动作、对象、幂等键、结果、时间） | 7 天 |
 
 - `*_ops` 不含凭据与完整正文，只记录摘要哈希与对象 ID。

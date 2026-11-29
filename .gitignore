@@ -20,10 +20,21 @@ secrets/
 tmp/
 coverage/
 
+# Python 缓存（文档检查脚本运行产物）
+__pycache__/
+*.pyc
+
 # 编辑器与操作系统
 .idea/
 .DS_Store
 Thumbs.db
+
+# Go 构建产物与测试缓存
+/relay/wpbot-relay
+/relay/bin/
+/relay/wpbot-relay.exe
+*.test
+coverage.out
 
 # 依赖目录（代码落地后使用）
 node_modules/

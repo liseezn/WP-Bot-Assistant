@@ -1,8 +1,19 @@
 # Changelog
 
-本项目采用语义化版本。软件尚未发布，以下“未发布”条目均为文档与契约变更，不代表功能可用。
+本项目采用语义化版本。软件尚未发布，“未发布”条目不代表功能可用；代码是否验收以 [路线图](docs/roadmap.md) 与 [测试与验收](docs/testing.md) 的证据为准。
 
 ## 未发布（Unreleased）
+
+### Added — 开发启动（2026-11-29）
+
+- [relay/](relay/)：Go Relay 骨架。模块 `github.com/liseezn/wp-bot-assistant/relay`，纯 Go SQLite 驱动 `modernc.org/sqlite`，自研只向前迁移器（checksum 防漂移），`log/slog` 结构化日志，CLI 提供 `serve`、`migrate status`、`migrate up`、`version`，HTTP 提供 `/healthz`、`/readyz`、`/metrics` 与 request id 透传；34 个 Go 测试（含 config/store/migrate/httpapi）通过。
+- [relay/migrations/0001_init.sql](relay/migrations/0001_init.sql)：迁移权威版本；[docs/sql/0001_init.sql](docs/sql/0001_init.sql) 降为文档镜像，由检查脚本做语句级比对。
+- [wp-plugin/wpbot-assistant/](wp-plugin/wpbot-assistant/)：Phase 1 WordPress 插件骨架，实现 `health`、`site`、`capabilities`、`posts` 查询与草稿创建；统一 `WP_*` 错误信封、`X-Request-Id`、`Idempotency-Key` 重放/冲突、请求体上限与未知字段拒绝；自带 WP 函数桩与契约测试（不依赖 PHPUnit/composer）。
+- [docs/ilink-verification-plan.md](docs/ilink-verification-plan.md)：Phase 0 操作方案（候选评估矩阵、时间盒、探针设计、证据规范、判定规则与替代路径）。
+- [docs/ilink-report-template.md](docs/ilink-report-template.md)：iLink 验证报告模板（IL-01…IL-12 结论汇总、逐项记录、许可证审查与签字）。
+- [docs/adr/0007-engineering-baseline.md](docs/adr/0007-engineering-baseline.md)：工程基线（模块、驱动、迁移、日志、CLI、插件形态、测试与 CI）。
+- [docs/adr/0008-license-proposal.md](docs/adr/0008-license-proposal.md)：许可证提议（GPL-2.0-or-later，**待 Owner 确认**，未生效，故未添加 `LICENSE`）。
+- [.github/workflows/go.yml](.github/workflows/go.yml)、[.github/workflows/php.yml](.github/workflows/php.yml)：Go 与 PHP CI（gofmt/vet/build/test；`php -l` + 契约测试，PHP 8.1/8.3 矩阵）。
 
 ### Added — 开发者契约（2026-11-29）
 
@@ -28,8 +39,9 @@
 
 ### Notes
 
-- 本条目是文档与契约补充，**不改变**“规划与验证阶段、尚无代码”的项目状态。
+- 本次只交付骨架与文档：Phase 1 插件与 Phase 2 Relay 均**未在真实环境验收**，不宣称任何 P0 功能可用。
 - 任何能力声明仍以 iLink 验证报告与 T-xxx 验收证据为准。
+- 许可证尚未确定，插件与文档不得对外声明 GPL/MIT 等许可。
 
 ## 1.0.0 — 2026-11-27
 

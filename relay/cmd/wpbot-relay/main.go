@@ -1,0 +1,512 @@
+// Command wpbot-relay 是 WP Bot Assistant 的 Relay 进程入口。
+//
+// 用法：
+//
+//	wpbot-relay serve
+//	wpbot-relay migrate status
+//	wpbot-relay migrate up
+//	wpbot-relay version
+//
+// 本阶段的 main 只做装配与启动：加载配置、打开 SQLite、校验迁移、起 HTTP 服务、
+// 处理优雅关闭。业务规则（身份绑定、站点、任务、确认、审计）在后续阶段接入。
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/httpapi"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+)
+
+const (
+	serviceName = "wpbot-relay"
+	// shutdownTimeout 是优雅关闭的上限：超时后强制退出，避免进程挂死。
+	shutdownTimeout = 10 * time.Second
+	exitFailure     = 1
+	exitUsage       = 2
+
+	// 错误码取值见 docs/error-codes.md。
+	codeConfigInvalid    = "CFG_INVALID"
+	codeInternal         = "INTERNAL_ERROR"
+	codeMigrationPending = "INTERNAL_DB_MIGRATION_PENDING"
+
+	// 事件名遵循 docs/observability.md 4.1 的 <domain>.<action> 形式。
+	eventStarted          = "server.started"
+	eventStopped          = "server.stopped"
+	eventStartFailed      = "server.start_failed"
+	eventStopFailed       = "server.stop_failed"
+	eventMigrationApplied = "db.migration_applied"
+	eventMigrationFailed  = "db.migration_failed"
+)
+
+// 日志时间格式：UTC ISO-8601、毫秒精度、Z 后缀（docs/observability.md 2.2）。
+const timestampLayout = "2006-01-02T15:04:05.000Z"
+
+// 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
+var (
+	version   = "0.1.0-dev"
+	commit    = ""
+	buildTime = ""
+)
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		usage(stderr)
+		return exitUsage
+	}
+	switch args[0] {
+	case "serve":
+		return runServe(args[1:], stdout, stderr)
+	case "migrate":
+		return runMigrate(args[1:], stdout, stderr)
+	case "version":
+		return runVersion(args[1:], stdout, stderr)
+	case "help", "-h", "--help":
+		usage(stdout)
+		return 0
+	default:
+		fmt.Fprintf(stderr, "wpbot-relay: unknown command %q\n\n", args[0])
+		usage(stderr)
+		return exitUsage
+	}
+}
+
+func usage(w io.Writer) {
+	fmt.Fprint(w, `wpbot-relay 是 WP Bot Assistant 的 Relay 进程。
+
+用法：
+  wpbot-relay serve             启动 HTTP 服务（要求数据库迁移已是最新）
+  wpbot-relay migrate status    打印已应用与待应用的迁移
+  wpbot-relay migrate up        应用所有未应用的迁移（只向前，不自动回滚）
+  wpbot-relay version           打印版本与构建信息
+
+配置全部来自环境变量，启动即校验，非法或缺失即退出（fail closed）。
+`)
+}
+
+// --- 日志 -------------------------------------------------------------------
+
+// buildInfo 汇总构建信息。
+func buildInfo() httpapi.BuildInfo {
+	return httpapi.BuildInfo{Version: version, Commit: commit, BuildTime: buildTime}
+}
+
+// newLogger 按 LOG_FORMAT / LOG_LEVEL 构造日志器。
+//
+// 必现字段：ts、level、service=wpbot-relay、env、version、event、message
+// （docs/observability.md 2.2；service/env/version 作为长期属性附加）。
+func newLogger(w io.Writer, cfg *config.Config) *slog.Logger {
+	options := &slog.HandlerOptions{
+		Level:       slogLevel(cfg.LogLevel),
+		ReplaceAttr: replaceDefaultAttrs,
+	}
+
+	var handler slog.Handler
+	if cfg.LogFormat == config.LogFormatText {
+		handler = slog.NewTextHandler(w, options)
+	} else {
+		handler = slog.NewJSONHandler(w, options)
+	}
+
+	return slog.New(handler).With(
+		"service", serviceName,
+		"env", cfg.AppEnv,
+		"version", buildInfo().VersionString(),
+	)
+}
+
+// bootLogger 用于「配置尚未加载完成」的启动阶段。
+//
+// 此时还不知道 LOG_FORMAT / APP_ENV，按 docs/observability.md 2.1 的启动期例外，
+// 只输出最小字段集（level、error_code、message、details）并以 service=boot 标识。
+func bootLogger(w io.Writer) *slog.Logger {
+	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
+		Level:       slog.LevelInfo,
+		ReplaceAttr: replaceDefaultAttrs,
+	}))
+}
+
+// replaceDefaultAttrs 把 slog 默认字段名映射为文档约定：
+// time→ts（UTC 毫秒精度 Z 后缀）、level→小写枚举、msg→message。
+func replaceDefaultAttrs(groups []string, attr slog.Attr) slog.Attr {
+	if len(groups) > 0 {
+		return attr
+	}
+	switch attr.Key {
+	case slog.TimeKey:
+		attr.Key = "ts"
+		attr.Value = slog.StringValue(attr.Value.Time().UTC().Format(timestampLayout))
+	case slog.LevelKey:
+		attr.Value = slog.StringValue(strings.ToLower(attr.Value.String()))
+	case slog.MessageKey:
+		attr.Key = "message"
+	}
+	return attr
+}
+
+func slogLevel(level string) slog.Level {
+	switch level {
+	case config.LogLevelDebug:
+		return slog.LevelDebug
+	case config.LogLevelWarn:
+		return slog.LevelWarn
+	case config.LogLevelError:
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
+	}
+}
+
+// configDetails 把配置错误转成「变量名 + 原因」的结构化明细，绝不包含变量值。
+func configDetails(err error) any {
+	var invalid *config.ValidationError
+	if errors.As(err, &invalid) {
+		details := make([]map[string]string, 0, len(invalid.Problems))
+		for _, problem := range invalid.Problems {
+			details = append(details, map[string]string{
+				"variable": problem.Variable,
+				"reason":   problem.Reason,
+			})
+		}
+		return details
+	}
+	return err.Error()
+}
+
+// --- serve ------------------------------------------------------------------
+
+func runServe(args []string, stdout, stderr io.Writer) int {
+	if code, ok := parseNoArgs("serve", args, stderr); !ok {
+		return code
+	}
+
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		bootLogger(stdout).Error("config validation failed",
+			"service", "boot",
+			"error_code", codeConfigInvalid,
+			"details", configDetails(err))
+		return exitFailure
+	}
+
+	logger := newLogger(stdout, cfg)
+
+	st, err := store.Open(*cfg)
+	if err != nil {
+		logger.Error("open database failed",
+			"event", eventStartFailed,
+			"error_code", codeInternal,
+			"details", err.Error())
+		return exitFailure
+	}
+	defer func() { _ = st.Close() }()
+
+	status, err := st.MigrateStatus(context.Background())
+	if err != nil {
+		logger.Error("read migration status failed",
+			"event", eventStartFailed,
+			"error_code", codeMigrationPending,
+			"details", err.Error())
+		return exitFailure
+	}
+	// 迁移未最新或发生漂移时拒绝启动：先运行 migrate up，不允许带着半迁移的库服务。
+	if err := migrationsCurrent(status); err != nil {
+		logger.Error("refusing to start: database schema is not up to date",
+			"event", eventMigrationFailed,
+			"error_code", codeMigrationPending,
+			"details", err.Error())
+		return exitFailure
+	}
+
+	handler := httpapi.New(st, *cfg, logger, buildInfo())
+	server := &http.Server{
+		Addr:              cfg.HTTPListenAddr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
+	}
+
+	listener, err := net.Listen("tcp", cfg.HTTPListenAddr)
+	if err != nil {
+		logger.Error("listen failed",
+			"event", eventStartFailed,
+			"error_code", codeInternal,
+			"listen_addr", cfg.HTTPListenAddr,
+			"details", err.Error())
+		return exitFailure
+	}
+
+	// 启动日志：监听地址、schema 版本与版本号；不含任何凭据。
+	logger.Info("http server started",
+		"event", eventStarted,
+		"listen_addr", listener.Addr().String(),
+		"schema_version", status.SchemaVersion,
+	)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- server.Serve(listener) }()
+
+	select {
+	case err := <-serveErr:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("http server failed",
+				"event", eventStartFailed,
+				"error_code", codeInternal,
+				"details", err.Error())
+			return exitFailure
+		}
+		return 0
+	case <-ctx.Done():
+		stop()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+
+		started := time.Now()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			logger.Error("graceful shutdown failed",
+				"event", eventStopFailed,
+				"error_code", codeInternal,
+				"outcome", "failed",
+				"details", err.Error())
+			return exitFailure
+		}
+		logger.Info("http server stopped",
+			"event", eventStopped,
+			"outcome", "success",
+			"duration_ms", time.Since(started).Milliseconds())
+		return 0
+	}
+}
+
+// migrationsCurrent 判定数据库 schema 是否与当前二进制一致。
+//
+// 三种情况都拒绝启动：已应用版本无法校验（文件缺失或被改）、仍有待应用版本、
+// 已应用版本高于二进制期望（旧二进制配新库）。
+func migrationsCurrent(status *store.Status) error {
+	for _, applied := range status.Applied {
+		if !applied.ChecksumOK {
+			return fmt.Errorf("applied migration %s_%s cannot be verified against this binary "+
+				"(missing from the binary or script modified); use a matching release or repair the database",
+				applied.VersionText, applied.Name)
+		}
+	}
+	if len(status.Pending) > 0 {
+		return fmt.Errorf("%d pending migration(s); run `wpbot-relay migrate up` before serving",
+			len(status.Pending))
+	}
+	if status.SchemaVersion != status.ExpectedVersion {
+		return fmt.Errorf("schema_version=%d, expected=%d; run `wpbot-relay migrate up`",
+			status.SchemaVersion, status.ExpectedVersion)
+	}
+	return nil
+}
+
+// --- migrate ----------------------------------------------------------------
+
+func runMigrate(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "wpbot-relay migrate: missing subcommand (want status or up)")
+		return exitUsage
+	}
+	switch args[0] {
+	case "status":
+		return runMigrateStatus(args[1:], stdout, stderr)
+	case "up":
+		return runMigrateUp(args[1:], stdout, stderr)
+	default:
+		fmt.Fprintf(stderr, "wpbot-relay migrate: unknown subcommand %q (want status or up)\n", args[0])
+		return exitUsage
+	}
+}
+
+func runMigrateStatus(args []string, stdout, stderr io.Writer) int {
+	if code, ok := parseNoArgs("migrate status", args, stderr); !ok {
+		return code
+	}
+	st, logger, code := openStoreForCLI(stdout)
+	if code != 0 {
+		return code
+	}
+	defer func() { _ = st.Close() }()
+
+	status, err := st.MigrateStatus(context.Background())
+	if err != nil {
+		logger.Error("read migration status failed",
+			"event", eventMigrationFailed,
+			"error_code", codeMigrationPending,
+			"details", err.Error())
+		return exitFailure
+	}
+
+	fmt.Fprintf(stdout, "schema_version=%d expected=%d\n", status.SchemaVersion, status.ExpectedVersion)
+	if len(status.Applied) == 0 {
+		fmt.Fprintln(stdout, "applied: (none)")
+	} else {
+		fmt.Fprintln(stdout, "applied:")
+		for _, applied := range status.Applied {
+			marker := ""
+			if !applied.ChecksumOK {
+				marker = "  [CHECKSUM MISMATCH]"
+			}
+			fmt.Fprintf(stdout, "  %s_%s  checksum=%s  applied_at=%s  execution_ms=%d%s\n",
+				applied.VersionText, applied.Name, shortChecksum(applied.Checksum),
+				applied.AppliedAt, applied.ExecutionMS, marker)
+		}
+	}
+	if len(status.Pending) == 0 {
+		fmt.Fprintln(stdout, "pending: (none)")
+	} else {
+		fmt.Fprintln(stdout, "pending:")
+		for _, pending := range status.Pending {
+			fmt.Fprintf(stdout, "  %s\n", pending.Filename)
+		}
+	}
+	return 0
+}
+
+func runMigrateUp(args []string, stdout, stderr io.Writer) int {
+	if code, ok := parseNoArgs("migrate up", args, stderr); !ok {
+		return code
+	}
+	st, logger, code := openStoreForCLI(stdout)
+	if code != 0 {
+		return code
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx := context.Background()
+	applied, err := st.MigrateUp(ctx)
+	if err != nil {
+		logger.Error("migration failed",
+			"event", eventMigrationFailed,
+			"error_code", codeMigrationPending,
+			"outcome", "failed",
+			"details", err.Error())
+		return exitFailure
+	}
+
+	if len(applied) == 0 {
+		fmt.Fprintln(stdout, "migrations: nothing to apply (already up to date)")
+	} else {
+		for _, record := range applied {
+			// docs/observability.md 4.2：db.migration_applied 的 message 内含
+			// schema_version，耗时用 duration_ms 字段。
+			logger.Info(fmt.Sprintf("migration %s applied; schema_version=%d",
+				record.VersionText+"_"+record.Name, record.Version),
+				"event", eventMigrationApplied,
+				"duration_ms", record.ExecutionMS)
+		}
+		fmt.Fprintf(stdout, "migrations: applied %d\n", len(applied))
+	}
+
+	appliedVersion, expectedVersion, err := st.SchemaVersion(ctx)
+	if err != nil {
+		logger.Error("read schema version failed",
+			"event", eventMigrationFailed,
+			"error_code", codeMigrationPending,
+			"details", err.Error())
+		return exitFailure
+	}
+	fmt.Fprintf(stdout, "schema_version=%d expected=%d\n", appliedVersion, expectedVersion)
+	return 0
+}
+
+// openStoreForCLI 加载配置并打开数据库；失败时写日志并返回非零退出码。
+func openStoreForCLI(stdout io.Writer) (*store.Store, *slog.Logger, int) {
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		bootLogger(stdout).Error("config validation failed",
+			"service", "boot",
+			"error_code", codeConfigInvalid,
+			"details", configDetails(err))
+		return nil, nil, exitFailure
+	}
+
+	logger := newLogger(stdout, cfg)
+	st, err := store.Open(*cfg)
+	if err != nil {
+		logger.Error("open database failed",
+			"event", eventStartFailed,
+			"error_code", codeInternal,
+			"details", err.Error())
+		return nil, nil, exitFailure
+	}
+	return st, logger, 0
+}
+
+// --- version ----------------------------------------------------------------
+
+func runVersion(args []string, stdout, stderr io.Writer) int {
+	if code, ok := parseNoArgs("version", args, stderr); !ok {
+		return code
+	}
+	info := buildInfo()
+	commitText := info.Commit
+	if commitText == "" {
+		commitText = "unknown"
+	}
+	buildTimeText := info.BuildTime
+	if buildTimeText == "" {
+		buildTimeText = "unknown"
+	}
+
+	fmt.Fprintf(stdout, "wpbot-relay %s\n", info.VersionString())
+	fmt.Fprintf(stdout, "version:    %s\n", info.VersionString())
+	fmt.Fprintf(stdout, "commit:     %s\n", commitText)
+	fmt.Fprintf(stdout, "build_time: %s\n", buildTimeText)
+	fmt.Fprintf(stdout, "go:         %s\n", runtime.Version())
+	fmt.Fprintf(stdout, "platform:   %s/%s\n", runtime.GOOS, runtime.GOARCH)
+	return 0
+}
+
+// --- 参数解析 ---------------------------------------------------------------
+
+// parseNoArgs 解析子命令参数。这些子命令暂不接受业务 flag；-h 打印帮助并返回成功。
+func parseNoArgs(name string, args []string, stderr io.Writer) (int, bool) {
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
+	flags.SetOutput(stderr)
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0, false
+		}
+		return exitUsage, false
+	}
+	if flags.NArg() > 0 {
+		fmt.Fprintf(stderr, "wpbot-relay %s: unexpected argument %q\n", name, flags.Arg(0))
+		return exitUsage, false
+	}
+	return 0, true
+}
+
+func shortChecksum(checksum string) string {
+	const shown = 12
+	if len(checksum) <= shown {
+		return checksum
+	}
+	return checksum[:shown] + "..."
+}

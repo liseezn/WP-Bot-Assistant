@@ -27,7 +27,7 @@
 {
   "code": "PERM_WP_CAPABILITY_DENIED",
   "message": "当前 WordPress 用户缺少 edit_post 能力",
-  "request_id": "req_01J8Z3K4M5N6P7Q8R9S0T1U2V3",
+  "request_id": "req_0f3a9c1d2e4b678901234567890abcde",
   "retryable": false,
   "details": {
     "site_id": 12,
@@ -40,7 +40,7 @@
 |---|---|---|
 | code | 是 | 本文定义的稳定错误码 |
 | message | 是 | 面向开发者的简述，中文，不含凭据与正文 |
-| request_id | 是 | 全链路追踪 ID，日志与审计可检索 |
+| request_id | 是 | 全链路追踪 ID（`req_` + 32 位小写十六进制），日志与审计可检索 |
 | retryable | 是 | 是否允许自动重试；客户端不得自行推断 |
 | details | 否 | 结构化补充信息，按错误码定义白名单字段 |
 
@@ -151,7 +151,7 @@ Relay 对上层只暴露一个主错误码；底层原因放在 `details.cause`�
 | `TASK_FAILED` | 500 | 否 | 永久失败 | 操作失败，请稍后重试或联系管理员 |
 | `DEDUP_MESSAGE_REPLAYED` | 200 | 否 | 重复消息，返回原结果（非错误） | 不重复提示 |
 
-`DEDUP_MESSAGE_REPLAYED` 与 `WP_IDEMPOTENCY_REPLAYED` 属于“成功但重放”的语义，响应体带 `replayed: true` 与原结果；调用方不得把它当失败处理。
+`DEDUP_MESSAGE_REPLAYED` 与 `WP_IDEMPOTENCY_REPLAYED` 属于“成功但重放”的语义：Relay 的内部结果信封带 `replayed: true` 与原结果；插件对外只增加响应头 `Idempotent-Replayed: true`，资源对象本身不新增字段（避免破坏 schema）。调用方不得把重放当失败处理，也不得据此重复执行写操作。
 
 ## 8. 站点域 `SITE_` 与插件域 `WP_`
 
@@ -182,7 +182,7 @@ Relay 对上层只暴露一个主错误码；底层原因放在 `details.cause`�
 | `WP_VERSION_CONFLICT` | 409 | 否 | 乐观并发校验失败，文章在读取后被他人修改 |
 | `WP_INVALID_STATUS_TRANSITION` | 409 | 否 | 状态流转不允许（如已发布再改草稿） |
 | `WP_IDEMPOTENCY_CONFLICT` | 409 | 否 | 同幂等键不同请求体 |
-| `WP_IDEMPOTENCY_REPLAYED` | 200 | 否 | 同幂等键同请求体，返回原结果（非错误） |
+| `WP_IDEMPOTENCY_REPLAYED` | 200 | 否 | 同幂等键同请求体（仅日志/审计使用；对客户端通过响应头 `Idempotent-Replayed: true` 标识，body 与首次相同） |
 | `WP_BODY_TOO_LARGE` | 413 | 否 | 请求体超过站点限制 |
 | `WP_RATE_LIMITED` | 429 | 是 | 插件侧限流 |
 | `WP_NOT_SUPPORTED` | 501 | 否 | post type 未启用 REST 或能力未开放 |
