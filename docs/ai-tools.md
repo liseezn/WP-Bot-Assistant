@@ -1,6 +1,6 @@
 # AI 工具契约
 
-**版本：1.0.0｜文档修订：2026-11-29｜状态：已实现（`wp_update_post` 待 PATCH 端点）**
+**版本：1.0.0｜文档修订：2026-11-29｜状态：已实现（11 个工具全部接通）**
 
 本文定义 Relay 暴露给 AI 的白名单工具、参数 Schema、执行契约与失败映射。AI 只能提出工具调用意图；是否执行、以什么参数执行，由 Relay 服务端决定。端点细节见 [API 参考](api-reference.md)，错误码见 [错误码目录](error-codes.md)。
 
@@ -113,14 +113,14 @@ idempotency_key = base32(sha256(
 
 “Relay 角色下限”只说明某角色**可以**触发该工具；实际是否放行还需 WordPress capability 与站点策略同时满足（[权限模型](permissions.md)）。
 
-**实现状态：**除 `wp_update_post`（等待插件 `PATCH /posts/{id}` 端点，见 Phase 2）外，其余 10 个工具已接通。未接通的工具不进入系统提示词；模型若强行调用，按未登记工具拒绝（`PERM_TOOL_NOT_ALLOWED`）。
+**实现状态：**11 个工具全部接通（插件 0.4.0 提供 `PATCH /posts/{id}`）。未登记工具不进入系统提示词；模型若强行调用，按未登记工具拒绝（`PERM_TOOL_NOT_ALLOWED`）。
 
 **本版实现细节：**
 
 - 模型输出必须是单个 JSON 对象，不做代码块剥离或“尽力修复”；多出字段、尾随内容、空对象都返回 `AI_INVALID_OUTPUT`。
 - 固定命令（`帮助`、`确认 <码>`、`取消 <码>`、`发布 <ID>` 等）优先于模型：命中固定命令时不会调用 Provider，确认与取消永远由 Relay 处理。
 - 请求使用 OpenAI 兼容 Chat Completions（`temperature=0`）；`AI_ENABLED=false` 时不发起任何外呼，未识别文本保持原有“未识别该命令”提示。
-- `wp_create_draft` 就地执行，幂等键按 1.4 派生（`scope` 取入站消息 ID），同一条消息重投不会重复建草稿。
+- `wp_create_draft` 与草稿态 `wp_update_post` 就地执行，幂等键按 1.4 派生（`scope` 取入站消息 ID），同一条消息重投不会重复执行。
 - `AI_DISABLED` 保留给管理/调试接口：消息通道在关闭编排时回落到固定命令提示，不额外返回该码。
 
 ## 3. 通用参数约束
@@ -294,6 +294,7 @@ idempotency_key = base32(sha256(
 - 没有 `status` 字段：发布/下线必须走 `wp_publish_post` 或 Phase 4 之后的显式工具，不能夹带。
 - `expected_modified_gmt` 映射到 `X-WPBot-Expected-Version`；冲突返回 `WP_VERSION_CONFLICT`，Relay 提示“文章已被修改，需要重新读取”。
 - 已发布文章的正文修改属于对外可见变更：V1.0 默认要求确认（站点策略可调）；若策略要求确认而 Relay 直接放行，视为缺陷。
+- **实现**：Relay 先读目标文章再分流——`draft`/`pending` 就地 PATCH（R1，不确认）；`publish`/`future`/`private` 生成 `post.update` 确认，用户回复确认码后由任务队列执行 PATCH；`trash` 状态直接提示先恢复。`expected_modified_gmt` 原样映射到 `X-WPBot-Expected-Version`，冲突时向用户返回“文章已被修改，请重新读取”的提示。
 
 ### 4.7 wp_publish_post（R2，强制确认）
 

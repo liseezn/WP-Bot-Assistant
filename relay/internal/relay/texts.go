@@ -69,6 +69,8 @@ func actionLabel(action string) string {
 		return "发布文章"
 	case "post.trash":
 		return "移入回收站"
+	case "post.update":
+		return "更新文章内容"
 	case "comment.approve":
 		return "批准评论"
 	case "comment.spam":
@@ -221,6 +223,11 @@ func renderToolCommentList(name string, list wpclient.CommentList) string {
 			truncateRunes(item.Content, 60), truncateRunes(item.PostTitle, 30)))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// renderUpdatedPost 渲染更新结果：先说明变更字段，再给文章详情。
+func renderUpdatedPost(name string, post wpclient.Post, fields string) string {
+	return fmt.Sprintf("文章已更新（变更：%s）\n\n%s", fields, renderPost(name, post))
 }
 
 // renderCreatedDraft 渲染草稿创建结果，必须给出后台编辑入口。

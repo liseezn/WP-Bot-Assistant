@@ -143,29 +143,18 @@ func TestAssistantStrictOutputParsing(t *testing.T) {
 	}
 }
 
-func TestAssistantRejectsUnknownOrUnavailableTool(t *testing.T) {
-	tests := []struct {
-		name     string
-		response string
-	}{
-		{name: "unknown tool", response: `{"reply":"好的","tool_call":{"name":"wp_delete_site","arguments":{}}}`},
-		{name: "contract but unavailable", response: `{"reply":"好的","tool_call":{"name":"wp_update_post","arguments":{"post_id":1,"title":"新标题"}}}`},
+func TestAssistantRejectsUnknownTool(t *testing.T) {
+	f, provider := newAIFixture(t, nil)
+	provider.Responses = []string{`{"reply":"好的","tool_call":{"name":"wp_delete_site","arguments":{}}}`}
+	reply := f.processor.Handle(context.Background(), f.inbound("m1", "帮我改点东西"))
+	if reply.ErrorCode != "PERM_TOOL_NOT_ALLOWED" {
+		t.Fatalf("ErrorCode = %q, want PERM_TOOL_NOT_ALLOWED", reply.ErrorCode)
 	}
-	for _, testCase := range tests {
-		t.Run(testCase.name, func(t *testing.T) {
-			f, provider := newAIFixture(t, nil)
-			provider.Responses = []string{testCase.response}
-			reply := f.processor.Handle(context.Background(), f.inbound("m1", "帮我改点东西"))
-			if reply.ErrorCode != "PERM_TOOL_NOT_ALLOWED" {
-				t.Fatalf("ErrorCode = %q, want PERM_TOOL_NOT_ALLOWED", reply.ErrorCode)
-			}
-			if f.fake.calls != 0 {
-				t.Fatalf("WordPress calls = %d, want 0", f.fake.calls)
-			}
-			if countAudit(t, f.store, "tool.denied", store.AuditResultDenied) != 1 {
-				t.Fatal("expected tool.denied audit event")
-			}
-		})
+	if f.fake.calls != 0 {
+		t.Fatalf("WordPress calls = %d, want 0", f.fake.calls)
+	}
+	if countAudit(t, f.store, "tool.denied", store.AuditResultDenied) != 1 {
+		t.Fatal("expected tool.denied audit event")
 	}
 }
 

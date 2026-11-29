@@ -54,6 +54,13 @@ type trashPayload struct {
 	PostID int64 `json:"post_id"`
 }
 
+// updateTaskPayload 是 post.update 任务的参数体：只含调用方实际提供的字段。
+type updateTaskPayload struct {
+	PostID              int64                      `json:"post_id"`
+	Update              wpclient.UpdatePostRequest `json:"update"`
+	ExpectedModifiedGMT string                     `json:"expected_modified_gmt,omitempty"`
+}
+
 type commentPayload struct {
 	CommentID int64  `json:"comment_id"`
 	Action    string `json:"action"`
@@ -83,6 +90,8 @@ func (e *Executor) Execute(ctx context.Context, t store.Task) (string, error) {
 		return e.publish(ctx, client, t)
 	case actionPostTrash:
 		return e.trash(ctx, client, t)
+	case actionPostUpdate:
+		return e.update(ctx, client, t)
 	case actionCommentApprove, actionCommentSpam, actionCommentTrash:
 		return e.moderateComment(ctx, client, t)
 	default:
@@ -138,6 +147,32 @@ func (e *Executor) trash(ctx context.Context, client WPClient, t store.Task) (st
 		return "", task.PermanentError(task.CodeInternal, err)
 	}
 	e.auditSuccess(ctx, t, fmt.Sprintf(`{"action":%q,"post_id":%d,"changed":%t}`, t.Action, result.ID, result.Changed))
+	return string(encoded), nil
+}
+
+// update 执行 PATCH /posts/{id}。ExpectedModifiedGMT 非空时作为乐观并发头透传。
+func (e *Executor) update(ctx context.Context, client WPClient, t store.Task) (string, error) {
+	var payload updateTaskPayload
+	if err := json.Unmarshal([]byte(t.PayloadJSON), &payload); err != nil {
+		return "", task.PermanentError("WP_INVALID_PARAM", fmt.Errorf("decode update payload: %w", err))
+	}
+	if payload.PostID <= 0 {
+		return "", task.PermanentError("WP_INVALID_PARAM", fmt.Errorf("update payload has no post_id"))
+	}
+	post, err := client.UpdatePost(ctx, payload.PostID, payload.Update, payload.ExpectedModifiedGMT, t.IdempotencyKey)
+	if err != nil {
+		return "", classifyExecutionError(err)
+	}
+	encoded, err := json.Marshal(map[string]any{
+		"id":       post.ID,
+		"status":   post.Status,
+		"title":    post.Title,
+		"modified": post.ModifiedGMT,
+	})
+	if err != nil {
+		return "", task.PermanentError(task.CodeInternal, err)
+	}
+	e.auditSuccess(ctx, t, fmt.Sprintf(`{"action":%q,"post_id":%d,"status":%q}`, t.Action, post.ID, post.Status))
 	return string(encoded), nil
 }
 

@@ -4,6 +4,14 @@
 
 ## 未发布（Unreleased）
 
+### Added — Relay 内容更新工具（2026-11-29）
+
+- `wpclient` 新增 `UpdatePost`（`PATCH /posts/{id}`）：幂等键必填、`X-WPBot-Expected-Version` 乐观并发透传、指针字段区分“未提供”与“清空分类/标签”。
+- AI 工具 `wp_update_post` 接通：先读目标文章再分流——`draft`/`pending` 就地 PATCH（R1，幂等键按入站消息派生），`publish`/`future`/`private` 生成 `post.update` 一次性确认并由任务队列执行，`trash` 状态提示先恢复。
+- 执行器新增 `post.update` 动作（复用任务重试/恢复与审计链路）；确认摘要展示站点、文章当前状态与变更字段。
+- 新增 12 个 Go 顶层测试（合计 240），覆盖 PATCH 客户端契约、按状态分流的确认/就地执行、任务执行与审计。
+- 文档同步：AI 工具契约标记 11 个工具全部接通并写明实现分流，路线图/README/开发指南更新测试数量与阶段状态。
+
 ### Added — 插件 PATCH 与限流（2026-11-29）
 
 - 插件 0.4.0：新增 `PATCH /posts/{id}`（`posts.update` 幂等作用域）：更新标题/正文/摘要/别名/分类法，`type` 与公开状态不可通过本端点变更（`409 WP_INVALID_STATUS_TRANSITION`）、`X-WPBot-Expected-Version` 乐观并发（`409 WP_VERSION_CONFLICT`）、他人编辑锁（`409 WP_POST_LOCKED`）、写入后回读校验。

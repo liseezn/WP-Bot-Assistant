@@ -1,6 +1,6 @@
 <?php
 /**
- * /wp-json/wpbot/v1/posts endpoints (list, detail, create draft, publish, trash).
+ * /wp-json/wpbot/v1/posts endpoints (list, detail, create draft, update, publish, trash).
  *
  * @package WPBot\Assistant
  */
