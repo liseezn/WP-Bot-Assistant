@@ -17,7 +17,6 @@ import (
 	"github.com/liseezn/wp-bot-assistant/relay/internal/relay"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
-	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
 )
 
 // adminTimeout 是管理命令访问数据库的上限。
@@ -146,59 +145,41 @@ func runSiteAdd(args []string, stdout, stderr io.Writer) int {
 	}
 	defer func() { _ = st.Close() }()
 
-	parsed, err := wpclient.ValidateSiteURL(*rawURL, cfg.SSRFAllowPrivateNetworks, nil)
-	if err != nil {
-		errCode := wpclient.CodeOf(err)
-		if errCode == "" {
-			errCode = codeConfigInvalid
-		}
-		logger.Error("site url rejected", "event", "admin.site_rejected",
-			"error_code", errCode, "error", err)
-		return exitFailure
-	}
-
 	password, err := readSecret(*passwordFile, stderr)
 	if err != nil {
 		logger.Error("read application password failed", "event", "admin.site_rejected",
 			"error_code", codeConfigInvalid, "error", err)
 		return exitFailure
 	}
-
 	cipher, err := loadCipher(cfg)
 	if err != nil {
 		logger.Error("load encryption key failed", "event", "admin.site_rejected",
 			"error_code", codeConfigInvalid, "error", err)
 		return exitFailure
 	}
-	sealed, err := cipher.Seal([]byte(*username + "\n" + password))
-	if err != nil {
-		logger.Error("encrypt credential failed", "event", "admin.site_rejected",
-			"error_code", codeInternal, "error", err)
-		return exitFailure
-	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), adminTimeout)
 	defer cancel()
 
-	site, err := st.CreateSite(ctx, store.CreateSiteInput{
-		URL:           parsed.String(),
-		Name:          strings.TrimSpace(*name),
-		CredentialRef: sealed,
-		Status:        store.SiteStatusActive,
+	site, err := relay.RegisterSite(ctx, st, cipher, *cfg, logger, nil, relay.RegisterSiteInput{
+		BaseURL:     *rawURL,
+		Name:        *name,
+		Username:    *username,
+		AppPassword: password,
+		UserID:      *userID,
+		Role:        *role,
+		Source:      "cli",
 	})
 	if err != nil {
-		logger.Error("create site failed", "event", "admin.site_create_failed",
-			"error_code", codeInternal, "error", err)
+		errorCode := codeInternal
+		var provision *relay.ProvisionError
+		if errors.As(err, &provision) {
+			errorCode = provision.Code
+		}
+		logger.Error("site registration failed", "event", "admin.site_rejected",
+			"error_code", errorCode, "error", err)
 		return exitFailure
 	}
-	if err := st.UpsertMembership(ctx, site.ID, *userID, *role); err != nil {
-		logger.Error("grant site membership failed", "event", "admin.site_create_failed",
-			"error_code", codeInternal, "error", err)
-		return exitFailure
-	}
-	auditAdmin(ctx, st, logger, "site.registered", "", &site.ID,
-		fmt.Sprintf(`{"source":"cli","user_id":%d,"role":%q}`, *userID, *role))
-	logger.Info("site created", "event", "admin.site_created", "site_id", site.ID, "user_id", *userID)
 	fmt.Fprintf(stdout, "site_id=%d name=%s url=%s role=%s\n", site.ID, site.Name, site.URL, *role)
 	return 0
 }

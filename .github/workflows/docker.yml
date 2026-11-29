@@ -36,6 +36,9 @@ jobs:
             --build-arg COMMIT="${GITHUB_SHA::12}" \
             -t wpbot-relay:ci .
 
+      - name: Validate compose file
+        run: docker compose -f deploy/docker-compose.yml config --quiet
+
       - name: Smoke test version command
         run: docker run --rm wpbot-relay:ci version
 

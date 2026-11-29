@@ -45,19 +45,34 @@ docker build -f deploy/Dockerfile \
 
 做法：`cp .env.example deploy/.env`，填入真实值后 `chmod 600 deploy/.env`；该文件已被 `.gitignore` 忽略，禁止提交、禁止写入镜像或 Compose 文件。
 
-## 4. 启动
+## 4. 启动（Web 安装向导）
 
 ```bash
-mkdir -p deploy && cp .env.example deploy/.env   # 填入真实值
-chmod 600 deploy/.env
-
-# 首次启动前先迁移（容器内执行）
-docker compose -f deploy/docker-compose.yml run --rm relay migrate up
-
 docker compose -f deploy/docker-compose.yml up -d
 docker compose -f deploy/docker-compose.yml ps     # STATUS 应为 healthy
-curl -fsS http://127.0.0.1:8080/readyz
 ```
+
+首次启动时镜像的 `up` 入口会：生成加密密钥文件（`/data/secrets/encryption.key`，0600）→ 应用数据库迁移 → 启动服务并开启 `/setup` 安装向导。
+
+在服务器上取出一次性安装令牌（不要发到聊天/工单）：
+
+```bash
+docker compose -f deploy/docker-compose.yml exec relay cat /data/setup-token
+```
+
+用 SSH 隧道在本机打开向导（管理端口只监听环回）：
+
+```bash
+ssh -L 8080:127.0.0.1:8080 <user>@<server>
+# 浏览器打开 http://127.0.0.1:8080/setup
+```
+
+向导按顺序完成：粘贴安装令牌 → 创建管理员 → 注册 WordPress 站点（含真实健康检查）→ 扫码登录 iLink → 生成微信绑定码 → 完成安装（关闭向导并删除令牌文件）。
+
+- `deploy/.env` 可选：只配 AI/iLink 等额外项时才需要；Compose 使用 `env_file: required: false`，要求 Compose ≥ 2.24。
+- Compose 强制 `ENCRYPTION_KEY_FILE=/data/secrets/encryption.key`；**不要在 `deploy/.env` 同时设置 `ENCRYPTION_KEY`**（两项同时存在会拒绝启动）。若要改用内联密钥，删除 compose 中该 environment 行。
+- 向导只在「没有任何用户」且一次性令牌文件存在时启用；完成后令牌文件被删除，后续管理使用 CLI。
+- 安装向导完成后，日常管理继续用 CLI（第 4.1 节以下 / 教程）。
 
 Compose 的关键安全设置：
 

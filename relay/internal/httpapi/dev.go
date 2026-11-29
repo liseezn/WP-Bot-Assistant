@@ -42,9 +42,15 @@ type InboundHandler interface {
 	HandleInbound(ctx context.Context, req InboundRequest) InboundResponse
 }
 
+// Route 是额外挂载的管理路由（例如首次安装向导）。
+type Route struct {
+	Pattern string
+	Handler http.Handler
+}
+
 // New 组装运维端点（无本地联调入口）。
-func New(st *store.Store, cfg config.Config, logger *slog.Logger, build BuildInfo) http.Handler {
-	return newHandler(st, cfg, logger, build, nil)
+func New(st *store.Store, cfg config.Config, logger *slog.Logger, build BuildInfo, extra ...Route) http.Handler {
+	return newHandler(st, cfg, logger, build, nil, extra)
 }
 
 // NewWithInbound 在 New 的基础上注入消息处理器；仅 dev + 环回监听时开放 /dev/message。
@@ -54,8 +60,9 @@ func NewWithInbound(
 	logger *slog.Logger,
 	build BuildInfo,
 	inbound InboundHandler,
+	extra ...Route,
 ) http.Handler {
-	return newHandler(st, cfg, logger, build, inbound)
+	return newHandler(st, cfg, logger, build, inbound, extra)
 }
 
 // isLoopbackListen 判断监听地址是否只绑定环回，避免把联调端点暴露到网络。

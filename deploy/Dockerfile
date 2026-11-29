@@ -57,4 +57,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["/usr/local/bin/wpbot-relay", "healthcheck"]
 
 ENTRYPOINT ["/usr/local/bin/wpbot-relay"]
-CMD ["serve"]
+# up = 首次生成密钥文件 + 迁移 + 启动服务，首次安装会自动开启 /setup 向导。
+CMD ["up"]
