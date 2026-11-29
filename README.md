@@ -57,6 +57,7 @@ Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状�
 
 - [部署教程](docs/deploy-tutorial.md)：从零开始的单机 Compose / 1Panel 分步教程
 - [Docker Compose 编排教程](docs/docker-compose-tutorial.md)：Compose/1Panel 编排、插件配对、反向代理与升级
+- [1Panel 界面操作教程](docs/1panel-ui-tutorial.md)：纯 1Panel 界面部署（镜像、编排、反代、配对、备份）
 - [部署指南](docs/deployment.md)：拓扑、流程、备份与回滚
 - [配置参考](docs/config-reference.md)：全部配置项与密钥管理
 - [可观测性](docs/observability.md)：日志、审计、指标、健康检查
