@@ -14,7 +14,7 @@
 
 ## Phase 1：WordPress 插件最小 API
 
-当前状态：骨架已实现（health、site、capabilities、posts 查询与草稿创建，含错误信封、幂等与请求 ID），`php -l` 与契约测试通过；**尚未在真实测试站点验收**，也未实现发布、删除、评论与事件端点。
+当前状态：14 个端点已实现（health、site、capabilities、posts 查询/草稿创建/发布/回收站、comments 查询/审核、events），含错误信封、幂等与请求 ID，`php -l` 与 50 个契约测试通过；**尚未在真实测试站点验收**，`PATCH /posts/{id}` 与按用户限流未实现。
 
 实现健康检查、站点信息、文章查询和草稿创建；使用原生认证与 capability；定义 API 版本、错误格式和请求 ID。
 
@@ -22,7 +22,7 @@
 
 ## Phase 2：Go Relay 基础
 
-当前状态：底座与业务层已实现（配置校验、SQLite 迁移与仓储、凭据加密、WordPress 客户端、消息去重、身份/站点解析、只读命令闭环、审计、CLI；dev 联调端点），105 个 Go 顶层测试通过；**真实 Channel Adapter、任务队列、确认状态机与 AI 编排未接入**，也未连接真实 WordPress 站点做验收。
+当前状态：底座与业务层已实现（配置校验、SQLite 迁移与仓储、凭据加密、WordPress 客户端、消息去重、身份/站点解析、只读命令闭环、审计、CLI；dev 联调端点），任务队列、确认状态机与服务端 Worker 已提前落地；**真实 Channel Adapter 未接入**，也未连接真实 WordPress 站点做验收。
 
 接入 Channel Adapter；实现身份绑定、站点注册、SQLite 迁移、消息去重、会话、审计和 WordPress 客户端。
 
@@ -30,7 +30,7 @@
 
 ## Phase 3：AI 工具与确认
 
-当前状态：确认状态机、任务持久化、单进程 Worker（重试退避、崩溃恢复、NEEDS_RECONCILIATION）、「发布/移入回收站」与「评论批准/垃圾/回收」写路径、站点事件轮询（游标 + 去重）均已落地并通过测试；**AI Provider 与工具注册表未接入**，真实站点验收未开始。
+当前状态：确认状态机、任务持久化、单进程 Worker（重试退避、崩溃恢复、NEEDS_RECONCILIATION）、「发布/移入回收站」与「评论批准/垃圾/回收」写路径、站点事件轮询（游标 + 去重）、AI 编排层（OpenAI 兼容 Provider + 11 工具注册表 + JSON Schema 子集校验 + 确认优先路由）均已落地并通过测试；228 个 Go 顶层测试。**真实站点验收与真实模型联调未开始**。
 
 接入经官方文档核实的 AI Provider 和模型 ID；建立工具注册表与 JSON Schema 校验；实现服务端权限、确认状态机、任务持久化和恢复。
 

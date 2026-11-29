@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -28,6 +29,12 @@ const (
 
 	LogFormatJSON = "json"
 	LogFormatText = "text"
+
+	// AI Provider 白名单（docs/config-reference.md 3.9）。取值只能是这里登记过的；
+	// openai_compatible 用于自建网关，必须显式提供 AI_BASE_URL。
+	AIProviderOpenAI     = "openai"
+	AIProviderDeepSeek   = "deepseek"
+	AIProviderCompatible = "openai_compatible"
 )
 
 // 默认值与取值范围（docs/config-reference.md 第 3.2、3.8 节）。
@@ -47,6 +54,10 @@ const (
 	defaultTaskMaxAttempts     = 5
 	defaultTaskBackoffBaseMS   = 2000
 	defaultSiteEventPollSEC    = 60
+
+	// AI 编排默认值（docs/config-reference.md 3.9）。
+	defaultAITimeoutMS       = 30000
+	defaultAIMaxOutputTokens = 1024
 
 	// MinDBBusyTimeoutMS / MaxDBBusyTimeoutMS 是 DB_BUSY_TIMEOUT_MS 的合法闭区间。
 	MinDBBusyTimeoutMS = 1
@@ -71,6 +82,10 @@ const (
 	MaxTaskBackoffBaseMS   = 600000
 	MinSiteEventPollSEC    = 10
 	MaxSiteEventPollSEC    = 3600
+	MinAITimeoutMS         = 1000
+	MaxAITimeoutMS         = 120000
+	MinAIMaxOutputTokens   = 128
+	MaxAIMaxOutputTokens   = 8192
 
 	// encryptionKeyBytes 是 AES-256 密钥的字节长度。
 	encryptionKeyBytes = 32
@@ -99,6 +114,14 @@ const (
 	envTaskMaxAttempts    = "TASK_MAX_ATTEMPTS"
 	envTaskBackoffBaseMS  = "TASK_BACKOFF_BASE_MS"
 	envSiteEventPollSEC   = "SITE_EVENTS_POLL_SECONDS"
+
+	envAIEnabled         = "AI_ENABLED"
+	envAIProvider        = "AI_PROVIDER"
+	envAIBaseURL         = "AI_BASE_URL"
+	envAIAPIKey          = "AI_API_KEY"
+	envAIModel           = "AI_MODEL"
+	envAITimeoutMS       = "AI_TIMEOUT_MS"
+	envAIMaxOutputTokens = "AI_MAX_OUTPUT_TOKENS"
 )
 
 // ErrInvalid 是配置非法的哨兵错误，调用方可用 errors.Is 判定。
@@ -137,6 +160,42 @@ type Config struct {
 	TaskBackoffBaseMS      int
 
 	SiteEventPollSeconds int
+
+	// AI 编排（docs/config-reference.md 3.9）。AIEnabled 为 false 时以下字段全部忽略，
+	// 处理器只走确定性命令；为 true 时 Provider/APIKey/Model 必填，启动期一次校验完。
+	AIEnabled         bool
+	AIProvider        string
+	AIBaseURL         string
+	AIAPIKey          string
+	AIModel           string
+	AITimeoutMS       int
+	AIMaxOutputTokens int
+}
+
+// ResolvedAIBaseURL 返回实际使用的模型端点：显式配置优先，否则用 Provider 官方端点。
+// openai_compatible 没有官方端点，只能由 AI_BASE_URL 指定（启动期已校验必填）。
+func (c Config) ResolvedAIBaseURL() string {
+	if c.AIBaseURL != "" {
+		return c.AIBaseURL
+	}
+	return aiProviderDefaultBaseURL(c.AIProvider)
+}
+
+// AIProviderDefaultBaseURL 返回登记过的 Provider 官方 Chat Completions 端点前缀
+// （不含末尾斜杠）；未登记或没有官方端点的取值返回空字符串。
+func AIProviderDefaultBaseURL(provider string) string {
+	return aiProviderDefaultBaseURL(provider)
+}
+
+func aiProviderDefaultBaseURL(provider string) string {
+	switch provider {
+	case AIProviderOpenAI:
+		return "https://api.openai.com/v1"
+	case AIProviderDeepSeek:
+		return "https://api.deepseek.com/v1"
+	default:
+		return ""
+	}
 }
 
 // Problem 描述一个配置校验失败项：只有变量名与失败原因，不含变量值。
@@ -208,6 +267,14 @@ func Load(getenv func(string) string) (*Config, error) {
 	cfg.TaskMaxAttempts = parseIntSetting(envTaskMaxAttempts, getenv(envTaskMaxAttempts), defaultTaskMaxAttempts, &found)
 	cfg.TaskBackoffBaseMS = parseIntSetting(envTaskBackoffBaseMS, getenv(envTaskBackoffBaseMS), defaultTaskBackoffBaseMS, &found)
 	cfg.SiteEventPollSeconds = parseIntSetting(envSiteEventPollSEC, getenv(envSiteEventPollSEC), defaultSiteEventPollSEC, &found)
+	cfg.AIEnabled = parseBoolSetting(envAIEnabled, getenv(envAIEnabled), false, &found)
+	cfg.AIProvider = getenv(envAIProvider)
+	cfg.AIBaseURL = getenv(envAIBaseURL)
+	cfg.AIAPIKey = getenv(envAIAPIKey)
+	cfg.AIModel = getenv(envAIModel)
+	cfg.AITimeoutMS = parseIntSetting(envAITimeoutMS, getenv(envAITimeoutMS), defaultAITimeoutMS, &found)
+	cfg.AIMaxOutputTokens = parseIntSetting(
+		envAIMaxOutputTokens, getenv(envAIMaxOutputTokens), defaultAIMaxOutputTokens, &found)
 
 	if err := cfg.Validate(); err != nil {
 		var invalid *ValidationError
@@ -259,7 +326,65 @@ func (c *Config) Validate() error {
 
 	checkEncryptionKey(&found, c.EncryptionKey, c.EncryptionKeyFile)
 
+	validateAI(&found, c)
+
 	return found.err()
+}
+
+// validateAI 校验 AI 编排配置；AI_ENABLED=false 时整组忽略，避免关闭能力还要先配齐密钥。
+func validateAI(found *problems, c *Config) {
+	if !c.AIEnabled {
+		return
+	}
+	checkEnum(found, envAIProvider, c.AIProvider,
+		[]string{AIProviderOpenAI, AIProviderDeepSeek, AIProviderCompatible}, true)
+	checkRange(found, envAITimeoutMS, c.AITimeoutMS, MinAITimeoutMS, MaxAITimeoutMS)
+	checkRange(found, envAIMaxOutputTokens, c.AIMaxOutputTokens, MinAIMaxOutputTokens, MaxAIMaxOutputTokens)
+
+	if c.AIAPIKey == "" {
+		found.add(envAIAPIKey, "required when AI_ENABLED=true")
+	}
+
+	switch model := c.AIModel; {
+	case model == "":
+		found.add(envAIModel, "required when AI_ENABLED=true")
+	case len([]rune(model)) > 128:
+		found.add(envAIModel, "must be at most 128 characters")
+	case strings.ContainsAny(model, " \t\r\n"):
+		found.add(envAIModel, "must not contain whitespace")
+	}
+
+	if c.AIBaseURL == "" {
+		if c.AIProvider == AIProviderCompatible {
+			found.add(envAIBaseURL, "required when AI_PROVIDER=openai_compatible")
+		}
+		return
+	}
+	if err := validateAIBaseURL(c.AIBaseURL); err != nil {
+		found.add(envAIBaseURL, err.Error())
+	}
+}
+
+// validateAIBaseURL 要求 HTTPS、无内嵌凭据、无查询串与片段，避免把 API Key 与提示词
+// 发往明文或语义不明确的地址（docs/config-reference.md 3.9）。
+func validateAIBaseURL(raw string) error {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return errors.New("must be a valid URL")
+	}
+	if parsed.Scheme != "https" {
+		return errors.New("must use https scheme")
+	}
+	if parsed.Host == "" {
+		return errors.New("must include a host")
+	}
+	if parsed.User != nil {
+		return errors.New("must not embed credentials")
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return errors.New("must not include query or fragment")
+	}
+	return nil
 }
 
 // checkRange 校验整数配置是否落在闭区间内。

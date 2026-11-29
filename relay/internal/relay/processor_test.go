@@ -70,6 +70,11 @@ type fakeWP struct {
 	post      wpclient.Post
 	postErr   error
 
+	created       wpclient.Post
+	createdErr    error
+	lastCreateReq wpclient.CreatePostRequest
+	lastCreateKey string
+
 	lastListParams wpclient.ListPostsParams
 	lastPostID     int64
 
@@ -121,6 +126,15 @@ func (f *fakeWP) GetPost(_ context.Context, id int64) (wpclient.Post, error) {
 	f.calls++
 	f.lastPostID = id
 	return f.post, f.postErr
+}
+
+func (f *fakeWP) CreatePost(
+	_ context.Context, req wpclient.CreatePostRequest, idempotencyKey string,
+) (wpclient.Post, error) {
+	f.calls++
+	f.lastCreateReq = req
+	f.lastCreateKey = idempotencyKey
+	return f.created, f.createdErr
 }
 
 func (f *fakeWP) PublishPost(
@@ -181,6 +195,16 @@ type fixture struct {
 
 func newFixture(t *testing.T, mutate ...func(*config.Config)) *fixture {
 	t.Helper()
+	return newFixtureWith(t, mutate, nil)
+}
+
+// newFixtureWith 在 newFixture 之上允许改写 Processor Options（例如注入 AI Provider）。
+func newFixtureWith(
+	t *testing.T,
+	mutate []func(*config.Config),
+	mutateOptions func(*Options),
+) *fixture {
+	t.Helper()
 	cfg := testConfig(t, mutate...)
 	st := openTestStore(t, cfg)
 
@@ -220,7 +244,7 @@ func newFixture(t *testing.T, mutate ...func(*config.Config)) *fixture {
 	}
 
 	fake := &fakeWP{}
-	processor, err := NewProcessor(Options{
+	options := Options{
 		Store:  st,
 		Cipher: cipher,
 		Config: cfg,
@@ -235,7 +259,11 @@ func newFixture(t *testing.T, mutate ...func(*config.Config)) *fixture {
 			return fake, nil
 		},
 		Now: func() time.Time { return time.Date(2026, 11, 29, 6, 0, 0, 0, time.UTC) },
-	})
+	}
+	if mutateOptions != nil {
+		mutateOptions(&options)
+	}
+	processor, err := NewProcessor(options)
 	if err != nil {
 		t.Fatalf("NewProcessor() error = %v", err)
 	}

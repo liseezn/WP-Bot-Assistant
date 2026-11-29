@@ -122,16 +122,19 @@
 | `ILINK_SESSION_FILE` | path | 否 | `/data/ilink/session.json` | 是 | 通道会话文件，含登录态。必须 `0600`，不得提交、不得烘焙进镜像。丢失需要重新授权；被他人读取等于账号被接管 |
 | `ILINK_RECONNECT_BACKOFF_MS` | int（毫秒） | 否 | `5000` | 否 | 建议 500 至 600000。过小会在断线时形成重连风暴，触发通道侧限流或封禁；过大导致断线后长时间不可用 |
 
-### 3.5 AI Provider
+### 3.5 AI Provider 与编排
 
 | 名称 | 类型 | 必填 | 默认 | 敏感 | 说明 |
 |---|---|---|---|---|---|
-| `AI_PROVIDER` | enum | 是 | 无 | 否 | 模型服务商白名单，取值以官方文档核实结果为准（Phase 3）。未登记值拒绝启动，避免把请求发往未知端点 |
-| `AI_BASE_URL` | URL | 否 | 空（使用 Provider 官方端点） | 否 | 必须 HTTPS。指向非官方或 HTTP 端点会把数据发给未核实对象，并可能绕过 TLS 校验；SSRF 与 TLS 约束同 [安全设计](security.md) |
-| `AI_API_KEY` | secret | 是 | 无 | 是 | 只从环境变量或 Secret 文件注入。泄露导致费用与数据风险；不得出现在 URL、日志、错误信息、模型上下文与仓库 |
-| `AI_MODEL` | string | 是 | 无 | 否 | 必须是官方文档核实过的模型 ID；显式空字符串非法，不允许回退到默认模型。模型不可用时返回 `AI_PROVIDER_ERROR` |
-| `AI_TIMEOUT_MS` | int（毫秒） | 否 | `30000` | 否 | 建议 1000 至 120000。过短导致频繁 `AI_TIMEOUT`；过长会阻塞任务消费与用户回复时延 |
-| `AI_MAX_OUTPUT_TOKENS` | int | 否 | `1024` | 否 | 建议 128 至 8192。过大增加成本与上下文溢出风险；过小导致输出截断、结构化解析失败（`AI_INVALID_OUTPUT`） |
+| `AI_ENABLED` | bool | 否 | `false` | 否 | 是否启用自然语言编排。为 `false` 时只走确定性命令，本组其余变量全部忽略；为 `true` 时 `AI_PROVIDER`、`AI_API_KEY`、`AI_MODEL` 必填，缺一不可启动（不允许“配置了但静默不生效”） |
+| `AI_PROVIDER` | enum | `AI_ENABLED=true` 时是 | 无 | 否 | 白名单：`openai`、`deepseek`、`openai_compatible`。前两者使用官方端点（`https://api.openai.com/v1`、`https://api.deepseek.com/v1`），`openai_compatible` 必须显式提供 `AI_BASE_URL`。未登记值拒绝启动，避免把请求发往未知端点 |
+| `AI_BASE_URL` | URL | 否 | 空（使用 Provider 官方端点） | 否 | 必须 HTTPS，且不得内嵌用户名口令、不得带查询串或片段。指向非官方或 HTTP 端点会把用户文本与提示词发给未核实对象；SSRF 与 TLS 约束同 [安全设计](security.md) |
+| `AI_API_KEY` | secret | `AI_ENABLED=true` 时是 | 无 | 是 | 只从环境变量或 Secret 文件注入。泄露导致费用与数据风险；不得出现在 URL、日志、错误信息、模型上下文与仓库 |
+| `AI_MODEL` | string | `AI_ENABLED=true` 时是 | 无 | 否 | 必须是官方文档核实过的模型 ID（≤128 字符、不含空白）；显式空字符串非法，不允许回退到默认模型。模型不可用时返回 `AI_PROVIDER_ERROR` |
+| `AI_TIMEOUT_MS` | int（毫秒） | 否 | `30000` | 否 | 取值 1000 至 120000。过短导致频繁 `AI_TIMEOUT`；过长会拉长单条消息的处理时间 |
+| `AI_MAX_OUTPUT_TOKENS` | int | 否 | `1024` | 否 | 取值 128 至 8192。过大增加成本与上下文溢出风险；过小导致输出截断、结构化解析失败（`AI_INVALID_OUTPUT`） |
+
+请求格式是 OpenAI 兼容的 Chat Completions（`POST {base}/chat/completions`，`temperature=0`，`max_tokens` 取 `AI_MAX_OUTPUT_TOKENS`），因此 `AI_PROVIDER` 登记的端点必须接受该格式。模型输出契约与工具白名单见 [AI 工具契约](ai-tools.md)；输出不是合法 JSON 时返回 `AI_INVALID_OUTPUT`，不做“尽力修复”。
 
 ### 3.6 WordPress 与 SSRF
 
@@ -270,6 +273,7 @@ openssl rand -base64 32
 | `ILINK_CREDENTIAL_REF` | [安全设计](security.md) | 凭据引用与最小权限 |
 | `ILINK_SESSION_FILE` | [安全设计](security.md)、[可观测性](observability.md) | 会话凭据保护与日志禁写 |
 | `ILINK_RECONNECT_BACKOFF_MS` | [通道契约](channel-contract.md) | 重连与限流风险 |
+| `AI_ENABLED` | [AI 工具契约](ai-tools.md)、[路线图](roadmap.md) | 自然语言编排开关与降级行为 |
 | `AI_PROVIDER` | [AI 工具契约](ai-tools.md)、[隐私与数据保留](privacy-and-retention.md) | 供应商披露与数据最小化 |
 | `AI_BASE_URL` | [安全设计](security.md)、[隐私与数据保留](privacy-and-retention.md) | TLS 与数据出境 |
 | `AI_API_KEY` | [安全设计](security.md) | 凭据不进入模型上下文 |
@@ -296,7 +300,7 @@ openssl rand -base64 32
 
 启动时必须逐项通过，任一失败即退出：
 
-1. 必填项已设置：`APP_ENV`、`DATABASE_PATH`、`ENCRYPTION_KEY` 或 `ENCRYPTION_KEY_FILE`、`ILINK_SDK`、`ILINK_CREDENTIAL_REF`、`AI_PROVIDER`、`AI_API_KEY`、`AI_MODEL`。
+1. 必填项已设置：`APP_ENV`、`DATABASE_PATH`、`ENCRYPTION_KEY` 或 `ENCRYPTION_KEY_FILE`、`ILINK_SDK`、`ILINK_CREDENTIAL_REF`；`AI_PROVIDER`、`AI_API_KEY`、`AI_MODEL` 仅在 `AI_ENABLED=true` 时必填。
 2. 枚举命中白名单：`APP_ENV`、`LOG_LEVEL`、`LOG_FORMAT`、`AI_PROVIDER`、`ILINK_SDK`。
 3. 数值在范围内：确认有效期、重试次数、退避基数、去重与保留期、分页上限、限流阈值均为正整数且在建议区间内。
 4. 路径可用：`DATABASE_PATH` 父目录存在且可写；`ILINK_SESSION_FILE` 父目录存在；`ENCRYPTION_KEY_FILE` 可读、非空、权限不宽于 `0600`。
@@ -312,7 +316,8 @@ openssl rand -base64 32
 | 未设置 `ENCRYPTION_KEY` 与 `ENCRYPTION_KEY_FILE` | 退出，非零退出码 | `CFG_INVALID` 与缺失的变量名 | 任何密钥值 |
 | 同时设置 `ENCRYPTION_KEY` 与 `ENCRYPTION_KEY_FILE` | 退出 | 互斥校验失败与两个变量名 | 任何密钥值 |
 | `DATABASE_PATH` 父目录不可写 | 退出，不创建内存库替代 | 路径校验失败与路径本身 | 凭据、完整堆栈中的敏感上下文 |
-| `AI_MODEL` 为空字符串 | 退出 | 必填项为空 | 静默回退到默认模型 |
+| `AI_ENABLED=true` 但未设置 `AI_API_KEY` | 退出 | `AI_API_KEY` 缺失（required when AI_ENABLED=true） | 用空密钥继续启动 |
+| `AI_MODEL` 为空字符串（`AI_ENABLED=true`） | 退出 | 必填项为空 | 静默回退到默认模型 |
 | `APP_ENV=production` | 退出 | 白名单不匹配，列出允许值 | 猜测为 `prod` 后继续启动 |
 | `AI_BASE_URL=http://...` | 退出 | 要求 HTTPS | 把请求发往明文端点 |
 | `LOG_LEVEL=verbose` | 退出 | 枚举非法 | 降级为 `info` 后继续 |
