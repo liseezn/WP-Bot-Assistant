@@ -79,6 +79,8 @@ ADR 不记录日常实现细节、不做需求管理，也不替代 [测试与�
 | 0004 | [服务端确认状态机约束高风险操作](0004-server-side-confirmation-state-machine.md) | 已接受 | 2026-11-29 | 高风险写操作（[确认流程](../confirmation-flow.md)、[测试与验收](../testing.md)） |
 | 0005 | [文档与代码同仓并强制状态标签](0005-doc-status-labels-and-single-repo.md) | 已接受 | 2026-11-29 | 全部文档与提交规范（[文档索引](../README.md)、[变更记录](../../CHANGELOG.md)） |
 | 0006 | [先验证通道再开发业务](0006-validate-channel-before-development.md) | 已接受 | 2026-11-29 | V1.0 交付边界与排期（[iLink 通道验证计划](../ilink-validation.md)、[开发路线图](../roadmap.md)） |
+| 0007 | [工程基线与工具链](0007-engineering-baseline.md) | 已接受 | 2026-11-29 | Go 模块/驱动/迁移/日志/CLI、插件形态、测试与 CI、依赖门槛（[开发者指南](../development.md)、[初始 DDL](../sql/0001_init.sql)） |
+| 0008 | [许可证选择](0008-license-proposal.md) | 提议中 | 2026-11-29 | 分发与合规、SDK 许可证边界、贡献者许可（[贡献指南](../../CONTRIBUTING.md)） |
 
 共 6 篇，全部为已接受的设计基线：没有产品代码实现，没有测试证据，任何能力的实际状态仍为计划中或待验证。
 

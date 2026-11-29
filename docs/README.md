@@ -51,6 +51,8 @@
 | [配置参考](config-reference.md) | 全部配置项、敏感项、分环境建议 | 运维、开发 | 设计基线 |
 | [可观测性](observability.md) | 日志字段、事件、审计、指标、健康检查、告警 | 开发、运维 | 设计基线 |
 | [iLink 验证计划](ilink-validation.md) | IL-01…IL-12 测试项与决策门槛 | 通道负责人 | 待验证 |
+| [Phase 0 验证方案](ilink-verification-plan.md) | 候选 SDK 评估矩阵、时间盒、探针设计、证据规范与判定规则 | 通道负责人 | 基线 |
+| [iLink 验证报告模板](ilink-report-template.md) | 按 IL-01…IL-12 逐项记录证据、结论与签字 | 通道负责人 | 模板 |
 
 ### 1.6 质量与协作
 
@@ -61,7 +63,7 @@
 | [贡献指南](../CONTRIBUTING.md) | 分支、提交、PR 清单、文档写作规范 | 所有贡献者 | 基线 |
 | [架构决策记录](adr/README.md) | ADR-0001…0006 与决策流程 | 所有人 | 已接受 |
 | [文档检查脚本](../scripts/check-docs.py) | 链接、错误码、端点、DDL、YAML 一致性校验；CI 同源 | 贡献者 | 已实现 |
-| [文档检查 CI](../.github/workflows/docs-check.yml) | push/PR 自动运行 `check-docs.py` | 贡献者 | 已启用（仅文档） |
+| [CI 工作流](../.github/workflows/) | `docs-check`（文档一致性）、`go`（gofmt/vet/build/test）、`php`（lint/契约测试，8.1/8.3） | 贡献者 | 已启用 |
 
 ## 2. 阅读路径
 
@@ -96,7 +98,7 @@
 
 ## 5. 一致性规则
 
-1. **单一来源**：端点路径以 [API 参考](api-reference.md) + [OpenAPI](openapi/wpbot-v1.yaml) 为准；错误码以 [错误码目录](error-codes.md) 为准；表名以 [初始 DDL](sql/0001_init.sql) 与 [数据库设计](database-schema.md) 为准。
+1. **单一来源**：端点路径以 [API 参考](api-reference.md) + [OpenAPI](openapi/wpbot-v1.yaml) 为准；错误码以 [错误码目录](error-codes.md) 为准；表结构以 `relay/migrations/` 迁移文件为准（[初始 DDL](sql/0001_init.sql) 仅为文档镜像，由检查脚本强制同步），语义以 [数据库设计](database-schema.md) 为准。
 2. **不得复写**：其他文档需要上述清单时用链接引用，不要复制表格后各自维护。
 3. **同步提交**：契约文档与其对应实现、OpenAPI、测试用例必须在同一提交内更新。
 4. **可校验**：`python3 scripts/check-docs.py` 检查文档头与文本卫生、链接、错误码登记、端点一致性、AI 工具注册、DDL 可执行性、YAML 结构、ADR 索引、配置项登记与孤儿文档；PR 必须通过（CI 同源）。
@@ -117,12 +119,12 @@
 | 文档 | 负责阶段 | 说明 |
 |---|---|---|
 | 用户手册 / FAQ | Phase 2 | 微信端绑定、查询、发布、评论审核的逐步说明 |
-| iLink 验证报告 | Phase 0 | 按 IL 编号逐项记录证据与结论，输出 PASS/FAIL/BLOCKED |
+| iLink 验证报告 | Phase 0 | 模板已就绪（[报告模板](ilink-report-template.md)）；落地文件为 `docs/ilink-verification-report.md`，需由 Phase 0 实测填写 |
 | 站点评测与上线检查单 | Phase 4 | 真实站点接入前的逐项核对 |
 | 发布记录模板 | Phase 4 | 版本、镜像、迁移、验收证据、回滚方案 |
 | 威胁模型细化（STRIDE） | Phase 4 | 在 [安全设计](security.md) 基础上做资产-边界-控制映射 |
 | 许可证选择 | 待定 | 仓库尚未声明许可证，影响 SDK 选型与分发，需 Owner 决策 |
-| 工具链基线确认 | Phase 1 | 把 Go/PHP/WordPress/SQLite 的最低版本写进 `go.mod`、插件 header 与 `.tool-versions`，再收紧 [开发者指南](development.md) 第 3 节的保守假设 |
+| 工具链基线确认 | Phase 1 | Go/PHP 下限已写入 `relay/go.mod` 与插件 header（[ADR-0007](adr/0007-engineering-baseline.md)）；仍待补 `.tool-versions` 与真实站点 WordPress 版本确认 |
 
 ## 8. 文档维护责任
 

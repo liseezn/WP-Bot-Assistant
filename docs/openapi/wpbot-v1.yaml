@@ -778,27 +778,59 @@ components:
         content_truncated:
           type: boolean
     Post:
-      allOf:
-        - $ref: '#/components/schemas/PostSummary'
-        - type: object
-          required: [content_format, content, categories, tags]
-          properties:
-            content_format:
-              type: string
-              enum: [html, blocks]
-            content:
-              type: string
-              maxLength: 20000
-            categories:
-              type: array
-              maxItems: 20
-              items:
-                $ref: '#/components/schemas/Term'
-            tags:
-              type: array
-              maxItems: 30
-              items:
-                $ref: '#/components/schemas/Term'
+      type: object
+      required: [id, type, status, title, slug, link, edit_link, author, date_gmt, modified_gmt, site_timezone, content_truncated, content_format, content, categories, tags]
+      additionalProperties: false
+      description: 完整文章对象；字段是 PostSummary 的超集，独立定义以避免 allOf 与 additionalProperties 冲突
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        type:
+          type: string
+          maxLength: 32
+        status:
+          $ref: '#/components/schemas/PostStatus'
+        title:
+          type: string
+        slug:
+          type: string
+        excerpt:
+          type: string
+        link:
+          type: string
+          format: uri
+        edit_link:
+          type: string
+          format: uri
+        author:
+          $ref: '#/components/schemas/Author'
+        date_gmt:
+          type: string
+          format: date-time
+        modified_gmt:
+          type: string
+          format: date-time
+        site_timezone:
+          type: string
+        content_truncated:
+          type: boolean
+        content_format:
+          type: string
+          enum: [html, blocks]
+        content:
+          type: string
+          maxLength: 20000
+        categories:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/Term'
+        tags:
+          type: array
+          maxItems: 30
+          items:
+            $ref: '#/components/schemas/Term'
     PostList:
       type: object
       required: [items, pagination]
@@ -1034,7 +1066,11 @@ components:
           type: string
         timezone:
           type: string
-          description: IANA 时区名，如 Asia/Shanghai
+          description: 时区标识；优先 IANA 名（如 Asia/Shanghai），站点只配置偏移时为 UTC+08:00 形式
+        timezone_source:
+          type: string
+          enum: [timezone_string, gmt_offset, utc]
+          description: 时区来源，便于 Relay 判断是否需要提示管理员设置 IANA 时区
         locale:
           type: string
         permalink_structure:

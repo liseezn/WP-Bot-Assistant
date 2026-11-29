@@ -42,7 +42,9 @@
 -- 10. 本文件在单个事务内建表；若迁移工具自带事务包裹，可去掉本文件的
 --     BEGIN IMMEDIATE / COMMIT 两行，避免嵌套事务报错。
 -- 11. 本文件是设计基线，不代表数据库或功能已经实现；表名以本文件与
---     docs/database-schema.md 为准（docs/README.md 第 5 节「单一来源」）。
+--     docs/database-schema.md 为准（docs/README.md 第 5 节「单一来源」）。代码落地后，
+--     权威版本是 relay/migrations/0001_init.sql，本文件为文档镜像，二者由
+--     scripts/check-docs.py 的 DDL 漂移检查强制同步。
 
 BEGIN IMMEDIATE;
 

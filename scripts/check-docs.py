@@ -16,6 +16,7 @@
   7. 初始 DDL 可在 SQLite 中执行，表名与数据库设计一致
   8. 每篇 Markdown 都被其他文档引用（防止孤儿文档）
   9. 部署/开发文档中的配置项均在配置参考中登记
+  10. 文档 DDL 镜像与 relay 迁移文件的 SQL 语句一致（防止漂移）
 
 退出码：0 全部通过；1 存在错误。
 """
@@ -531,6 +532,35 @@ def check_sql() -> None:
             err(f"数据库设计中的表未在 DDL 中创建: {sorted(missing)}")
 
 
+def check_ddl_sync() -> None:
+    """docs/sql 的 DDL 是文档镜像，relay/migrations 才是权威版本，两者不得漂移。"""
+    doc = ROOT / "docs" / "sql" / "0001_init.sql"
+    migration = ROOT / "relay" / "migrations" / "0001_init.sql"
+    if not doc.exists() or not migration.exists():
+        return
+
+    transaction_re = re.compile(r"^(BEGIN|ROLLBACK)\b|^(COMMIT|END)\b", re.IGNORECASE)
+
+    def statements(path: Path) -> list[str]:
+        result = []
+        for raw in read(path).splitlines():
+            line = raw.split("--", 1)[0]
+            line = re.sub(r"\s+", " ", line).strip()
+            if not line:
+                continue
+            # 文档镜像自带事务包裹；迁移文件由迁移器在自身事务内执行，故忽略事务控制语句。
+            if transaction_re.match(line):
+                continue
+            result.append(line)
+        return result
+
+    if statements(doc) != statements(migration):
+        err(
+            "docs/sql/0001_init.sql 与 relay/migrations/0001_init.sql 的 SQL 语句不一致"
+            "（文档与迁移漂移；请同步两个文件）"
+        )
+
+
 def check_index_coverage(files: list[Path]) -> None:
     referenced: set[Path] = set()
     for path in files:
@@ -585,6 +615,7 @@ def main() -> int:
     check_endpoints()
     check_tools(endpoints)
     check_sql()
+    check_ddl_sync()
     check_index_coverage(files)
     check_config_consistency(catalog)
 

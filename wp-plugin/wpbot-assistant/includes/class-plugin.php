@@ -1,0 +1,132 @@
+<?php
+/**
+ * Plugin bootstrap and shared plugin state.
+ *
+ * @package WPBot\Assistant
+ */
+
+namespace WPBot\Assistant;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Plugin entry point: wires WordPress hooks and owns the REST controllers.
+ */
+final class Plugin {
+
+	/**
+	 * Singleton instance.
+	 *
+	 * @var Plugin|null
+	 */
+	private static $instance = null;
+
+	/**
+	 * Whether hooks have already been registered.
+	 *
+	 * @var bool
+	 */
+	private static $booted = false;
+
+	/**
+	 * REST controllers, in registration order.
+	 *
+	 * @var Rest\Rest_Controller[]
+	 */
+	private $controllers = array();
+
+	/**
+	 * Build the controller list.
+	 */
+	private function __construct() {
+		$this->controllers = array(
+			new Rest\Health_Controller(),
+			new Rest\Site_Controller(),
+			new Rest\Capabilities_Controller(),
+			new Rest\Posts_Controller(),
+		);
+	}
+
+	/**
+	 * Access the plugin instance.
+	 *
+	 * @return Plugin
+	 */
+	public static function instance() {
+		if ( null === self::$instance ) {
+			self::$instance = new self();
+		}
+
+		return self::$instance;
+	}
+
+	/**
+	 * Register WordPress hooks. Safe to call multiple times.
+	 *
+	 * @return void
+	 */
+	public static function boot() {
+		if ( self::$booted ) {
+			return;
+		}
+		self::$booted = true;
+
+		add_action( 'rest_api_init', array( self::instance(), 'register_routes' ) );
+		add_filter( 'rest_post_dispatch', array( Rest\Rest_Controller::class, 'finalize_response' ), 10, 3 );
+	}
+
+	/**
+	 * Register every wpbot/v1 route.
+	 *
+	 * @return void
+	 */
+	public function register_routes() {
+		foreach ( $this->controllers as $controller ) {
+			if ( $controller instanceof Rest\Rest_Controller ) {
+				$controller->register_routes();
+			}
+		}
+	}
+
+	/**
+	 * Registered controllers (used by tests and future phases).
+	 *
+	 * @return Rest\Rest_Controller[]
+	 */
+	public function controllers() {
+		return $this->controllers;
+	}
+
+	/**
+	 * Plugin activation: create the idempotency table.
+	 *
+	 * @return void
+	 */
+	public static function activate() {
+		Idempotency::install();
+
+		if ( false === get_option( 'wpbot_assistant_db_version', false ) ) {
+			add_option( 'wpbot_assistant_db_version', WPBOT_IDEMPOTENCY_DB_VERSION, '', false );
+		} else {
+			update_option( 'wpbot_assistant_db_version', WPBOT_IDEMPOTENCY_DB_VERSION );
+		}
+	}
+
+	/**
+	 * Plugin deactivation. No destructive cleanup happens here.
+	 *
+	 * @return void
+	 */
+	public static function deactivate() {
+		// Intentionally empty: deactivation must never destroy idempotency records.
+	}
+
+	/**
+	 * Current UTC time as ISO-8601 with a trailing "Z".
+	 *
+	 * @return string
+	 */
+	public static function now_gmt() {
+		return gmdate( 'Y-m-d\TH:i:s\Z' );
+	}
+}

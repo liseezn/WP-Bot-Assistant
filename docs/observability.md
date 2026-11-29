@@ -69,7 +69,7 @@
 | version | string | 必现 | 语义化版本加短 commit SHA，用于区分构建 | `1.0.0+a1b2c3d` |
 | event | string | 必现 | 事件名，遵循 `<domain>.<action>`，见第 4 节 | `task.retry_scheduled` |
 | message | string | 必现 | 人读简述，不超过 200 字符，不得包含正文或凭据 | `retry scheduled after timeout` |
-| request_id | string | 条件出现：Relay 分配后所有日志必现 | 单次消息处理链路的关联 ID，格式为 `req_` 前缀加 ULID，与响应信封和插件请求头一致 | `req_01J8Z3K4M5N6P7Q8R9S0T1U2V3` |
+| request_id | string | 条件出现：Relay 分配后所有日志必现 | 单次消息处理链路的关联 ID，格式为 `req_` 加 32 位小写十六进制（16 字节随机），与响应信封和插件请求头一致 | `req_0f3a9c1d2e4b678901234567890abcde` |
 | task_id | integer | 条件出现：任务相关事件 | 任务主键（`tasks.id`），非 WordPress 对象 ID | `1042` |
 | confirmation_id | integer | 条件出现：确认相关事件 | 一次性确认记录主键（`confirmations.id`） | `87` |
 | site_id | integer | 条件出现：站点解析完成后 | 站点主键（`sites.id`）；禁止用裸站点 URL 或域名代替 | `12` |
@@ -105,7 +105,7 @@
   "version": "1.0.0+a1b2c3d",
   "event": "task.retry_scheduled",
   "message": "retry scheduled after upstream timeout",
-  "request_id": "req_01J8Z3K4M5N6P7Q8R9S0T1U2V3",
+  "request_id": "req_0f3a9c1d2e4b678901234567890abcde",
   "task_id": 1042,
   "site_id": 12,
   "principal_id": 5,
@@ -209,8 +209,13 @@
 | audit.write_failed | 审计写入失败 | error | request_id、error_code、audit_event_id 缺失 | 否 |
 | db.migration_applied | 启动时迁移成功 | info | message 内含 schema_version、duration_ms | 否 |
 | db.migration_failed | 迁移失败并停止服务 | error | error_code、message | 是 |
+| server.started | HTTP 服务开始监听 | info | listen_addr、version、schema_version | 否 |
+| server.start_failed | 服务启动失败（配置非法、迁移未就绪、端口占用） | error | error_code、listen_addr | 是 |
+| server.stopped | 收到终止信号并完成优雅关闭 | info | outcome、duration_ms | 否 |
+| server.stop_failed | 优雅关闭超时或失败 | error | error_code、duration_ms | 是 |
+| server.readiness_failed | 就绪探针判定未就绪 | warn | error_code、失败的检查项 | 否 |
 
-共 28 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
+共 33 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
 
 ### 4.3 等级与审计判定
 
@@ -308,8 +313,11 @@
 | wpbot_reconciliation_pending | gauge | 无 | 当前 NEEDS_RECONCILIATION 任务数，必须人工处理 |
 | wpbot_audit_write_failures_total | counter | reason=db_locked、db_error、unknown | 审计写入失败次数，驱动 fail closed 告警 |
 | wpbot_session_connected | gauge | channel_account_id | 通道连接状态，1 为已连接，0 为断开；账号数量受控，可接受作为标签 |
+| wpbot_up | gauge | 无 | 进程存活恒为 1；用于在重启后区分「无数据」与「值为 0」 |
+| wpbot_ready | gauge | 无 | 就绪状态，1 为就绪，0 为未就绪；与 `/readyz` 的 `status` 保持一致 |
+| wpbot_build_info | gauge | version | 构建信息，恒为 1；标签仅含版本号，用于对齐部署版本 |
 
-共 16 个指标。wpbot_queue_depth 与 wpbot_reconciliation_pending 由采集时查询 tasks 表得到，查询必须走已建索引（状态与下次执行时间），单次采样超时上限建议 200 毫秒，超时不阻塞主流程、返回上次值并记录日志。
+共 19 个指标。wpbot_queue_depth 与 wpbot_reconciliation_pending 由采集时查询 tasks 表得到，查询必须走已建索引（状态与下次执行时间），单次采样超时上限建议 200 毫秒，超时不阻塞主流程、返回上次值并记录日志。
 
 ### 6.3 直方图桶建议
 
@@ -342,55 +350,43 @@ V1.0 为单实例部署，采用拉取模式即可，不需要推送网关。多
 
 ### 7.2 /readyz
 
-按顺序检查四项，任一失败返回 503，并在 JSON 中给出每一项的明细。范围与 [开发与调试](development.md) 的定义一致：database、migration、config、channel；其中 config 覆盖配置项合法、ENCRYPTION_KEY 可自检解密、生产环境禁止调试开关与非法枚举。
+就绪检查当前覆盖三项，任一失败返回 503：`database`、`migrations`、`config`。响应 JSON 的 `checks` 是布尔映射，明细只写日志，不回显给探针，避免泄漏内部状态。
 
 | 检查项 | 判定 | 失败含义 |
 |---|---|---|
-| database | 能开启写事务（BEGIN IMMEDIATE 后回滚）且 PRAGMA 快速检查通过 | 数据库不可写、锁争用或文件损坏 |
-| migration | 当前 schema 版本等于二进制期望版本 | 迁移未执行或版本不匹配 |
-| config | 关键配置已加载并通过校验；ENCRYPTION_KEY 存在且能完成一次自检解密；生产环境无调试开关与非法枚举 | 配置缺失、密钥不可用或存在不安全开关 |
-| channel | 通道适配器状态：connected、connecting、disconnected、credential_expired | 通道不可用，业务已降级 |
+| database | 能取得连接并成功写入（`PRAGMA busy_timeout` 内完成） | 数据库不可写、锁争用或文件损坏 |
+| migrations | 已应用的最大版本等于二进制内嵌的最大版本，且 checksum 一致 | 迁移未执行、版本不匹配或迁移被篡改 |
+| config | 运行期配置复核通过（关键变量已加载、枚举合法） | 配置缺失或非法 |
 
-顶层 `error_code` 取自 [错误码](error-codes.md) 目录，常用 `INTERNAL_DB_BUSY` 与 `INTERNAL_DB_MIGRATION_PENDING`，各检查项的 `error_code` 用于区分具体失败项。配置非法通常在启动阶段就以 `CFG_INVALID` 退出、服务不监听端口，因此 config 项只覆盖启动校验之外的运行期复核。
+`channel` 检查（通道连接状态）在 Channel Adapter 落地后（Phase 2）作为第 4 项加入；`ENCRYPTION_KEY` 自检在密钥启用后（Phase 3）并入 `config` 项。扩展规则：**只允许新增 `checks` 键或新增顶层可选字段**，`status` 取值固定为 `ready` 或 `not_ready`，已存在的键语义不得改变。
 
-就绪响应示例（全部通过，HTTP 200）：
+就绪响应示例（HTTP 200）：
 
 ```json
 {
-  "status": "ok",
-  "checked_at": "2026-11-29T05:34:58Z",
-  "version": "1.0.0+a1b2c3d",
-  "checks": {
-    "database": { "status": "ok", "detail": "writable" },
-    "migration": { "status": "ok", "detail": "schema_version=12 expected=12" },
-    "config": { "status": "ok", "detail": "validated", "encryption_key": "self_check_passed" },
-    "channel": { "status": "ok", "detail": "connected" }
-  }
+  "status": "ready",
+  "version": "0.1.0-dev",
+  "checks": { "database": true, "migrations": true, "config": true }
 }
 ```
 
-降级响应示例（数据库不可写，HTTP 503）：
+降级响应示例（HTTP 503）：
 
 ```json
 {
-  "status": "error",
+  "status": "not_ready",
+  "version": "0.1.0-dev",
   "error_code": "INTERNAL_DB_BUSY",
-  "checked_at": "2026-11-29T05:35:12Z",
-  "version": "1.0.0+a1b2c3d",
-  "checks": {
-    "database": { "status": "error", "detail": "database is locked", "error_code": "INTERNAL_DB_BUSY" },
-    "migration": { "status": "ok", "detail": "schema_version=12 expected=12" },
-    "config": { "status": "ok", "detail": "validated", "encryption_key": "self_check_passed" },
-    "channel": { "status": "warn", "detail": "disconnected", "error_code": "CHANNEL_NOT_CONNECTED" }
-  }
+  "checks": { "database": false, "migrations": true, "config": true }
 }
 ```
 
 约束。
 
-- detail 只允许状态码、布尔、计数和枚举，禁止输出站点 URL、用户名、异常堆栈和凭据。
+- 响应体只允许布尔、枚举、版本号与错误码；禁止输出站点 URL、用户名、异常堆栈、凭据和文件路径。
 - 总检查预算建议 3 秒，单项超时按失败处理，避免探针挂死。
-- channel 为 disconnected 时默认也返回 503，因为无法收发消息的 Relay 不应被认为就绪；数据库、迁移、密钥与配置失败则无条件 503。是否允许把 channel 降级为仅告警，由实现阶段决定并登记。
+- `/readyz` 失败只表示「不接收新任务」，进程不退出；容器编排应停止向该实例派发流量，而不是杀掉它。
+- 迁移未就绪时错误码固定为 `INTERNAL_DB_MIGRATION_PENDING`；数据库写入失败为 `INTERNAL_DB_BUSY` 或 `INTERNAL_ERROR`。
 
 ### 7.3 /metrics
 
@@ -455,7 +451,7 @@ ORDER BY occurred_at ASC;
 
 ```bash
 docker compose logs --since 30m relay \
-  | grep -F '"request_id":"req_01J8Z3K4M5N6P7Q8R9S0T1U2V3"' \
+  | grep -F '"request_id":"req_0f3a9c1d2e4b678901234567890abcde"' \
   | grep -E '"(wp\.request_failed|task\.succeeded|task\.failed|permission\.denied)"'
 ```
 

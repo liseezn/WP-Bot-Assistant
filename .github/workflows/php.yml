@@ -1,0 +1,39 @@
+name: php
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'wp-plugin/**'
+      - '.github/workflows/php.yml'
+  pull_request:
+    paths:
+      - 'wp-plugin/**'
+      - '.github/workflows/php.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    name: lint / contract test (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1', '8.3']
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 准备 PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+
+      - name: 语法检查
+        run: find wp-plugin -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: 契约测试
+        run: php wp-plugin/wpbot-assistant/tests/run-tests.php
