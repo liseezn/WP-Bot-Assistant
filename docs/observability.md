@@ -215,7 +215,21 @@
 | server.stop_failed | 优雅关闭超时或失败 | error | error_code、duration_ms | 是 |
 | server.readiness_failed | 就绪探针判定未就绪 | warn | error_code、失败的检查项 | 否 |
 
-共 33 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
+| message.processed | 单条入站消息处理完成 | info | request_id、outcome、error_code、duration_ms | 否 |
+| db.write_failed | 数据库写入失败（入站状态、审计等） | error | request_id、error_code | 否 |
+| internal.error | 未分类内部错误 | error | request_id、stage、error_code | 否 |
+| site.client_rejected | 站点客户端初始化被拒（SSRF、证书、凭据格式） | warn | request_id、site_id、error_code | 是 |
+| site.credential_unavailable | 站点凭据缺失或解密失败 | error | request_id、site_id | 是 |
+| server.dev_endpoint_enabled | dev 环境注册本地联调端点 | warn | listen_addr、path | 否 |
+| admin.user_created | CLI 创建 Relay 用户 | info | user_id、actor_type=admin | 是 |
+| admin.site_created | CLI 注册站点并授权 | info | site_id、user_id、role | 是 |
+| admin.site_rejected | CLI 拒绝注册站点（URL/凭据不合法） | warn | error_code | 是 |
+| admin.site_create_failed | CLI 注册站点写库失败 | error | error_code | 否 |
+| admin.site_list_failed | CLI 列站点失败 | error | error_code | 否 |
+| admin.user_create_failed | CLI 创建用户失败 | error | error_code | 否 |
+| admin.bind_failed | CLI 绑定身份失败 | error | error_code、user_id | 是 |
+
+共 46 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
 
 ### 4.3 等级与审计判定
 
@@ -400,6 +414,7 @@ V1.0 为单实例部署，采用拉取模式即可，不需要推送网关。多
 - 需要外部探针时，只通过反向代理暴露 /healthz 与 /readyz，且必须限制来源网段；/metrics 不允许经公网暴露。
 - WordPress 插件侧的 `/wp-json/wpbot/v1/health` 是站点连接检查，属于站点级健康，不是 Relay 的 /healthz 或 /readyz，二者不得混用，见 [API 参考](api-reference.md) 与 [WordPress 插件 API 约定](wordpress-api.md)。
 - 不提供带凭据的管理端口用于查看日志或修改状态；排障通过只读日志与审计查询完成。
+- 本地联调端点 `POST /dev/message` 只在 `APP_ENV=dev` 且监听地址为环回（`127.0.0.1`、`::1`、`localhost`）时注册，用于在没有真实通道时验证「消息 → 查询 → 回复」闭环；它不是产品接口，生产环境不会注册，也不在通道契约与 API 参考中承诺。
 
 ## 8. 告警建议
 

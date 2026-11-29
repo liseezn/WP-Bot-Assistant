@@ -7,6 +7,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -36,9 +37,31 @@ const (
 	defaultHTTPListenAddr  = "127.0.0.1:8080"
 	defaultDBBusyTimeoutMS = 5000
 
+	// Phase 2 站点调用与消息处理默认值（docs/config-reference.md 第 3 节）。
+	defaultWPHTTPTimeoutMS     = 15000
+	defaultWPMaxBodyBytes      = 262144
+	defaultWPPerPageMax        = 50
+	defaultDedupRetentionHours = 72
+	defaultRateLimitPerMinute  = 30
+
 	// MinDBBusyTimeoutMS / MaxDBBusyTimeoutMS 是 DB_BUSY_TIMEOUT_MS 的合法闭区间。
 	MinDBBusyTimeoutMS = 1
 	MaxDBBusyTimeoutMS = 60000
+
+	// 其余数值项的取值范围（含端点）。
+	MinWPHTTPTimeoutMS     = 1000
+	MaxWPHTTPTimeoutMS     = 120000
+	MinWPMaxBodyBytes      = 1024
+	MaxWPMaxBodyBytes      = 10485760
+	MinWPPerPageMax        = 1
+	MaxWPPerPageMax        = 100
+	MinDedupRetentionHours = 1
+	MaxDedupRetentionHours = 8760
+	MinRateLimitPerMinute  = 1
+	MaxRateLimitPerMinute  = 6000
+
+	// encryptionKeyBytes 是 AES-256 密钥的字节长度。
+	encryptionKeyBytes = 32
 )
 
 // 环境变量名（与 docs/config-reference.md 及根目录 .env.example 保持一致）。
@@ -51,6 +74,15 @@ const (
 	envDBBusyTimeout  = "DB_BUSY_TIMEOUT_MS"
 	envDBWALEnabled   = "DB_WAL_ENABLED"
 	envMetricsEnabled = "METRICS_ENABLED"
+
+	envEncryptionKey      = "ENCRYPTION_KEY"
+	envEncryptionKeyFile  = "ENCRYPTION_KEY_FILE"
+	envWPHTTPTimeout      = "WP_HTTP_TIMEOUT_MS"
+	envWPMaxBodyBytes     = "WP_MAX_BODY_BYTES"
+	envWPPerPageMax       = "WP_PER_PAGE_MAX"
+	envSSRFAllowPrivate   = "SSRF_ALLOW_PRIVATE_NETWORKS"
+	envDedupRetention     = "DEDUP_RETENTION_HOURS"
+	envRateLimitPerMinute = "RATE_LIMIT_PER_MINUTE"
 )
 
 // ErrInvalid 是配置非法的哨兵错误，调用方可用 errors.Is 判定。
@@ -58,8 +90,9 @@ var ErrInvalid = errors.New("invalid configuration")
 
 // Config 是 Relay 的启动配置。
 //
-// 本骨架只包含 Phase 2 底座需要的字段；凭据类配置（ENCRYPTION_KEY、AI_API_KEY、
-// ILINK_* 等）在后续阶段接入，且一律不得出现在本结构体的日志输出中。
+// 覆盖 Phase 2 已落地的能力：SQLite、运维探针、站点调用与消息去重。
+// AI、iLink 等后续阶段的配置在接入时补充；凭据类取值（EncryptionKey 等）
+// 一律不得写入日志或错误信息。
 type Config struct {
 	AppEnv          string
 	LogLevel        string
@@ -69,6 +102,19 @@ type Config struct {
 	DBBusyTimeoutMS int
 	DBWALEnabled    bool
 	MetricsEnabled  bool
+
+	// EncryptionKey 是 base64(std) 编码的 32 字节 AES-256 密钥；与 EncryptionKeyFile 二选一。
+	EncryptionKey     string
+	EncryptionKeyFile string
+
+	WPHTTPTimeoutMS int
+	WPMaxBodyBytes  int
+	WPPerPageMax    int
+
+	SSRFAllowPrivateNetworks bool
+
+	DedupRetentionHours int
+	RateLimitPerMinute  int
 }
 
 // Problem 描述一个配置校验失败项：只有变量名与失败原因，不含变量值。
@@ -128,6 +174,14 @@ func Load(getenv func(string) string) (*Config, error) {
 	cfg.DBBusyTimeoutMS = parseIntSetting(envDBBusyTimeout, getenv(envDBBusyTimeout), defaultDBBusyTimeoutMS, &found)
 	cfg.DBWALEnabled = parseBoolSetting(envDBWALEnabled, getenv(envDBWALEnabled), false, &found)
 	cfg.MetricsEnabled = parseBoolSetting(envMetricsEnabled, getenv(envMetricsEnabled), false, &found)
+	cfg.EncryptionKey = getenv(envEncryptionKey)
+	cfg.EncryptionKeyFile = getenv(envEncryptionKeyFile)
+	cfg.WPHTTPTimeoutMS = parseIntSetting(envWPHTTPTimeout, getenv(envWPHTTPTimeout), defaultWPHTTPTimeoutMS, &found)
+	cfg.WPMaxBodyBytes = parseIntSetting(envWPMaxBodyBytes, getenv(envWPMaxBodyBytes), defaultWPMaxBodyBytes, &found)
+	cfg.WPPerPageMax = parseIntSetting(envWPPerPageMax, getenv(envWPPerPageMax), defaultWPPerPageMax, &found)
+	cfg.SSRFAllowPrivateNetworks = parseBoolSetting(envSSRFAllowPrivate, getenv(envSSRFAllowPrivate), false, &found)
+	cfg.DedupRetentionHours = parseIntSetting(envDedupRetention, getenv(envDedupRetention), defaultDedupRetentionHours, &found)
+	cfg.RateLimitPerMinute = parseIntSetting(envRateLimitPerMinute, getenv(envRateLimitPerMinute), defaultRateLimitPerMinute, &found)
 
 	if err := cfg.Validate(); err != nil {
 		var invalid *ValidationError
@@ -167,7 +221,46 @@ func (c *Config) Validate() error {
 		found.add(envHTTPListenAddr, err.Error())
 	}
 
+	checkRange(&found, envWPHTTPTimeout, c.WPHTTPTimeoutMS, MinWPHTTPTimeoutMS, MaxWPHTTPTimeoutMS)
+	checkRange(&found, envWPMaxBodyBytes, c.WPMaxBodyBytes, MinWPMaxBodyBytes, MaxWPMaxBodyBytes)
+	checkRange(&found, envWPPerPageMax, c.WPPerPageMax, MinWPPerPageMax, MaxWPPerPageMax)
+	checkRange(&found, envDedupRetention, c.DedupRetentionHours, MinDedupRetentionHours, MaxDedupRetentionHours)
+	checkRange(&found, envRateLimitPerMinute, c.RateLimitPerMinute, MinRateLimitPerMinute, MaxRateLimitPerMinute)
+
+	checkEncryptionKey(&found, c.EncryptionKey, c.EncryptionKeyFile)
+
 	return found.err()
+}
+
+// checkRange 校验整数配置是否落在闭区间内。
+func checkRange(found *problems, variable string, value, min, max int) {
+	if value < min || value > max {
+		found.add(variable, fmt.Sprintf("must be within %d..%d", min, max))
+	}
+}
+
+// checkEncryptionKey 校验密钥来源：ENCRYPTION_KEY 与 ENCRYPTION_KEY_FILE 恰好设置一个，
+// 内联值必须是 base64(std) 编码的 32 字节。文件内容在 secret.LoadKey 打开时校验（启动期）。
+func checkEncryptionKey(found *problems, inline, file string) {
+	hasInline, hasFile := inline != "", file != ""
+	switch {
+	case !hasInline && !hasFile:
+		found.add(envEncryptionKey, "required: set ENCRYPTION_KEY or ENCRYPTION_KEY_FILE")
+		return
+	case hasInline && hasFile:
+		found.add(envEncryptionKey, "must not be set together with ENCRYPTION_KEY_FILE")
+		return
+	case !hasInline:
+		return
+	}
+	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(inline))
+	if err != nil {
+		found.add(envEncryptionKey, "must be base64(std) encoded")
+		return
+	}
+	if len(key) != encryptionKeyBytes {
+		found.add(envEncryptionKey, fmt.Sprintf("must decode to %d bytes", encryptionKeyBytes))
+	}
 }
 
 func valueOrDefault(value, fallback string) string {

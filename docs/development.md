@@ -16,7 +16,7 @@
 
 | 工程产物 | 当前状态 |
 |---|---|
-| Go Relay 源码与 `go.mod` | 已创建（骨架：config、store、迁移、healthz/readyz、CLI；业务未接入） |
+| Go Relay 源码与 `go.mod` | 已创建（Phase 2 骨架：config、store 仓储、迁移、wpclient、消息处理、审计、CLI；通道与 AI 未接入） |
 | WordPress 插件源码与插件 header | 已创建（Phase 1 骨架：health/site/capabilities/posts；未在真实站点验收） |
 | `deploy/` 下 Docker Compose 与示例配置 | 未创建（计划中） |
 | `.env.example` | 已创建（纯占位符，未含真实值） |
@@ -64,10 +64,12 @@ wp-bot-assistant/
 │   ├── internal/
 │   │   ├── config/               # 已创建：环境变量加载与 fail closed 校验
 │   │   ├── store/                # 已创建：SQLite 打开、PRAGMA、只向前迁移器
-│   │   ├── httpapi/              # 已创建：/healthz、/readyz、/metrics 与 request id
+│   │   ├── httpapi/              # 已创建：/healthz、/readyz、/metrics、request id、dev 联调端点
+│   │   ├── relay/                # 已创建：消息去重、身份/站点解析、只读命令、回复与审计
+│   │   ├── secret/               # 已创建：AES-256-GCM 凭据封装
+│   │   ├── wpclient/             # 已创建：wpbot/v1 客户端、错误映射、SSRF 校验与安全拨号
 │   │   ├── channel/              # 计划中：Channel Adapter 与 iLink 适配
 │   │   ├── ai/                   # 计划中：AI Provider 客户端与编排
-│   │   ├── wpclient/             # 计划中：WordPress REST 客户端
 │   │   ├── tool/                 # 计划中：工具注册表与 schema 校验
 │   │   ├── confirmation/         # 计划中：确认状态机
 │   │   ├── task/                 # 计划中：任务队列、重试、恢复
@@ -96,7 +98,7 @@ wp-bot-assistant/
 | 路径 | 用途 | 状态 |
 |---|---|---|
 | `relay/cmd/wpbot-relay` | Relay 进程入口，只做装配与启动，不写业务规则 | 已创建 |
-| `relay/internal/*` | 按职责划分的内部包；`internal` 保证不被外部模块引用 | config/store/httpapi 已创建，其余计划中 |
+| `relay/internal/*` | 按职责划分的内部包；`internal` 保证不被外部模块引用 | config/store/httpapi/relay/secret/wpclient 已创建；channel/ai/tool/confirmation/task/audit/auth 计划中 |
 | `relay/migrations` | 只向前的版本化迁移；启动时检查并执行 | 已创建（权威 DDL） |
 | `relay/testdata` | 合成夹具，禁止真实数据 | 计划中 |
 | `wp-plugin/wpbot-assistant` | 受控 REST API、WordPress 原生权限检查、安装与升级 | 已创建（Phase 1 骨架） |
@@ -198,8 +200,29 @@ secrets/
 cd relay
 go run ./cmd/wpbot-relay migrate status   # 查看已应用与待应用版本
 go run ./cmd/wpbot-relay migrate up       # 在空库或待升级库上执行
-APP_ENV=dev DATABASE_PATH=../.local/data/wpbot.db go run ./cmd/wpbot-relay serve
+
+# 启动服务：ENCRYPTION_KEY 与 DATABASE_PATH 都是启动期必填项
+APP_ENV=dev DATABASE_PATH=../.local/data/wpbot.db \
+  ENCRYPTION_KEY='<base64 的 32 字节密钥>' \
+  go run ./cmd/wpbot-relay serve
 ```
+
+首次跑通只读闭环还需要三步初始化（都是 CLI，可在同一份环境下执行）：
+
+```bash
+# 1) 建 Relay 用户
+go run ./cmd/wpbot-relay user add --name 站长
+
+# 2) 注册站点：Application Password 从文件或标准输入读取，禁止写成命令行参数
+printf '%s\n' "$WP_APP_PASSWORD" | \
+  go run ./cmd/wpbot-relay site add --url https://example.com --name 示例站 \
+    --username wpbot --password-file - --user-id 1
+
+# 3) 绑定通道身份（Phase 2 用固定占位通道账号，真实 iLink 适配器落地后由适配器提供）
+go run ./cmd/wpbot-relay bind --external-user-id wx_dev_1 --user-id 1
+```
+
+注意：`bind` 不会把已绑定的身份转给另一个用户（避免账号接管）；要改绑需先撤销旧绑定。
 
 迁移文件 `relay/migrations/0001_init.sql` 是权威版本，`docs/sql/0001_init.sql` 是文档镜像，两者由 `scripts/check-docs.py` 比对；改表结构时必须同时改两处。
 
@@ -227,6 +250,16 @@ curl -fsS http://127.0.0.1:8080/readyz
 curl -fsS --config .local/curl-wp.conf \
   https://<your-site>.example.com/wp-json/wpbot/v1/health
 ```
+
+没有真实通道时，可以用 dev 联调端点验证「消息 → 去重 → 身份/站点 → WordPress 查询 → 回复」整条链路。它**只在 `APP_ENV=dev` 且监听地址为环回**时注册，生产不会开放：
+
+```bash
+curl -sS -X POST http://127.0.0.1:8080/dev/message \
+  -H 'Content-Type: application/json' \
+  -d '{"external_user_id":"wx_dev_1","external_message_id":"m-001","text":"草稿"}'
+```
+
+响应包含 `request_id`、`segments`（按通道限制切段）与 `error_code`；同一条 `external_message_id` 重投会返回 `replayed=true` 且不重复访问 WordPress。命令表见第 6 节：`帮助`、`站点`、`草稿`、`文章 <ID>`、`能力`。
 
 上述端点由 Phase 1 插件实现（[API 参考](api-reference.md)），但**尚未在真实站点验收**。本地调试注意两点：Application Password 默认要求 HTTPS，`localhost` 或显式过滤 `wp_is_application_passwords_available` 才可用；插件激活后才会创建幂等表。
 
@@ -281,7 +314,7 @@ curl -fsS --config .local/curl-wp.conf \
 | 目标 | 命令 | 状态 |
 |---|---|---|
 | 构建 Relay | `cd relay && go build -o bin/wpbot-relay ./cmd/wpbot-relay` | 可运行 |
-| Go 单元测试 | `cd relay && go test ./...` | 可运行（34 个测试） |
+| Go 单元测试 | `cd relay && go test ./...` | 可运行（105 个顶层测试） |
 | Go 格式检查 | `cd relay && test -z "$(gofmt -l .)"` | 可运行（CI 同款） |
 | Go 静态检查 | `cd relay && go vet ./...` | 可运行 |
 | 集成测试 | `cd relay && go test -tags=integration ./...` | 计划中 |
@@ -289,7 +322,12 @@ curl -fsS --config .local/curl-wp.conf \
 | PHP 契约测试 | `php wp-plugin/wpbot-assistant/tests/run-tests.php` | 可运行 |
 | 数据库迁移（up） | `cd relay && go run ./cmd/wpbot-relay migrate up` | 可运行 |
 | 迁移状态 | `cd relay && go run ./cmd/wpbot-relay migrate status` | 可运行 |
-| 启动服务 | `cd relay && go run ./cmd/wpbot-relay serve` | 可运行（需先迁移） |
+| 启动服务 | `cd relay && go run ./cmd/wpbot-relay serve` | 可运行（需先迁移 + 密钥） |
+| 创建 Relay 用户 | `cd relay && go run ./cmd/wpbot-relay user add --name 站长` | 可运行 |
+| 注册站点 | `cd relay && go run ./cmd/wpbot-relay site add ...` | 可运行 |
+| 列出站点 | `cd relay && go run ./cmd/wpbot-relay site list --user-id 1` | 可运行 |
+| 绑定通道身份 | `cd relay && go run ./cmd/wpbot-relay bind --external-user-id wx_dev_1 --user-id 1` | 可运行 |
+| 本地消息联调 | `curl -sS -X POST .../dev/message -d '{...}'` | 可运行（仅 dev + 环回） |
 | 容器启动 | `docker compose -f deploy/docker-compose.yml up -d` | 计划中（Phase 4） |
 | 查看日志 | `docker compose -f deploy/docker-compose.yml logs -f relay` | 计划中（Phase 4） |
 | 文档检查 | `python3 scripts/check-docs.py` | 可运行 |
@@ -329,7 +367,10 @@ sqlite3 .local/data/wpbot.db 'PRAGMA journal_mode;'        # DB_WAL_ENABLED=true
 | SSRF 被拒 | 站点地址指向环回、私网、链路本地、云元数据或非 HTTPS | `SSRF_ALLOW_PRIVATE_NETWORKS` 当前值；站点登记地址；`SITE_SSRF_BLOCKED` | 不要为本地联调长期打开私网开关 |
 | 确认过期 | 超过 `CONFIRMATION_TTL_SECONDS` 未确认 | 确认记录的 `expires_at` 与状态；`CONFIRM_EXPIRED` | 不要复用旧确认码或重放请求 |
 | 任务 NEEDS_RECONCILIATION | 执行中断，远端结果不确定 | `tasks` 与 `audit_events`；目标站点真实状态；`TASK_NEEDS_RECONCILIATION` | 不要盲目重发写请求 |
-| 启动即退出 | 配置缺失或非法 | 启动日志中的校验失败项；`CFG_INVALID` | 不要注释掉校验或写死默认密钥 |
+| 启动即退出 | 配置缺失或非法（含 `ENCRYPTION_KEY` 缺失或非 32 字节） | 启动日志中的校验失败项；`CFG_INVALID` | 不要注释掉校验或写死默认密钥 |
+| `/dev/message` 返回 404 | 不是 `APP_ENV=dev`，或监听地址不是环回 | 启动日志是否有 `server.dev_endpoint_enabled`；`HTTP_LISTEN_ADDR` | 不要为了联调把服务监听改到 `0.0.0.0` |
+| 站点注册被拒 | URL 指向私网/环回/元数据地址，或未用 HTTPS | `SITE_SSRF_BLOCKED`；`SSRF_ALLOW_PRIVATE_NETWORKS` | 不要长期打开私网开关来“绕过”校验 |
+| 收到“站点认证失败” | Application Password 失效或凭据解密失败 | `site.credential_unavailable`、`WP_AUTH_FAILED`；重新执行 `site add` | 不要把密码贴在聊天或 issue 里 |
 
 ## 8. 测试数据与环境隔离
 

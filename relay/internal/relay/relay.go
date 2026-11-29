@@ -1,0 +1,140 @@
+// Package relay 是 Relay 的业务处理层：把一条入站消息转换为受控的 WordPress
+// 只读查询，并生成确定性的中文回复。
+//
+// 本包不依赖通道实现（Channel Adapter）与 HTTP 层，输入输出都是普通结构体，
+// 便于用假通道与假站点做端到端测试。信任边界见 docs/architecture.md：
+// 模型与通道都不能替代服务端授权，本包的每次处理都会重新解析身份与站点。
+package relay
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
+)
+
+// 渠道提供方与占位账号。
+//
+// Phase 2 尚未接入真实 iLink 通道：通道账号使用固定占位值，等 Channel Adapter
+// 落地后由适配器提供真实的 external_account_id（见 docs/channel-contract.md）。
+const (
+	ProviderDefault       = "ilink"
+	ChannelAccountDefault = "default"
+)
+
+// Inbound 是一条待处理的入站文本消息。
+type Inbound struct {
+	ExternalUserID    string
+	ExternalMessageID string
+	Text              string
+}
+
+// Reply 是给用户的确定性回复。
+type Reply struct {
+	RequestID string
+	Segments  []string
+	Replayed  bool
+	ErrorCode string
+}
+
+// WPClient 是 relay 对 WordPress 站点客户端的最小依赖，便于测试替换。
+type WPClient interface {
+	Health(ctx context.Context) (wpclient.Health, error)
+	Site(ctx context.Context) (wpclient.Site, error)
+	Capabilities(ctx context.Context) (wpclient.Capabilities, error)
+	ListPosts(ctx context.Context, p wpclient.ListPostsParams) (wpclient.PostList, error)
+	GetPost(ctx context.Context, id int64) (wpclient.Post, error)
+}
+
+// ClientFactory 根据站点与凭据创建客户端；生产实现会做 SSRF 校验与安全拨号。
+type ClientFactory func(baseURL, username, appPassword string) (WPClient, error)
+
+// Options 是 Processor 的依赖。
+type Options struct {
+	Store         *store.Store
+	Cipher        *secret.Cipher
+	Config        config.Config
+	Logger        *slog.Logger
+	ClientFactory ClientFactory
+	// Now 可注入时钟，测试用；为空时使用 time.Now。
+	Now func() time.Time
+}
+
+// Processor 处理入站消息。
+type Processor struct {
+	store   *store.Store
+	cipher  *secret.Cipher
+	cfg     config.Config
+	logger  *slog.Logger
+	factory ClientFactory
+	now     func() time.Time
+	limiter *rateLimiter
+}
+
+// NewProcessor 校验依赖并返回处理器。
+func NewProcessor(opts Options) (*Processor, error) {
+	if opts.Store == nil {
+		return nil, errors.New("relay: store is required")
+	}
+	if opts.Cipher == nil {
+		return nil, errors.New("relay: cipher is required")
+	}
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	if opts.ClientFactory == nil {
+		opts.ClientFactory = defaultClientFactory(opts.Config)
+	}
+	return &Processor{
+		store:   opts.Store,
+		cipher:  opts.Cipher,
+		cfg:     opts.Config,
+		logger:  opts.Logger,
+		factory: opts.ClientFactory,
+		now:     opts.Now,
+		limiter: newRateLimiter(opts.Config.RateLimitPerMinute, time.Minute),
+	}, nil
+}
+
+// defaultClientFactory 用配置构造真实客户端：站点 URL 先过 SSRF 校验，再做安全拨号。
+func defaultClientFactory(cfg config.Config) ClientFactory {
+	return func(baseURL, username, appPassword string) (WPClient, error) {
+		parsed, err := wpclient.ValidateSiteURL(baseURL, cfg.SSRFAllowPrivateNetworks, nil)
+		if err != nil {
+			return nil, err
+		}
+		return wpclient.New(wpclient.Config{
+			BaseURL:              parsed,
+			Username:             username,
+			AppPassword:          appPassword,
+			HTTPTimeout:          time.Duration(cfg.WPHTTPTimeoutMS) * time.Millisecond,
+			MaxBodyBytes:         int64(cfg.WPMaxBodyBytes),
+			AllowPrivateNetworks: cfg.SSRFAllowPrivateNetworks,
+		})
+	}
+}
+
+// credentials 从站点记录的密文里解出 WordPress 用户名与 Application Password。
+func (p *Processor) credentials(site store.Site) (string, string, error) {
+	if site.CredentialRef == "" {
+		return "", "", fmt.Errorf("site %d has no credential reference", site.ID)
+	}
+	plain, err := p.cipher.Open(site.CredentialRef)
+	if err != nil {
+		return "", "", fmt.Errorf("decrypt credential for site %d: %w", site.ID, err)
+	}
+	username, password, ok := splitCredential(string(plain))
+	if !ok {
+		return "", "", fmt.Errorf("site %d credential is malformed", site.ID)
+	}
+	return username, password, nil
+}

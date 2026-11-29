@@ -74,16 +74,17 @@ func (b BuildInfo) VersionString() string {
 	return version
 }
 
-// New 组装运维端点。
+// newHandler 组装运维端点。
 //
 // store 必须已完成迁移校验（serve 在启动前检查并拒绝在迁移未最新时启动），
 // 本包只做只读检查，不执行迁移、不访问 WordPress、不调用模型。
-func New(st *store.Store, cfg config.Config, logger *slog.Logger, build BuildInfo) http.Handler {
+// inbound 非空且处于 dev 环境、只监听环回时，额外注册本地联调端点（见 dev.go）。
+func newHandler(st *store.Store, cfg config.Config, logger *slog.Logger, build BuildInfo, inbound InboundHandler) http.Handler {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 
-	s := &server{store: st, cfg: cfg, logger: logger, build: build}
+	s := &server{store: st, cfg: cfg, logger: logger, build: build, inbound: inbound}
 	// 进程能走到这里，说明配置已通过启动校验、迁移已是最新；就绪状态随后由 /readyz 刷新。
 	s.ready.Store(true)
 
@@ -94,15 +95,24 @@ func New(st *store.Store, cfg config.Config, logger *slog.Logger, build BuildInf
 	if cfg.MetricsEnabled {
 		mux.HandleFunc("GET /metrics", s.handleMetrics)
 	}
+	if inbound != nil && cfg.AppEnv == config.EnvDev && isLoopbackListen(cfg.HTTPListenAddr) {
+		mux.HandleFunc("POST /dev/message", s.handleDevMessage)
+		logger.Warn("dev inbound endpoint enabled",
+			"event", "server.dev_endpoint_enabled",
+			"path", "/dev/message",
+			"reason", "APP_ENV=dev and loopback listen address",
+		)
+	}
 
 	return withRequestID(mux)
 }
 
 type server struct {
-	store  *store.Store
-	cfg    config.Config
-	logger *slog.Logger
-	build  BuildInfo
+	store   *store.Store
+	cfg     config.Config
+	logger  *slog.Logger
+	build   BuildInfo
+	inbound InboundHandler
 	// ready 缓存最近一次 /readyz 的结果，供 /metrics 读取。
 	// 抓取与就绪采样解耦，避免探针频率放大数据库压力（docs/observability.md 7.3）。
 	ready atomic.Bool

@@ -1,0 +1,358 @@
+package relay
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
+)
+
+// Handle 处理一条入站消息：先去重，再解析身份与站点，最后执行确定性命令。
+// 返回值包含给用户的回复分段；错误一律通过 ErrorCode 表达，不 panic、不吞。
+func (p *Processor) Handle(ctx context.Context, in Inbound) Reply {
+	start := p.now()
+	requestID := newRequestID()
+	text := strings.TrimSpace(in.Text)
+
+	p.logger.Info("message received",
+		"event", "message.received",
+		"request_id", requestID,
+		"external_message_id", in.ExternalMessageID,
+		"message_type", "text",
+		"text_length", len([]rune(text)),
+	)
+
+	account, err := p.store.EnsureChannelAccount(ctx, ProviderDefault, ChannelAccountDefault)
+	if err != nil {
+		return p.internalError(requestID, "ensure channel account", err)
+	}
+
+	inboundID, duplicate, err := p.store.RecordInbound(ctx, store.RecordInboundInput{
+		ChannelAccountID:  account.ID,
+		ExternalMessageID: in.ExternalMessageID,
+		ExternalUserID:    in.ExternalUserID,
+		MessageType:       "text",
+		PayloadSHA256:     sha256Hex(text),
+		DedupExpiresAt: p.now().UTC().
+			Add(time.Duration(p.cfg.DedupRetentionHours) * time.Hour).
+			Format(timeFormat),
+	})
+	if err != nil {
+		return p.internalError(requestID, "record inbound message", err)
+	}
+	if duplicate {
+		p.logger.Info("message deduplicated",
+			"event", "message.dedup_hit",
+			"request_id", requestID,
+			"external_message_id", in.ExternalMessageID,
+		)
+		return Reply{RequestID: requestID, Segments: splitSegments(duplicateText()), Replayed: true}
+	}
+
+	reply := p.process(ctx, in, account, text, requestID)
+
+	if reply.ErrorCode == "" {
+		if err := p.store.MarkInboundProcessed(ctx, inboundID); err != nil {
+			p.logger.Error("mark inbound processed failed",
+				"event", "db.write_failed", "request_id", requestID, "error", err)
+		}
+	} else if err := p.store.MarkInboundFailed(ctx, inboundID, reply.ErrorCode); err != nil {
+		p.logger.Error("mark inbound failed",
+			"event", "db.write_failed", "request_id", requestID, "error", err)
+	}
+
+	outcome := "success"
+	if reply.ErrorCode != "" {
+		outcome = "failed"
+	}
+	p.logger.Info("message processed",
+		"event", "message.processed",
+		"request_id", requestID,
+		"outcome", outcome,
+		"error_code", reply.ErrorCode,
+		"duration_ms", p.now().Sub(start).Milliseconds(),
+	)
+	return reply
+}
+
+// process 执行身份解析与命令分发；调用方负责去重与入站状态落库。
+func (p *Processor) process(
+	ctx context.Context,
+	in Inbound,
+	account store.ChannelAccount,
+	text, requestID string,
+) Reply {
+	if text == "" {
+		return p.fail(requestID, "INPUT_MISSING_FIELD", emptyText())
+	}
+
+	principal, found, err := p.store.FindPrincipal(ctx, account.ID, in.ExternalUserID)
+	if err != nil {
+		return p.internalError(requestID, "find principal", err)
+	}
+	if !found || principal.Status != store.PrincipalStatusActive {
+		code := "AUTH_PRINCIPAL_UNBOUND"
+		if found {
+			code = "AUTH_PRINCIPAL_REVOKED"
+		}
+		var actorID *int64
+		if found {
+			actorID = &principal.UserID
+		}
+		p.auditDenied(ctx, actorID, nil, requestID, code, `{"reason":"binding"}`)
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
+	cmd := parseCommand(text)
+	switch cmd.kind {
+	case cmdHelp:
+		return Reply{RequestID: requestID, Segments: splitSegments(helpText())}
+	case cmdWriteBlocked:
+		return Reply{RequestID: requestID, Segments: splitSegments(writeBlockedText())}
+	case cmdUnknown:
+		return Reply{RequestID: requestID, Segments: splitSegments("未识别该命令。\n\n" + helpText())}
+	}
+
+	if !p.limiter.allow(principal.ID, p.now()) {
+		p.auditDenied(ctx, &principal.UserID, nil, requestID, "RATE_LIMITED", `{"reason":"rate_limit"}`)
+		return p.fail(requestID, "RATE_LIMITED", friendlyError("RATE_LIMITED"))
+	}
+
+	sites, err := p.store.ListSitesForUser(ctx, principal.UserID)
+	if err != nil {
+		return p.internalError(requestID, "list sites", err)
+	}
+	if len(sites) == 0 {
+		p.auditDenied(ctx, &principal.UserID, nil, requestID, "PERM_SITE_SCOPE_DENIED", `{"reason":"no_site"}`)
+		return p.fail(requestID, "PERM_SITE_SCOPE_DENIED", friendlyError("PERM_SITE_SCOPE_DENIED"))
+	}
+	// V1.0 只支持单站点自动路由；多站点切换属于 P1。取最小 site_id 保证行为确定，
+	// 并在回复里明确告知用户当前使用的站点，避免误操作。
+	site := sites[0]
+	siteNote := ""
+	if len(sites) > 1 {
+		siteNote = fmt.Sprintf(
+			"\n\n（当前账号关联 %d 个站点，本版默认使用：%s；多站点切换为 P1）",
+			len(sites), siteLine(site.Name))
+	}
+
+	username, appPassword, err := p.credentials(site)
+	if err != nil {
+		p.logger.Error("site credential unavailable",
+			"event", "site.credential_unavailable",
+			"request_id", requestID, "site_id", site.ID, "error", err)
+		p.auditFailure(ctx, &principal.UserID, &site.ID, requestID, "SITE_CREDENTIALS_INVALID",
+			`{"reason":"credential"}`)
+		return p.fail(requestID, "SITE_CREDENTIALS_INVALID", friendlyError("SITE_CREDENTIALS_INVALID"))
+	}
+
+	client, err := p.factory(site.URL, username, appPassword)
+	if err != nil {
+		code := errorCodeOf(err, "SITE_SSRF_BLOCKED")
+		p.logger.Warn("site client rejected",
+			"event", "site.client_rejected", "request_id", requestID, "site_id", site.ID,
+			"error_code", code, "error", err)
+		p.auditFailure(ctx, &principal.UserID, &site.ID, requestID, code, `{"stage":"client_init"}`)
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
+	segments, code, wpErr := p.dispatch(ctx, cmd, site, client)
+	if wpErr != nil {
+		p.logger.Warn("wordpress request failed",
+			"event", "wp.request_failed",
+			"request_id", requestID,
+			"site_id", site.ID,
+			"error_code", code,
+			"error", wpErr,
+		)
+		_ = p.store.MarkSiteChecked(ctx, store.MarkSiteCheckedInput{
+			ID: site.ID, Status: site.Status, WPVersion: site.WPVersion,
+			PluginVersion: site.PluginVersion, APIVersion: site.APIVersion,
+			Timezone: site.Timezone, ErrorCode: code,
+		})
+		if isSecurityDenial(code) {
+			p.auditFailure(ctx, &principal.UserID, &site.ID, requestID, code, `{"stage":"wp_call"}`)
+		}
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
+	if siteNote != "" && len(segments) > 0 {
+		segments[len(segments)-1] += siteNote
+	}
+	return Reply{RequestID: requestID, Segments: segments}
+}
+
+// dispatch 执行只读命令并渲染回复。
+func (p *Processor) dispatch(
+	ctx context.Context,
+	cmd command,
+	site store.Site,
+	client WPClient,
+) ([]string, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Duration(p.cfg.WPHTTPTimeoutMS)*time.Millisecond)
+	defer cancel()
+
+	switch cmd.kind {
+	case cmdSite:
+		health, err := client.Health(ctx)
+		if err != nil {
+			return nil, errorCodeOf(err, "SITE_UNREACHABLE"), err
+		}
+		info, err := client.Site(ctx)
+		if err != nil {
+			return nil, errorCodeOf(err, "SITE_UNREACHABLE"), err
+		}
+		_ = p.store.MarkSiteChecked(ctx, store.MarkSiteCheckedInput{
+			ID:            site.ID,
+			Status:        store.SiteStatusActive,
+			WPVersion:     health.WPVersion,
+			PluginVersion: info.PluginVersion,
+			APIVersion:    info.APIVersion,
+			Timezone:      info.Timezone,
+			ErrorCode:     "",
+		})
+		return splitSegments(renderSite(site.Name, health, info)), "", nil
+
+	case cmdDrafts:
+		perPage := 5
+		if p.cfg.WPPerPageMax < perPage {
+			perPage = p.cfg.WPPerPageMax
+		}
+		list, err := client.ListPosts(ctx, wpclient.ListPostsParams{
+			Status: "draft", Page: 1, PerPage: perPage, OrderBy: "modified", Order: "desc",
+		})
+		if err != nil {
+			return nil, errorCodeOf(err, "SITE_UNREACHABLE"), err
+		}
+		return splitSegments(renderDrafts(site.Name, list)), "", nil
+
+	case cmdPost:
+		post, err := client.GetPost(ctx, cmd.postID)
+		if err != nil {
+			return nil, errorCodeOf(err, "SITE_UNREACHABLE"), err
+		}
+		return splitSegments(renderPost(site.Name, post)), "", nil
+
+	case cmdCapabilities:
+		caps, err := client.Capabilities(ctx)
+		if err != nil {
+			return nil, errorCodeOf(err, "SITE_UNREACHABLE"), err
+		}
+		return splitSegments(renderCapabilities(site.Name, caps)), "", nil
+
+	default:
+		return nil, "INPUT_INVALID_TYPE", errors.New("relay: unsupported command")
+	}
+}
+
+func (p *Processor) fail(requestID, code, text string) Reply {
+	return Reply{
+		RequestID: requestID,
+		Segments:  splitSegments(withRequestID(text, requestID)),
+		ErrorCode: code,
+	}
+}
+
+func (p *Processor) internalError(requestID, stage string, err error) Reply {
+	p.logger.Error("internal error",
+		"event", "internal.error",
+		"request_id", requestID,
+		"stage", stage,
+		"error", err,
+	)
+	return p.fail(requestID, "INTERNAL_ERROR", friendlyError("INTERNAL_ERROR"))
+}
+
+// auditDenied 记录安全拒绝（默认拒绝必须留痕，见 docs/observability.md 5.1）。
+func (p *Processor) auditDenied(
+	ctx context.Context,
+	userID, siteID *int64,
+	requestID, errorCode, metadata string,
+) {
+	p.audit(ctx, store.AuditInput{
+		ActorType:    "principal",
+		ActorID:      userID,
+		SiteID:       siteID,
+		EventType:    "permission.denied",
+		Result:       store.AuditResultDenied,
+		ErrorCode:    &errorCode,
+		RequestID:    &requestID,
+		MetadataJSON: metadata,
+	})
+}
+
+// auditFailure 记录与安全相关的外部调用失败（例如凭据失效、SSRF 拦截）。
+func (p *Processor) auditFailure(
+	ctx context.Context,
+	userID, siteID *int64,
+	requestID, errorCode, metadata string,
+) {
+	p.audit(ctx, store.AuditInput{
+		ActorType:    "principal",
+		ActorID:      userID,
+		SiteID:       siteID,
+		EventType:    "wp.request_failed",
+		Result:       store.AuditResultFailure,
+		ErrorCode:    &errorCode,
+		RequestID:    &requestID,
+		MetadataJSON: metadata,
+	})
+}
+
+func (p *Processor) audit(ctx context.Context, in store.AuditInput) {
+	if err := p.store.AppendAudit(ctx, in); err != nil {
+		p.logger.Error("audit write failed",
+			"event", "audit.write_failed",
+			"error", err,
+			"event_type", in.EventType,
+		)
+	}
+}
+
+// sha256Hex 用于入站消息去重指纹（不保存正文）。
+func sha256Hex(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
+
+// splitCredential 解析凭据明文：用户名与 Application Password 以换行分隔，
+// 避免密码中的冒号被误判为分隔符。
+func splitCredential(plain string) (username, password string, ok bool) {
+	username, password, found := strings.Cut(plain, "\n")
+	if !found {
+		return "", "", false
+	}
+	username = strings.TrimSpace(username)
+	password = strings.TrimSpace(password)
+	if username == "" || password == "" {
+		return "", "", false
+	}
+	return username, password, true
+}
+
+// errorCodeOf 提取稳定错误码；没有包装 *wpclient.Error 时回落到调用方给的默认码。
+func errorCodeOf(err error, fallback string) string {
+	if code := wpclient.CodeOf(err); code != "" {
+		return code
+	}
+	if fallback != "" {
+		return fallback
+	}
+	return "INTERNAL_ERROR"
+}
+
+// isSecurityDenial 判断错误码是否属于「权限/凭据类」拒绝，需要写审计。
+func isSecurityDenial(code string) bool {
+	switch code {
+	case "WP_AUTH_FAILED", "SITE_CREDENTIALS_INVALID", "WP_CAPABILITY_DENIED",
+		"PERM_WP_CAPABILITY_DENIED", "SITE_SSRF_BLOCKED", "SITE_TLS_INVALID":
+		return true
+	}
+	return false
+}
