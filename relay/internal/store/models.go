@@ -180,6 +180,12 @@ type AuditInput struct {
 	MetadataJSON   string
 }
 
+// FormatTimestamp 把时间格式化为数据库统一时间文本（UTC ISO-8601、毫秒、Z 后缀）。
+// 供 CLI 与 relay 层生成与数据库一致的时间字符串，避免各自实现漂移。
+func FormatTimestamp(t time.Time) string {
+	return t.UTC().Format(timestampLayout)
+}
+
 // nowTimestamp 返回数据库统一时间文本：UTC ISO-8601、毫秒精度、Z 后缀。
 // 时间格式常量 timestampLayout 定义在 migrate.go，数据库内所有时间列共用。
 func nowTimestamp() string {

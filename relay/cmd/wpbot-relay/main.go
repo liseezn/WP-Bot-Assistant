@@ -98,6 +98,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runSite(args[1:], stdout, stderr)
 	case "bind":
 		return runBind(args[1:], stdout, stderr)
+	case "unbind":
+		return runUnbind(args[1:], stdout, stderr)
 	case "task":
 		return runTask(args[1:], stdout, stderr)
 	case "events":
@@ -133,7 +135,11 @@ func usage(w io.Writer) {
   wpbot-relay site list --user-id <ID>
                                 列出用户可用站点
   wpbot-relay bind --external-user-id <通道用户 ID> --user-id <ID>
-                                绑定通道身份到 Relay 用户
+                                直接绑定通道身份到 Relay 用户（管理员代绑）
+  wpbot-relay bind code --user-id <ID> [--ttl 600]
+                                生成一次性绑定码（用户回复「绑定 <码>」完成绑定）
+  wpbot-relay unbind --external-user-id <通道用户 ID>
+                                解绑并立即撤销该身份的访问权限
   wpbot-relay task list [--status <状态>] [--limit 20]
                                 列出任务（默认最近 20 条）
   wpbot-relay task show --id <任务 ID>

@@ -27,6 +27,8 @@ func helpText() string {
 		"删除评论 <ID> — 发起删除评论确认",
 		"确认 <确认码> — 执行待确认操作",
 		"取消 <确认码> — 放弃待确认操作",
+		"绑定 — 查看绑定说明；绑定 <码> — 用一次性绑定码关联账号",
+		"解绑 — 撤销当前微信的访问权限",
 		"帮助 — 显示本说明",
 	}, "\n")
 }
@@ -35,6 +37,40 @@ func helpText() string {
 func helpTextWithAI() string {
 	return helpText() + "\n\n也可以直接用一句话描述需求（例如「有哪些待审评论」）；" +
 		"\n高风险动作（发布、删除、评论审核）仍然只有回复确认码才会执行。"
+}
+
+func bindingGuidanceText() string {
+	return "绑定说明：\n" +
+		"1. 向管理员索取一次性绑定码（管理员执行 wpbot-relay bind code --user-id <ID> 生成）；\n" +
+		"2. 回复「绑定 <码>」完成关联；\n" +
+		"3. 绑定码一次性有效，重新生成后旧码立即失效。\n" +
+		"当前微信尚未绑定，绑定后才能使用查询与写操作命令。"
+}
+
+func alreadyBoundText() string {
+	return "当前微信已绑定账号。如需换绑，请先回复「解绑」，再使用新的绑定码。"
+}
+
+func boundToOtherUserText() string {
+	return "该微信已绑定其他账号，不能直接用新绑定码改绑。\n请先回复「解绑」，或联系管理员处理。"
+}
+
+func bindingSucceededText(displayName string) string {
+	if displayName == "" {
+		displayName = "管理员账号"
+	}
+	return "绑定成功：" + displayName + "。\n发送「帮助」查看可用命令。"
+}
+
+func bindingRevokedText(displayName string) string {
+	if displayName == "" {
+		displayName = "管理员账号"
+	}
+	return "已解绑：" + displayName + "。\n此微信将无法继续操作；如需恢复，请联系管理员索取新的绑定码。"
+}
+
+func noActiveBindingText() string {
+	return "当前没有生效的绑定，无需解绑。"
 }
 
 func writeBlockedText() string {
@@ -305,9 +341,15 @@ func displayTime(raw string) string {
 func friendlyError(code string) string {
 	switch code {
 	case "AUTH_PRINCIPAL_UNBOUND":
-		return "你的微信尚未绑定站点管理员账号，请联系管理员完成绑定。"
+		return "你的微信尚未绑定。请向管理员索取一次性绑定码，然后回复「绑定 <码>」。"
 	case "AUTH_PRINCIPAL_REVOKED":
-		return "你的访问权限已被撤销，请联系管理员。"
+		return "你的访问权限已被撤销。如需恢复，请向管理员索取新的绑定码，回复「绑定 <码>」。"
+	case "AUTH_BINDING_CODE_INVALID":
+		return "绑定码不正确，请核对后重试。"
+	case "AUTH_BINDING_CODE_EXPIRED":
+		return "绑定码已过期，请向管理员重新索取。"
+	case "AUTH_BINDING_CODE_CONSUMED":
+		return "绑定码已被使用，请向管理员重新索取。"
 	case "PERM_SITE_SCOPE_DENIED":
 		return "你的账号还没有关联任何站点，请联系管理员添加站点授权。"
 	case "PERM_ROLE_DENIED", "WP_CAPABILITY_DENIED":

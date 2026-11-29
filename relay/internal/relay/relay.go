@@ -91,15 +91,16 @@ type Options struct {
 
 // Processor 处理入站消息。
 type Processor struct {
-	store     *store.Store
-	cipher    *secret.Cipher
-	cfg       config.Config
-	logger    *slog.Logger
-	factory   ClientFactory
-	now       func() time.Time
-	limiter   *rateLimiter
-	confirmer *confirm.Service
-	assistant *assistant
+	store       *store.Store
+	cipher      *secret.Cipher
+	cfg         config.Config
+	logger      *slog.Logger
+	factory     ClientFactory
+	now         func() time.Time
+	limiter     *rateLimiter
+	bindLimiter *rateLimiter
+	confirmer   *confirm.Service
+	assistant   *assistant
 }
 
 // NewProcessor 校验依赖并返回处理器。
@@ -129,15 +130,16 @@ func NewProcessor(opts Options) (*Processor, error) {
 		confirmer = confirm.NewService(opts.Store, ttl)
 	}
 	return &Processor{
-		store:     opts.Store,
-		cipher:    opts.Cipher,
-		cfg:       opts.Config,
-		logger:    opts.Logger,
-		factory:   opts.ClientFactory,
-		now:       opts.Now,
-		limiter:   newRateLimiter(opts.Config.RateLimitPerMinute, time.Minute),
-		confirmer: confirmer,
-		assistant: assist,
+		store:       opts.Store,
+		cipher:      opts.Cipher,
+		cfg:         opts.Config,
+		logger:      opts.Logger,
+		factory:     opts.ClientFactory,
+		now:         opts.Now,
+		limiter:     newRateLimiter(opts.Config.RateLimitPerMinute, time.Minute),
+		bindLimiter: newRateLimiter(opts.Config.RateLimitPerMinute, time.Minute),
+		confirmer:   confirmer,
+		assistant:   assist,
 	}, nil
 }
 

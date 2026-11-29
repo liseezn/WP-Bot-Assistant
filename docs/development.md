@@ -16,7 +16,7 @@
 
 | 工程产物 | 当前状态 |
 |---|---|
-| Go Relay 源码与 `go.mod` | 已创建（config、store 仓储、迁移、wpclient、relay 业务层、AI 编排、工具注册表、Channel Adapter 接口与 Bridge、确认状态机、任务队列与 Worker、评论审核、站点事件轮询、审计、CLI；269 个 Go 顶层测试） |
+| Go Relay 源码与 `go.mod` | 已创建（config、store 仓储、迁移、wpclient、relay 业务层、AI 编排、工具注册表、Channel Adapter 接口与 Bridge、确认状态机、任务队列与 Worker、评论审核、站点事件轮询、审计、CLI；284 个 Go 顶层测试） |
 | WordPress 插件源码与插件 header | 已创建（15 个端点 + 按用户限流，58 个契约测试；未在真实站点验收） |
 | `deploy/` 下 Dockerfile 与 Docker Compose | 已创建（单机 Compose + 健康检查；未在生产环境验收） |
 | `.env.example` | 已创建（纯占位符，未含真实值） |
@@ -261,6 +261,22 @@ curl -sS -X POST http://127.0.0.1:8080/dev/message \
 
 响应包含 `request_id`、`segments`（按通道限制切段）与 `error_code`；同一条 `external_message_id` 重投会返回 `replayed=true` 且不重复访问 WordPress。命令表见第 6 节：`帮助`、`站点`、`草稿`、`文章 <ID>`、`能力`。
 
+微信身份可以通过一次性绑定码自助绑定（管理员先生成）：
+
+```bash
+cd relay && go run ./cmd/wpbot-relay bind code --user-id 1 --ttl 600
+# 输出：binding_code=ABCD-EFGH user_id=1 name=站长 expires_at=...
+
+curl -sS -X POST http://127.0.0.1:8080/dev/message -H 'Content-Type: application/json' \
+  -d '{"external_user_id":"wx_dev_1","external_message_id":"m-bind","text":"绑定 ABCD-EFGH"}'
+
+# 解绑会立即撤销该身份的访问权限
+curl -sS -X POST http://127.0.0.1:8080/dev/message -H 'Content-Type: application/json' \
+  -d '{"external_user_id":"wx_dev_1","external_message_id":"m-unbind","text":"解绑"}'
+```
+
+绑定码一次性有效：同一用户重新生成后旧码立即失效；已解绑身份需要新的绑定码才能恢复访问。
+
 写路径（发布/删除/评论审核）是异步的，必须走「提案 → 确认 → 任务 → Worker 执行」：
 
 ```bash
@@ -363,7 +379,7 @@ printf '%s\n' '{"event_id":"evt_1","schema_version":"1.0","event_type":"message.
 | 目标 | 命令 | 状态 |
 |---|---|---|
 | 构建 Relay | `cd relay && go build -o bin/wpbot-relay ./cmd/wpbot-relay` | 可运行 |
-| Go 单元测试 | `cd relay && go test ./...` | 可运行（269 个顶层测试） |
+| Go 单元测试 | `cd relay && go test ./...` | 可运行（284 个顶层测试） |
 | Go 格式检查 | `cd relay && test -z "$(gofmt -l .)"` | 可运行（CI 同款） |
 | Go 静态检查 | `cd relay && go vet ./...` | 可运行 |
 | 集成测试 | `cd relay && go test -tags=integration ./...` | 计划中 |
@@ -380,7 +396,9 @@ printf '%s\n' '{"event_id":"evt_1","schema_version":"1.0","event_type":"message.
 | 创建 Relay 用户 | `cd relay && go run ./cmd/wpbot-relay user add --name 站长` | 可运行 |
 | 注册站点 | `cd relay && go run ./cmd/wpbot-relay site add ...` | 可运行 |
 | 列出站点 | `cd relay && go run ./cmd/wpbot-relay site list --user-id 1` | 可运行 |
-| 绑定通道身份 | `cd relay && go run ./cmd/wpbot-relay bind --external-user-id wx_dev_1 --user-id 1` | 可运行 |
+| 绑定通道身份（管理员代绑） | `cd relay && go run ./cmd/wpbot-relay bind --external-user-id wx_dev_1 --user-id 1` | 可运行 |
+| 生成一次性绑定码 | `cd relay && go run ./cmd/wpbot-relay bind code --user-id 1 --ttl 600` | 可运行（明文码只输出一次） |
+| 解绑并撤销访问 | `cd relay && go run ./cmd/wpbot-relay unbind --external-user-id wx_dev_1` | 可运行 |
 | 本地消息联调 | `curl -sS -X POST .../dev/message -d '{...}'` | 可运行（仅 dev + 环回） |
 | 本地通道联调 | `printf '%s\n' '{"event_type":"message.text",...}' \| go run ./cmd/wpbot-relay channel stdio` | 可运行（stdio 适配器，非产品通道） |
 | 容器启动 | `docker compose -f deploy/docker-compose.yml up -d` | 可运行（需 `deploy/.env`；未生产验收） |

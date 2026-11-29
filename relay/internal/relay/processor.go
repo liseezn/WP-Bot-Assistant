@@ -92,6 +92,13 @@ func (p *Processor) process(
 		return p.fail(requestID, "INPUT_MISSING_FIELD", emptyText())
 	}
 
+	// 绑定是唯一允许未绑定身份执行的命令（否则用户永远无法自助绑定）；
+	// 它自己完成一次性码消费、身份校验与审计。
+	cmd := parseCommand(text)
+	if cmd.kind == cmdBind {
+		return p.handleBind(ctx, in, account, cmd, requestID)
+	}
+
 	principal, found, err := p.store.FindPrincipal(ctx, account.ID, in.ExternalUserID)
 	if err != nil {
 		return p.internalError(requestID, "find principal", err)
@@ -111,13 +118,14 @@ func (p *Processor) process(
 
 	// 固定命令优先：确认、取消、帮助与各查询命令绝不交给模型，避免“模型决定是否确认”。
 	// AI 只接管固定命令识别不了的文本；AI_ENABLED=false 时保持原有确定性行为。
-	cmd := parseCommand(text)
 	switch cmd.kind {
 	case cmdHelp:
 		if p.assistant != nil {
 			return Reply{RequestID: requestID, Segments: splitSegments(helpTextWithAI())}
 		}
 		return Reply{RequestID: requestID, Segments: splitSegments(helpText())}
+	case cmdUnbind:
+		return p.handleUnbind(ctx, principal, requestID)
 	case cmdWriteBlocked:
 		if p.assistant == nil {
 			return Reply{RequestID: requestID, Segments: splitSegments(writeBlockedText())}
