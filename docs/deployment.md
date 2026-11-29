@@ -2,7 +2,7 @@
 
 **版本：1.1.0｜文档修订：2026-11-29｜状态：单机 Compose 方案已就绪（未在生产环境验收）**
 
-本文是 Relay 的单机部署与运维手册。仓库已提供 `deploy/Dockerfile`、`deploy/docker-compose.yml` 与 `wpbot-relay backup` 命令；**镜像构建由 CI 校验，但整套部署尚未在真实生产环境验收**，`docs/testing.md` 的 P0 用例未全部通过前不得对外服务。
+从零开始的分步操作见 [部署教程](deploy-tutorial.md)；本文是 Relay 的单机部署与运维手册。仓库已提供 `deploy/Dockerfile`、`deploy/docker-compose.yml` 与 `wpbot-relay backup` 命令；**镜像构建由 CI 校验，但整套部署尚未在真实生产环境验收**，`docs/testing.md` 的 P0 用例未全部通过前不得对外服务。
 
 ## 1. 拓扑与边界
 
