@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/liseezn/wp-bot-assistant/relay/internal/bindingcode"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/httpapi"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/relay"
@@ -274,6 +275,10 @@ func readSecret(path string, stderr io.Writer) (string, error) {
 // --- bind -------------------------------------------------------------------
 
 func runBind(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "code" {
+		return runBindCode(args[1:], stdout, stderr)
+	}
+
 	fs := flag.NewFlagSet("bind", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	externalUserID := fs.String("external-user-id", "", "通道侧外部用户 ID（必填）")
@@ -320,6 +325,121 @@ func runBind(args []string, stdout, stderr io.Writer) int {
 		"principal_id", principal.ID, "user_id", principal.UserID)
 	fmt.Fprintf(stdout, "principal_id=%d user_id=%d external_user_id=%s\n",
 		principal.ID, principal.UserID, principal.ExternalUserID)
+	return 0
+}
+
+// runBindCode 生成一次性绑定码（docs/error-codes.md 第 4 节）。
+//
+// 明文码只输出一次到 stdout，数据库只存 SHA-256 哈希；同一用户重新生成会作废旧码。
+func runBindCode(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("bind code", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	userID := fs.Int64("user-id", 0, "要绑定的 Relay 用户 ID（必填）")
+	ttl := fs.Int("ttl", 600, "绑定码有效期秒数（60–3600）")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	if *userID <= 0 {
+		fmt.Fprint(stderr, "bind code: --user-id 必填\n")
+		return exitUsage
+	}
+	if *ttl < 60 || *ttl > 3600 {
+		fmt.Fprint(stderr, "bind code: --ttl 必须在 60..3600 之间\n")
+		return exitUsage
+	}
+
+	_, st, logger, code := openAdmin(stdout)
+	if st == nil {
+		return code
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), adminTimeout)
+	defer cancel()
+
+	user, err := st.GetUser(ctx, *userID)
+	if err != nil {
+		logger.Error("user not found", "event", "admin.bind_failed",
+			"error_code", "AUTH_PRINCIPAL_UNBOUND", "error", err)
+		return exitFailure
+	}
+
+	raw, err := bindingcode.Generate()
+	if err != nil {
+		logger.Error("generate binding code failed", "event", "admin.bind_failed",
+			"error_code", codeInternal, "error", err)
+		return exitFailure
+	}
+	expiresAt := store.FormatTimestamp(time.Now().Add(time.Duration(*ttl) * time.Second))
+	record, err := st.CreateBindingCode(ctx, store.CreateBindingCodeInput{
+		UserID:    user.ID,
+		CodeHash:  bindingcode.Hash(raw),
+		CreatedBy: "cli",
+		ExpiresAt: expiresAt,
+	})
+	if err != nil {
+		logger.Error("create binding code failed", "event", "admin.bind_failed",
+			"error_code", codeInternal, "error", err)
+		return exitFailure
+	}
+
+	auditAdmin(ctx, st, logger, "binding.code_created", "", nil,
+		fmt.Sprintf(`{"source":"cli","binding_code_id":%d,"user_id":%d,"expires_at":%q}`,
+			record.ID, user.ID, expiresAt))
+	logger.Info("binding code created", "event", "binding.code_created",
+		"binding_code_id", record.ID, "user_id", user.ID, "expires_at", expiresAt)
+
+	// 明文码只写 stdout；日志与审计只记录 ID 与过期时间。
+	fmt.Fprintf(stdout, "binding_code=%s user_id=%d name=%s expires_at=%s\n",
+		bindingcode.Format(raw), user.ID, user.DisplayName, expiresAt)
+	return 0
+}
+
+// runUnbind 撤销外部身份的访问权限（docs/error-codes.md AUTH_PRINCIPAL_*）。
+func runUnbind(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("unbind", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	externalUserID := fs.String("external-user-id", "", "通道侧外部用户 ID（必填）")
+	provider := fs.String("provider", relay.ProviderDefault, "通道提供方标识")
+	channelAccount := fs.String("channel-account", relay.ChannelAccountDefault, "通道账号标识")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	if strings.TrimSpace(*externalUserID) == "" {
+		fmt.Fprint(stderr, "unbind: --external-user-id 必填\n")
+		return exitUsage
+	}
+
+	_, st, logger, code := openAdmin(stdout)
+	if st == nil {
+		return code
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), adminTimeout)
+	defer cancel()
+
+	account, err := st.EnsureChannelAccount(ctx, *provider, *channelAccount)
+	if err != nil {
+		logger.Error("ensure channel account failed", "event", "admin.bind_failed",
+			"error_code", codeInternal, "error", err)
+		return exitFailure
+	}
+	principal, changed, err := st.RevokePrincipal(ctx, account.ID, strings.TrimSpace(*externalUserID))
+	if err != nil {
+		logger.Error("revoke principal failed", "event", "admin.bind_failed",
+			"error_code", "AUTH_PRINCIPAL_UNBOUND", "error", err)
+		return exitFailure
+	}
+
+	auditAdmin(ctx, st, logger, "binding.revoked", "", nil,
+		fmt.Sprintf(`{"source":"cli","principal_id":%d,"user_id":%d,"changed":%t}`,
+			principal.ID, principal.UserID, changed))
+	logger.Warn("principal revoked", "event", "binding.revoked",
+		"principal_id", principal.ID, "user_id", principal.UserID, "changed", changed)
+
+	fmt.Fprintf(stdout, "principal_id=%d user_id=%d status=%s changed=%t\n",
+		principal.ID, principal.UserID, principal.Status, changed)
 	return 0
 }
 

@@ -4,6 +4,16 @@
 
 ## 未发布（Unreleased）
 
+### Added — 一次性绑定码与解绑（2026-11-29）
+
+- 迁移 `0004_binding_codes.sql`：`binding_codes` 表只存 `code_hash`（SHA-256），状态 pending/consumed/revoked/expired，记录消费产生的 principal；同一用户重新生成时旧码在同一事务内置为 revoked。
+- `store` 新增 `CreateBindingCode`、`ConsumeBindingCode`（一码一用、过期落库、拒绝改绑其他用户）与 `RevokePrincipal`（幂等解绑）。
+- 新增 `internal/bindingcode`：8 位无歧义字符码生成、`ABCD-EFGH` 展示规范化、SHA-256 哈希。
+- 聊天命令：`绑定`（说明）、`绑定 <码>`（自助绑定，未绑定身份唯一可执行命令）、`解绑`（立即撤销访问）；绑定尝试按外部身份限流，失败记 `message.rejected` 审计。
+- CLI：`bind code --user-id <ID> [--ttl 600]` 生成一次性绑定码（明文只输出一次，日志与审计只记录 ID 与过期时间）、`unbind --external-user-id <ID>`。
+- 可观测性登记 `binding.code_created`（共 71 个事件）；文档同步数据库设计、开发者指南与命令表。
+- 新增 15 个 Go 测试（合计 284）：绑定码生命周期/过期/一码一用/防改绑、聊天绑定与解绑、CLI 生成与撤销。
+
 ### Docs — 状态标签与实现清单校正（2026-11-29）
 
 - API 参考、配置参考、文档索引去掉「未实现/设计基线」表述，改为「已实现（未在真实环境验收）」并指向实现状态章节。

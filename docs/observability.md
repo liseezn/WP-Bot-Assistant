@@ -196,6 +196,7 @@
 | channel.send_unknown | 发送结果未知，不自动重发 | warn | request_id、attempt、delivered_segments | 否 |
 | channel.system_error | 适配器内部错误或契约校验失败 | warn | channel_account_id、source | 否 |
 | binding.created | 新身份绑定完成 | info | principal_id、request_id | 是 |
+| binding.code_created | 管理员生成一次性绑定码 | info | binding_code_id、user_id、expires_at | 是 |
 | binding.revoked | 解绑完成并撤销访问 | warn | principal_id、outcome | 是 |
 | site.registered | 站点通过 HTTPS、SSRF 与健康检查并入库 | info | site_id、request_id、duration_ms | 是 |
 | site.health_check_failed | 站点健康检查失败 | warn | site_id、error_code、duration_ms | 是 |
@@ -254,7 +255,7 @@
 | admin.healthcheck_ok | 容器健康检查成功 | info | url | 否 |
 | admin.healthcheck_failed | 容器健康检查失败（非 200 或请求失败） | warn | url、status_code、error_code | 否 |
 
-共 70 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
+共 71 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
 
 ### 4.3 等级与审计判定
 

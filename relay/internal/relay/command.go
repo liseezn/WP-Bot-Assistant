@@ -25,6 +25,8 @@ const (
 	cmdApprove
 	cmdSpam
 	cmdCommentTrash
+	cmdBind
+	cmdUnbind
 	cmdWriteBlocked
 )
 
@@ -62,6 +64,13 @@ func parseCommand(text string) command {
 	if id, ok := parseTrailingID(lower, "删除", "trash"); ok {
 		return command{kind: cmdTrash, postID: id}
 	}
+	// 绑定/解绑是身份流程命令，优先于其它前缀匹配（「绑定 ABCDEFGH」不是通用前缀+数字）。
+	if code, ok := parseBindingCode(normalized, "绑定码", "绑定", "bind"); ok {
+		return command{kind: cmdBind, code: code.value, hasCode: code.hasCode}
+	}
+	if lower == "解绑" || lower == "unbind" {
+		return command{kind: cmdUnbind}
+	}
 	if code, ok := parseConfirmationCode(lower, "确认", "confirm", "确认码"); ok {
 		return command{kind: cmdConfirm, code: code.value, hasCode: code.hasCode}
 	}
@@ -94,6 +103,26 @@ func parseCommand(text string) command {
 		}
 	}
 	return command{kind: cmdUnknown}
+}
+
+// parseBindingCode 解析「绑定」「绑定 ABCD-EFGH」两种形式；码保持原样，由
+// bindingcode.Normalize 负责大小写与分组符规范化。
+func parseBindingCode(text string, prefixes ...string) (confirmationCode, bool) {
+	lower := strings.ToLower(strings.TrimSpace(text))
+	for _, prefix := range prefixes {
+		if lower == prefix {
+			return confirmationCode{hasCode: false}, true
+		}
+		if !strings.HasPrefix(lower, prefix) {
+			continue
+		}
+		rest := strings.TrimSpace(text[len(prefix):])
+		if rest == "" {
+			return confirmationCode{hasCode: false}, true
+		}
+		return confirmationCode{value: rest, hasCode: true}, true
+	}
+	return confirmationCode{}, false
 }
 
 // parseTrailingID 解析「发布 123」「文章 #7」这类命令，返回尾部正整数。
