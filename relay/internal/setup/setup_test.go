@@ -180,11 +180,11 @@ func TestStatusAndTokenEnforcement(t *testing.T) {
 		t.Fatalf("counts = %v", payload)
 	}
 
-	response, _ = f.do(t, http.MethodPost, "/setup/api/admin", map[string]any{"name": "x"}, "")
+	response, _ = f.do(t, http.MethodPost, "/setup/api/admin", map[string]any{"name": "x", "password": "test-password-123"}, "")
 	if response.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("missing token status = %d, want 401", response.StatusCode)
 	}
-	response, _ = f.do(t, http.MethodPost, "/setup/api/admin", map[string]any{"name": "x"}, "wrong")
+	response, _ = f.do(t, http.MethodPost, "/setup/api/admin", map[string]any{"name": "x", "password": "test-password-123"}, "wrong")
 	if response.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("wrong token status = %d, want 401", response.StatusCode)
 	}
@@ -192,15 +192,18 @@ func TestStatusAndTokenEnforcement(t *testing.T) {
 
 func TestAdminSiteBindingFlow(t *testing.T) {
 	f := newSetupFixture(t, nil)
-	admin, payload := f.do(t, http.MethodPost, "/setup/api/admin", map[string]any{"name": "站长"}, f.token)
+	admin, payload := f.do(t, http.MethodPost, "/setup/api/admin", map[string]any{"name": "站长", "password": "test-password-123"}, f.token)
 	if admin.StatusCode != http.StatusOK {
 		t.Fatalf("admin status = %d %v", admin.StatusCode, payload)
 	}
 	if payload["user_id"] != float64(1) {
 		t.Fatalf("admin = %v", payload)
 	}
+	if _, err := f.store.GetAdminCredentialByUserID(context.Background(), 1); err != nil {
+		t.Fatalf("admin credential not saved: %v", err)
+	}
 	// 重复创建必须冲突。
-	if response, _ := f.do(t, http.MethodPost, "/setup/api/admin", map[string]any{"name": "又一位"}, f.token); response.StatusCode != http.StatusConflict {
+	if response, _ := f.do(t, http.MethodPost, "/setup/api/admin", map[string]any{"name": "又一位", "password": "test-password-123"}, f.token); response.StatusCode != http.StatusConflict {
 		t.Fatalf("second admin status = %d, want 409", response.StatusCode)
 	}
 
@@ -267,7 +270,7 @@ func TestAdminSiteBindingFlow(t *testing.T) {
 
 func TestSiteUnreachable(t *testing.T) {
 	f := newSetupFixture(t, nil)
-	if response, _ := f.do(t, http.MethodPost, "/setup/api/admin", map[string]any{"name": "站长"}, f.token); response.StatusCode != http.StatusOK {
+	if response, _ := f.do(t, http.MethodPost, "/setup/api/admin", map[string]any{"name": "站长", "password": "test-password-123"}, f.token); response.StatusCode != http.StatusOK {
 		t.Fatalf("admin status = %d", response.StatusCode)
 	}
 	server, err := New(Options{
@@ -336,7 +339,7 @@ func TestCompleteSetup(t *testing.T) {
 	if response, _ := f.do(t, http.MethodPost, "/setup/api/complete", map[string]any{}, f.token); response.StatusCode != http.StatusBadRequest {
 		t.Fatalf("complete without admin = %d, want 400", response.StatusCode)
 	}
-	if response, _ := f.do(t, http.MethodPost, "/setup/api/admin", map[string]any{"name": "站长"}, f.token); response.StatusCode != http.StatusOK {
+	if response, _ := f.do(t, http.MethodPost, "/setup/api/admin", map[string]any{"name": "站长", "password": "test-password-123"}, f.token); response.StatusCode != http.StatusOK {
 		t.Fatalf("admin status = %d", response.StatusCode)
 	}
 	response, payload := f.do(t, http.MethodPost, "/setup/api/complete", map[string]any{}, f.token)
@@ -349,7 +352,7 @@ func TestCompleteSetup(t *testing.T) {
 	if f.server.Enabled() {
 		t.Fatal("server must be disabled after completion")
 	}
-	if response, _ := f.do(t, http.MethodPost, "/setup/api/admin", map[string]any{"name": "x"}, f.token); response.StatusCode != http.StatusGone {
+	if response, _ := f.do(t, http.MethodPost, "/setup/api/admin", map[string]any{"name": "x", "password": "test-password-123"}, f.token); response.StatusCode != http.StatusGone {
 		t.Fatalf("post-complete status = %d, want 410", response.StatusCode)
 	}
 }

@@ -20,6 +20,10 @@
 - site_event_cursors：站点事件轮询游标（site_id 主键、next_since、updated_at），站点删除时级联清理。
 - site_events：已拉取事件（event_id 主键、site_id、event_type、object_type/object_id、occurred_at、summary、received_at）；只存标识与摘要，不存正文，重复投递由主键兜底。
 - binding_codes：一次性绑定码（迁移 0004）：只存 `code_hash`（SHA-256），user_id、状态（pending/consumed/revoked/expired）、创建人、创建/过期/消费时间与消费产生的 principal；同一用户重新生成时旧码置 revoked。
+- admin_credentials（迁移 0005）：管理台登录口令的 PBKDF2-SHA256 派生值、盐与迭代次数；不存明文。
+- admin_sessions（迁移 0005）：管理台会话；只存 Cookie token 的 SHA-256、CSRF token、过期与最近活跃时间。
+- app_settings（迁移 0005）：可热更新的运行配置键值；敏感值以 ENCRYPTION_KEY 加密存储，`secret=1` 标记。
+- pairing_codes（迁移 0005）：WordPress 插件一次性配对码；只存哈希、状态、TTL 与消费后的 site_id（配对接口后续版本接入）。
 - schema_migrations：迁移元数据（version、name、checksum、applied_at、execution_ms），由迁移器维护，业务代码只读；checksum 不一致时拒绝启动。
 - audit_events：操作者、principal、site_id、任务、目标对象（target_type/target_id）、事件类型、结果、安全元数据和时间。
 
@@ -35,4 +39,4 @@
 
 使用版本化迁移脚本。启动时只执行向前迁移；迁移失败则停止服务并保留原库。迁移前备份，并分别测试空库安装与上一版本升级。
 
-现有迁移：`0001_init.sql`（初始 schema）、`0002_confirmation_payload.sql`（确认记录增加 `payload_json`，带常量默认值，旧行读出为 `{}`）、`0003_site_events.sql`（站点事件游标与事件表）、`0004_binding_codes.sql`（一次性绑定码表；只存哈希）。迁移文件以 `relay/migrations/` 为权威版本，`docs/sql/` 是初始 DDL 的文档镜像，由 `scripts/check-docs.py` 比对。
+现有迁移：`0001_init.sql`（初始 schema）、`0002_confirmation_payload.sql`（确认记录增加 `payload_json`，带常量默认值，旧行读出为 `{}`）、`0003_site_events.sql`（站点事件游标与事件表）、`0004_binding_codes.sql`（一次性绑定码表；只存哈希）、`0005_admin.sql`（管理口令、会话、热更新配置与 WP 配对码）。迁移文件以 `relay/migrations/` 为权威版本，`docs/sql/` 是初始 DDL 的文档镜像，由 `scripts/check-docs.py` 比对。

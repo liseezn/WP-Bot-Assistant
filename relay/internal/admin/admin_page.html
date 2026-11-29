@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WP Bot Assistant 管理台</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans SC", sans-serif; margin: 0; background: #0f172a; color: #e2e8f0; }
+  main { max-width: 720px; margin: 0 auto; padding: 40px 20px 80px; }
+  h1 { font-size: 22px; margin: 0 0 20px; }
+  section { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 22px; margin-bottom: 16px; }
+  h2 { font-size: 16px; margin: 0 0 14px; }
+  label { display: block; font-size: 13px; color: #cbd5e1; margin: 10px 0 4px; }
+  input { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #e2e8f0; font-size: 14px; }
+  button { margin-top: 14px; padding: 9px 16px; border-radius: 8px; border: 0; background: #2563eb; color: #fff; font-size: 14px; cursor: pointer; }
+  button.secondary { background: #334155; }
+  .hint { color: #94a3b8; font-size: 12px; margin-top: 10px; }
+  .error { color: #fca5a5; }
+  .ok { color: #86efac; }
+  pre { background: #0b1220; padding: 10px; border-radius: 8px; font-size: 12px; white-space: pre-wrap; }
+  .hidden { display: none; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>WP Bot Assistant 管理台</h1>
+
+  <section id="loginSection">
+    <h2>管理员登录</h2>
+    <label for="username">用户名（显示名）</label>
+    <input id="username" autocomplete="username" placeholder="站长">
+    <label for="password">口令</label>
+    <input id="password" type="password" autocomplete="current-password" placeholder="至少 12 位">
+    <button onclick="login()">登录</button>
+    <div class="hint" id="loginHint">管理台仅在本机/内网或 HTTPS 反向代理后使用。</div>
+  </section>
+
+  <section id="sessionSection" class="hidden">
+    <div class="row">
+      <h2 id="welcome">已登录</h2>
+      <button class="secondary" onclick="logout()">退出登录</button>
+    </div>
+    <div class="hint">会话到期时间：<span id="expires"></span></div>
+    <div class="hint" id="noCredentialHint" class="hidden"></div>
+  </section>
+
+  <section id="pendingSection" class="hidden">
+    <h2>配置面板</h2>
+    <p class="hint">登录已启用。配置热更新、iLink 扫码、WordPress 配对将在后续版本接入本页（需要先通过安装向导或 CLI 设置管理口令）。</p>
+    <ul class="hint">
+      <li>设置管理口令：安装向导（/setup）或 <code>wpbot-relay admin set-password --user-id 1</code></li>
+      <li>配置编辑、iLink 二维码、WP 配对字符串：开发中</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>调试输出</h2>
+    <pre id="log">就绪</pre>
+  </section>
+</main>
+<script>
+let csrf = '';
+function log(message, isError) {
+  const el = document.getElementById('log');
+  el.textContent = message;
+  el.className = isError ? 'error' : 'ok';
+}
+async function api(path, body, method) {
+  const response = await fetch(path, {
+    method: method || (body ? 'POST' : 'GET'),
+    headers: Object.assign({ 'Content-Type': 'application/json' }, csrf ? { 'X-CSRF-Token': csrf } : {}),
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload.error ? payload.error.code + '：' + payload.error.message : 'HTTP ' + response.status);
+  }
+  return payload;
+}
+async function refresh() {
+  try {
+    const s = await api('/admin/api/session');
+    document.getElementById('loginSection').classList.toggle('hidden', s.authenticated);
+    document.getElementById('sessionSection').classList.toggle('hidden', !s.authenticated);
+    document.getElementById('pendingSection').classList.toggle('hidden', !s.authenticated);
+    if (s.authenticated) {
+      csrf = s.csrf;
+      document.getElementById('welcome').textContent = '已登录：' + s.user.name;
+      document.getElementById('expires').textContent = s.expires_at;
+    } else if (!s.has_credential) {
+      document.getElementById('loginHint').innerHTML = '尚未设置管理口令：请先用安装向导或 <code>wpbot-relay admin set-password --user-id 1</code> 设置。';
+    }
+  } catch (e) {
+    log('读取会话失败：' + e.message, true);
+  }
+}
+async function login() {
+  try {
+    const payload = await api('/admin/api/login', {
+      username: document.getElementById('username').value.trim(),
+      password: document.getElementById('password').value
+    });
+    csrf = payload.csrf;
+    document.getElementById('password').value = '';
+    log('登录成功：' + payload.user.name);
+    refresh();
+  } catch (e) { log('登录失败：' + e.message, true); refresh(); }
+}
+async function logout() {
+  try { await api('/admin/api/logout', {}); csrf = ''; log('已退出'); refresh(); }
+  catch (e) { log('退出失败：' + e.message, true); }
+}
+refresh();
+</script>
+</body>
+</html>

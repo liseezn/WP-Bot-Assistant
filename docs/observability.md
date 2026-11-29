@@ -257,8 +257,13 @@
 | admin.events_list_failed | CLI 列出站点事件失败 | error | error_code | 否 |
 | admin.healthcheck_ok | 容器健康检查成功 | info | url | 否 |
 | admin.healthcheck_failed | 容器健康检查失败（非 200 或请求失败） | warn | url、status_code、error_code | 否 |
+| admin.login_succeeded | 管理台登录成功 | info | username、source_ip | 是 |
+| admin.login_failed | 管理台登录失败或限流 | warn | username、source_ip、error_code | 是 |
+| admin.logout | 管理台退出登录 | info | username、source_ip | 是 |
+| admin.csrf_rejected | 管理台写操作 CSRF 校验失败 | warn | username、source_ip、error_code | 是 |
+| admin.password_changed | 管理台口令设置/重置 | info | user_id | 是 |
 
-共 74 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
+共 79 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
 
 ### 4.3 等级与审计判定
 

@@ -71,7 +71,8 @@ ssh -L 8080:127.0.0.1:8080 <user>@<server>
 
 - `deploy/.env` 可选：只配 AI/iLink 等额外项时才需要；Compose 使用 `env_file: required: false`，要求 Compose ≥ 2.24。
 - Compose 强制 `ENCRYPTION_KEY_FILE=/data/secrets/encryption.key`；**不要在 `deploy/.env` 同时设置 `ENCRYPTION_KEY`**（两项同时存在会拒绝启动）。若要改用内联密钥，删除 compose 中该 environment 行。
-- 向导只在「没有任何用户」且一次性令牌文件存在时启用；完成后令牌文件被删除，后续管理使用 CLI。
+- 向导只在「没有任何用户」且一次性令牌文件存在时启用；完成后令牌文件被删除，后续管理使用 CLI 或 `/admin` 管理台。
+- `/admin` 需要安装向导中设置的管理口令；生产强制 Secure Cookie，必须经 HTTPS 反向代理访问（或 SSH 隧道）。已有部署可用 `wpbot-relay admin set-password --user-id <ID>` 设置。
 - 安装向导完成后，日常管理继续用 CLI（第 4.1 节以下 / 教程）。
 
 Compose 的关键安全设置：
