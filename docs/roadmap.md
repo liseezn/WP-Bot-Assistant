@@ -22,7 +22,7 @@
 
 ## Phase 2：Go Relay 基础
 
-当前状态：骨架已实现（配置校验、SQLite 迁移、healthz/readyz/metrics、CLI 与优雅关闭），Go 单元测试通过；Channel Adapter、身份绑定、消息去重、审计与 WordPress 客户端均未接入。
+当前状态：底座与业务层已实现（配置校验、SQLite 迁移与仓储、凭据加密、WordPress 客户端、消息去重、身份/站点解析、只读命令闭环、审计、CLI；dev 联调端点），105 个 Go 顶层测试通过；**真实 Channel Adapter、任务队列、确认状态机与 AI 编排未接入**，也未连接真实 WordPress 站点做验收。
 
 接入 Channel Adapter；实现身份绑定、站点注册、SQLite 迁移、消息去重、会话、审计和 WordPress 客户端。
 

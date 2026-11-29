@@ -4,6 +4,17 @@
 
 ## 未发布（Unreleased）
 
+### Added — Relay 业务层（2026-11-29）
+
+- [relay/internal/store](relay/internal/store/)：仓储层（用户、通道账号与绑定、站点与成员、入站去重、审计），幂等与唯一约束由数据库保证。
+- [relay/internal/secret](relay/internal/secret/)：AES-256-GCM 凭据封装（`v1:` 前缀、随机 nonce、密钥只从环境变量或 Secret 文件加载）。
+- [relay/internal/wpclient](relay/internal/wpclient/)：`wpbot/v1` 客户端，含 SSRF 校验与安全拨号（防 DNS rebinding）、HTTPS/证书/超时处理、插件错误信封映射、响应体上限。
+- [relay/internal/relay](relay/internal/relay/)：消息处理闭环——去重（`channel_account_id + external_message_id`）、身份与站点解析、固定命令（帮助/站点/草稿/文章/能力）、确定性中文回复与分段、限流、安全拒绝审计；写操作命令明确拒绝（Phase 3 再开放）。
+- [relay/internal/httpapi](relay/internal/httpapi/)：`POST /dev/message` 本地联调端点，仅 `APP_ENV=dev` 且监听环回时注册；请求体 64 KiB、字段长度与未知字段校验。
+- [relay/cmd/wpbot-relay](relay/cmd/wpbot-relay/)：新增 `user add`、`site add`、`site list`、`bind` 子命令（Application Password 从文件/stdin 读取并加密入库），`serve` 启动时强制校验密钥。
+- 配置新增 `ENCRYPTION_KEY`/`ENCRYPTION_KEY_FILE`、`WP_HTTP_TIMEOUT_MS`、`WP_MAX_BODY_BYTES`、`WP_PER_PAGE_MAX`、`SSRF_ALLOW_PRIVATE_NETWORKS`、`DEDUP_RETENTION_HOURS`、`RATE_LIMIT_PER_MINUTE`，启动即校验。
+- 文档同步：`docs/development.md` 补联调命令与排障项，`docs/observability.md` 登记 13 个新事件与 dev 端点边界。
+
 ### Added — 开发启动（2026-11-29）
 
 - [relay/](relay/)：Go Relay 骨架。模块 `github.com/liseezn/wp-bot-assistant/relay`，纯 Go SQLite 驱动 `modernc.org/sqlite`，自研只向前迁移器（checksum 防漂移），`log/slog` 结构化日志，CLI 提供 `serve`、`migrate status`、`migrate up`、`version`，HTTP 提供 `/healthz`、`/readyz`、`/metrics` 与 request id 透传；34 个 Go 测试（含 config/store/migrate/httpapi）通过。

@@ -29,6 +29,7 @@ import (
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/httpapi"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/relay"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
 )
 
@@ -77,6 +78,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runServe(args[1:], stdout, stderr)
 	case "migrate":
 		return runMigrate(args[1:], stdout, stderr)
+	case "user":
+		return runUser(args[1:], stdout, stderr)
+	case "site":
+		return runSite(args[1:], stdout, stderr)
+	case "bind":
+		return runBind(args[1:], stdout, stderr)
 	case "version":
 		return runVersion(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
@@ -96,6 +103,15 @@ func usage(w io.Writer) {
   wpbot-relay serve             启动 HTTP 服务（要求数据库迁移已是最新）
   wpbot-relay migrate status    打印已应用与待应用的迁移
   wpbot-relay migrate up        应用所有未应用的迁移（只向前，不自动回滚）
+  wpbot-relay user add --name <显示名>
+                                创建 Relay 用户
+  wpbot-relay site add --url <https://...> --name <名称> --username <WP 用户> \
+                       --password-file <文件|-> --user-id <ID> [--role owner]
+                                注册站点并加密保存 Application Password
+  wpbot-relay site list --user-id <ID>
+                                列出用户可用站点
+  wpbot-relay bind --external-user-id <通道用户 ID> --user-id <ID>
+                                绑定通道身份到 Relay 用户
   wpbot-relay version           打印版本与构建信息
 
 配置全部来自环境变量，启动即校验，非法或缺失即退出（fail closed）。
@@ -236,7 +252,33 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		return exitFailure
 	}
 
-	handler := httpapi.New(st, *cfg, logger, buildInfo())
+	cipher, err := loadCipher(cfg)
+	if err != nil {
+		logger.Error("load encryption key failed",
+			"event", eventStartFailed,
+			"error_code", codeConfigInvalid,
+			"details", err.Error())
+		return exitFailure
+	}
+	processor, err := relay.NewProcessor(relay.Options{
+		Store:  st,
+		Cipher: cipher,
+		Config: *cfg,
+		Logger: logger,
+	})
+	if err != nil {
+		logger.Error("build message processor failed",
+			"event", eventStartFailed,
+			"error_code", codeInternal,
+			"details", err.Error())
+		return exitFailure
+	}
+	// 本地联调入口只在 dev 且只监听环回时注册（httpapi 内再次校验）。
+	var inbound httpapi.InboundHandler
+	if cfg.AppEnv == config.EnvDev {
+		inbound = inboundAdapter{processor: processor}
+	}
+	handler := httpapi.NewWithInbound(st, *cfg, logger, buildInfo(), inbound)
 	server := &http.Server{
 		Addr:              cfg.HTTPListenAddr,
 		Handler:           handler,

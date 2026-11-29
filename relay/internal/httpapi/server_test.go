@@ -33,9 +33,10 @@ func newTestEnv(t *testing.T, metricsEnabled bool) *testEnv {
 	t.Helper()
 
 	env := map[string]string{
-		"APP_ENV":       "test",
-		"DATABASE_PATH": filepath.Join(t.TempDir(), "wpbot.db"),
-		"LOG_LEVEL":     "error",
+		"APP_ENV":        "test",
+		"DATABASE_PATH":  filepath.Join(t.TempDir(), "wpbot.db"),
+		"LOG_LEVEL":      "error",
+		"ENCRYPTION_KEY": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
 	}
 	if metricsEnabled {
 		env["METRICS_ENABLED"] = "true"

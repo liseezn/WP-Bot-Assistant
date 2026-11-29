@@ -1,0 +1,374 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/httpapi"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/relay"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
+)
+
+// adminTimeout 是管理命令访问数据库的上限。
+const adminTimeout = 15 * time.Second
+
+// loadCipher 从配置加载 AES-256-GCM 密钥。serve 与站点管理命令都必须先通过这里，
+// 密钥缺失或不可读即按 CFG_INVALID 退出（fail closed）。
+func loadCipher(cfg *config.Config) (*secret.Cipher, error) {
+	// 内联密钥与 config.Validate 使用同一规则：去掉首尾空白后再解码，
+	// 避免「校验通过但加载失败」的不一致。Secret 文件的内容裁剪在 LoadKey 内部完成。
+	key, err := secret.LoadKey(strings.TrimSpace(cfg.EncryptionKey), cfg.EncryptionKeyFile)
+	if err != nil {
+		return nil, err
+	}
+	return secret.NewFromKey(key)
+}
+
+// openAdmin 打开配置、日志与数据库，并要求迁移已是最新。
+func openAdmin(stdout io.Writer) (*config.Config, *store.Store, *slog.Logger, int) {
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		bootLogger(stdout).Error("config validation failed",
+			"service", "boot", "error_code", codeConfigInvalid, "details", configDetails(err))
+		return nil, nil, nil, exitFailure
+	}
+	logger := newLogger(stdout, cfg)
+	st, err := store.Open(*cfg)
+	if err != nil {
+		logger.Error("open database failed", "event", eventStartFailed,
+			"error_code", codeInternal, "details", err.Error())
+		return nil, nil, nil, exitFailure
+	}
+	status, err := st.MigrateStatus(context.Background())
+	if err != nil || migrationsCurrent(status) != nil {
+		logger.Error("refusing to run: database schema is not up to date",
+			"event", eventMigrationFailed, "error_code", codeMigrationPending,
+			"hint", "run `wpbot-relay migrate up` first")
+		_ = st.Close()
+		return nil, nil, nil, exitFailure
+	}
+	return cfg, st, logger, 0
+}
+
+// --- user -------------------------------------------------------------------
+
+func runUser(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "add" {
+		fmt.Fprint(stderr, "用法：wpbot-relay user add --name <显示名>\n")
+		return exitUsage
+	}
+	fs := flag.NewFlagSet("user add", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	name := fs.String("name", "", "用户显示名（必填）")
+	if err := fs.Parse(args[1:]); err != nil {
+		return exitUsage
+	}
+	if strings.TrimSpace(*name) == "" {
+		fmt.Fprint(stderr, "user add: --name 必填\n")
+		return exitUsage
+	}
+
+	_, st, logger, code := openAdmin(stdout)
+	if st == nil {
+		return code
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), adminTimeout)
+	defer cancel()
+
+	user, err := st.CreateUser(ctx, strings.TrimSpace(*name))
+	if err != nil {
+		logger.Error("create user failed", "event", "admin.user_create_failed",
+			"error_code", codeInternal, "error", err)
+		return exitFailure
+	}
+	auditAdmin(ctx, st, logger, "admin.user_created", "", nil,
+		fmt.Sprintf(`{"source":"cli","user_id":%d}`, user.ID))
+	logger.Info("user created", "event", "admin.user_created", "user_id", user.ID)
+	fmt.Fprintf(stdout, "user_id=%d name=%s\n", user.ID, user.DisplayName)
+	return 0
+}
+
+// --- site -------------------------------------------------------------------
+
+func runSite(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, "用法：wpbot-relay site add|list ...\n")
+		return exitUsage
+	}
+	switch args[0] {
+	case "add":
+		return runSiteAdd(args[1:], stdout, stderr)
+	case "list":
+		return runSiteList(args[1:], stdout, stderr)
+	default:
+		fmt.Fprintf(stderr, "site: 未知子命令 %q（支持 add、list）\n", args[0])
+		return exitUsage
+	}
+}
+
+func runSiteAdd(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("site add", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	rawURL := fs.String("url", "", "站点 HTTPS 基地址（必填）")
+	name := fs.String("name", "", "站点显示名（必填）")
+	username := fs.String("username", "", "专用 WordPress 用户名（必填）")
+	passwordFile := fs.String("password-file", "", "Application Password 文件；用 - 表示从标准输入读取（必填）")
+	userID := fs.Int64("user-id", 0, "站点所属 Relay 用户 ID（必填）")
+	role := fs.String("role", store.RoleOwner, "成员角色：owner/admin/editor/reviewer/readonly")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	if *rawURL == "" || *name == "" || *username == "" || *passwordFile == "" || *userID <= 0 {
+		fmt.Fprint(stderr, "site add: --url、--name、--username、--password-file、--user-id 均为必填\n")
+		return exitUsage
+	}
+	if !validRole(*role) {
+		fmt.Fprintf(stderr, "site add: 非法角色 %q\n", *role)
+		return exitUsage
+	}
+
+	cfg, st, logger, code := openAdmin(stdout)
+	if st == nil {
+		return code
+	}
+	defer func() { _ = st.Close() }()
+
+	parsed, err := wpclient.ValidateSiteURL(*rawURL, cfg.SSRFAllowPrivateNetworks, nil)
+	if err != nil {
+		errCode := wpclient.CodeOf(err)
+		if errCode == "" {
+			errCode = codeConfigInvalid
+		}
+		logger.Error("site url rejected", "event", "admin.site_rejected",
+			"error_code", errCode, "error", err)
+		return exitFailure
+	}
+
+	password, err := readSecret(*passwordFile, stderr)
+	if err != nil {
+		logger.Error("read application password failed", "event", "admin.site_rejected",
+			"error_code", codeConfigInvalid, "error", err)
+		return exitFailure
+	}
+
+	cipher, err := loadCipher(cfg)
+	if err != nil {
+		logger.Error("load encryption key failed", "event", "admin.site_rejected",
+			"error_code", codeConfigInvalid, "error", err)
+		return exitFailure
+	}
+	sealed, err := cipher.Seal([]byte(*username + "\n" + password))
+	if err != nil {
+		logger.Error("encrypt credential failed", "event", "admin.site_rejected",
+			"error_code", codeInternal, "error", err)
+		return exitFailure
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), adminTimeout)
+	defer cancel()
+
+	site, err := st.CreateSite(ctx, store.CreateSiteInput{
+		URL:           parsed.String(),
+		Name:          strings.TrimSpace(*name),
+		CredentialRef: sealed,
+		Status:        store.SiteStatusActive,
+	})
+	if err != nil {
+		logger.Error("create site failed", "event", "admin.site_create_failed",
+			"error_code", codeInternal, "error", err)
+		return exitFailure
+	}
+	if err := st.UpsertMembership(ctx, site.ID, *userID, *role); err != nil {
+		logger.Error("grant site membership failed", "event", "admin.site_create_failed",
+			"error_code", codeInternal, "error", err)
+		return exitFailure
+	}
+	auditAdmin(ctx, st, logger, "site.registered", "", &site.ID,
+		fmt.Sprintf(`{"source":"cli","user_id":%d,"role":%q}`, *userID, *role))
+	logger.Info("site created", "event", "admin.site_created", "site_id", site.ID, "user_id", *userID)
+	fmt.Fprintf(stdout, "site_id=%d name=%s url=%s role=%s\n", site.ID, site.Name, site.URL, *role)
+	return 0
+}
+
+func runSiteList(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("site list", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	userID := fs.Int64("user-id", 0, "Relay 用户 ID（必填）")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	if *userID <= 0 {
+		fmt.Fprint(stderr, "site list: --user-id 必填\n")
+		return exitUsage
+	}
+	_, st, logger, code := openAdmin(stdout)
+	if st == nil {
+		return code
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), adminTimeout)
+	defer cancel()
+
+	sites, err := st.ListSitesForUser(ctx, *userID)
+	if err != nil {
+		logger.Error("list sites failed", "event", "admin.site_list_failed",
+			"error_code", codeInternal, "error", err)
+		return exitFailure
+	}
+	if len(sites) == 0 {
+		fmt.Fprintln(stdout, "（该用户没有关联站点）")
+		return 0
+	}
+	for _, site := range sites {
+		fmt.Fprintf(stdout, "site_id=%d status=%s name=%s wp=%s plugin=%s tz=%s\n",
+			site.ID, site.Status, site.Name, site.WPVersion, site.PluginVersion, site.Timezone)
+	}
+	return 0
+}
+
+func validRole(role string) bool {
+	switch role {
+	case store.RoleOwner, store.RoleAdmin, store.RoleEditor, store.RoleReviewer, store.RoleReadOnly:
+		return true
+	}
+	return false
+}
+
+// readSecret 从文件或标准输入读取 Application Password，去掉行尾换行。
+// 不使用命令行参数传密码，避免进入 shell 历史与进程列表。
+func readSecret(path string, stderr io.Writer) (string, error) {
+	var raw []byte
+	var err error
+	if path == "-" {
+		raw, err = io.ReadAll(io.LimitReader(os.Stdin, 4096))
+	} else {
+		raw, err = os.ReadFile(path)
+	}
+	if err != nil {
+		return "", err
+	}
+	value := strings.TrimRight(string(raw), "\r\n")
+	if strings.TrimSpace(value) == "" {
+		return "", errors.New("empty secret")
+	}
+	if len(value) > 2048 {
+		return "", errors.New("secret too long")
+	}
+	_ = stderr
+	return value, nil
+}
+
+// --- bind -------------------------------------------------------------------
+
+func runBind(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("bind", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	externalUserID := fs.String("external-user-id", "", "通道侧外部用户 ID（必填）")
+	userID := fs.Int64("user-id", 0, "要绑定的 Relay 用户 ID（必填）")
+	provider := fs.String("provider", relay.ProviderDefault, "通道提供方标识")
+	channelAccount := fs.String("channel-account", relay.ChannelAccountDefault, "通道账号标识")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	if strings.TrimSpace(*externalUserID) == "" || *userID <= 0 {
+		fmt.Fprint(stderr, "bind: --external-user-id 与 --user-id 必填\n")
+		return exitUsage
+	}
+
+	_, st, logger, code := openAdmin(stdout)
+	if st == nil {
+		return code
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), adminTimeout)
+	defer cancel()
+
+	if _, err := st.GetUser(ctx, *userID); err != nil {
+		logger.Error("user not found", "event", "admin.bind_failed",
+			"error_code", "AUTH_PRINCIPAL_UNBOUND", "error", err)
+		return exitFailure
+	}
+	account, err := st.EnsureChannelAccount(ctx, *provider, *channelAccount)
+	if err != nil {
+		logger.Error("ensure channel account failed", "event", "admin.bind_failed",
+			"error_code", codeInternal, "error", err)
+		return exitFailure
+	}
+	principal, err := st.BindPrincipal(ctx, account.ID, strings.TrimSpace(*externalUserID), *userID)
+	if err != nil {
+		logger.Error("bind principal failed", "event", "admin.bind_failed",
+			"error_code", codeInternal, "error", err)
+		return exitFailure
+	}
+	auditAdmin(ctx, st, logger, "binding.created", "", nil,
+		fmt.Sprintf(`{"source":"cli","principal_id":%d,"user_id":%d}`, principal.ID, principal.UserID))
+	logger.Info("principal bound", "event", "binding.created",
+		"principal_id", principal.ID, "user_id", principal.UserID)
+	fmt.Fprintf(stdout, "principal_id=%d user_id=%d external_user_id=%s\n",
+		principal.ID, principal.UserID, principal.ExternalUserID)
+	return 0
+}
+
+// auditAdmin 记录 CLI 管理动作的审计事件。
+//
+// CLI 是单操作员场景，没有通道身份，因此 actor_type=admin、actor_id 为空，
+// 具体目标对象写进 metadata_json 与 site_id。审计写入失败只记日志，不阻断
+// 已经完成的管理动作，但必须让运维可见（docs/observability.md 5.4）。
+func auditAdmin(
+	ctx context.Context,
+	st *store.Store,
+	logger *slog.Logger,
+	eventType, requestID string,
+	siteID *int64,
+	metadata string,
+) {
+	in := store.AuditInput{
+		ActorType:    "admin",
+		SiteID:       siteID,
+		EventType:    eventType,
+		Result:       store.AuditResultSuccess,
+		MetadataJSON: metadata,
+	}
+	if requestID != "" {
+		in.RequestID = &requestID
+	}
+	if err := st.AppendAudit(ctx, in); err != nil {
+		logger.Error("audit write failed", "event", "audit.write_failed",
+			"event_type", eventType, "error", err)
+	}
+}
+
+// --- 联调适配 ---------------------------------------------------------------
+
+// inboundAdapter 把 httpapi 的请求结构适配到 relay.Processor。
+type inboundAdapter struct {
+	processor *relay.Processor
+}
+
+func (a inboundAdapter) HandleInbound(ctx context.Context, req httpapi.InboundRequest) httpapi.InboundResponse {
+	reply := a.processor.Handle(ctx, relay.Inbound{
+		ExternalUserID:    req.ExternalUserID,
+		ExternalMessageID: req.ExternalMessageID,
+		Text:              req.Text,
+	})
+	return httpapi.InboundResponse{
+		RequestID: reply.RequestID,
+		Replayed:  reply.Replayed,
+		Segments:  reply.Segments,
+		ErrorCode: reply.ErrorCode,
+	}
+}

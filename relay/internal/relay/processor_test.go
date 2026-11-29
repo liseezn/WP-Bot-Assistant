@@ -1,0 +1,449 @@
+package relay
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
+)
+
+const testKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+
+func discardLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+func testConfig(t *testing.T, mutate ...func(*config.Config)) config.Config {
+	t.Helper()
+	cfg := config.Config{
+		AppEnv:              config.EnvTest,
+		LogLevel:            config.LogLevelInfo,
+		LogFormat:           config.LogFormatJSON,
+		HTTPListenAddr:      "127.0.0.1:0",
+		DatabasePath:        filepath.Join(t.TempDir(), "wpbot.db"),
+		DBBusyTimeoutMS:     5000,
+		WPHTTPTimeoutMS:     2000,
+		WPMaxBodyBytes:      262144,
+		WPPerPageMax:        50,
+		DedupRetentionHours: 72,
+		RateLimitPerMinute:  30,
+	}
+	for _, fn := range mutate {
+		fn(&cfg)
+	}
+	return cfg
+}
+
+func openTestStore(t *testing.T, cfg config.Config) *store.Store {
+	t.Helper()
+	st, err := store.Open(cfg)
+	if err != nil {
+		t.Fatalf("store.Open() error = %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if _, err := st.MigrateUp(context.Background()); err != nil {
+		t.Fatalf("MigrateUp() error = %v", err)
+	}
+	return st
+}
+
+// fakeWP 是可编程的 WordPress 客户端替身，记录调用次数与参数。
+type fakeWP struct {
+	calls int
+
+	health    wpclient.Health
+	healthErr error
+	site      wpclient.Site
+	siteErr   error
+	caps      wpclient.Capabilities
+	capsErr   error
+	posts     wpclient.PostList
+	postsErr  error
+	post      wpclient.Post
+	postErr   error
+
+	lastListParams wpclient.ListPostsParams
+	lastPostID     int64
+}
+
+func (f *fakeWP) Health(context.Context) (wpclient.Health, error) {
+	f.calls++
+	return f.health, f.healthErr
+}
+
+func (f *fakeWP) Site(context.Context) (wpclient.Site, error) {
+	f.calls++
+	return f.site, f.siteErr
+}
+
+func (f *fakeWP) Capabilities(context.Context) (wpclient.Capabilities, error) {
+	f.calls++
+	return f.caps, f.capsErr
+}
+
+func (f *fakeWP) ListPosts(_ context.Context, p wpclient.ListPostsParams) (wpclient.PostList, error) {
+	f.calls++
+	f.lastListParams = p
+	return f.posts, f.postsErr
+}
+
+func (f *fakeWP) GetPost(_ context.Context, id int64) (wpclient.Post, error) {
+	f.calls++
+	f.lastPostID = id
+	return f.post, f.postErr
+}
+
+type fixture struct {
+	processor  *Processor
+	store      *store.Store
+	cipher     *secret.Cipher
+	user       store.User
+	site       store.Site
+	account    store.ChannelAccount
+	externalID string
+	fake       *fakeWP
+}
+
+func newFixture(t *testing.T, mutate ...func(*config.Config)) *fixture {
+	t.Helper()
+	cfg := testConfig(t, mutate...)
+	st := openTestStore(t, cfg)
+
+	cipher, err := secret.New(testKey)
+	if err != nil {
+		t.Fatalf("secret.New() error = %v", err)
+	}
+
+	ctx := context.Background()
+	user, err := st.CreateUser(ctx, "测试管理员")
+	if err != nil {
+		t.Fatalf("CreateUser() error = %v", err)
+	}
+	account, err := st.EnsureChannelAccount(ctx, ProviderDefault, ChannelAccountDefault)
+	if err != nil {
+		t.Fatalf("EnsureChannelAccount() error = %v", err)
+	}
+	externalID := "wx_user_1"
+	if _, err := st.BindPrincipal(ctx, account.ID, externalID, user.ID); err != nil {
+		t.Fatalf("BindPrincipal() error = %v", err)
+	}
+	sealed, err := cipher.Seal([]byte("wpbot\napp-password-123"))
+	if err != nil {
+		t.Fatalf("Seal() error = %v", err)
+	}
+	site, err := st.CreateSite(ctx, store.CreateSiteInput{
+		URL:           "https://example.com",
+		Name:          "示例站点",
+		CredentialRef: sealed,
+		Status:        store.SiteStatusActive,
+	})
+	if err != nil {
+		t.Fatalf("CreateSite() error = %v", err)
+	}
+	if err := st.UpsertMembership(ctx, site.ID, user.ID, store.RoleOwner); err != nil {
+		t.Fatalf("UpsertMembership() error = %v", err)
+	}
+
+	fake := &fakeWP{}
+	processor, err := NewProcessor(Options{
+		Store:  st,
+		Cipher: cipher,
+		Config: cfg,
+		Logger: discardLogger(),
+		ClientFactory: func(baseURL, username, appPassword string) (WPClient, error) {
+			if baseURL != "https://example.com" {
+				t.Fatalf("factory baseURL = %q", baseURL)
+			}
+			if username != "wpbot" || appPassword != "app-password-123" {
+				t.Fatalf("factory credentials = %q/%q", username, appPassword)
+			}
+			return fake, nil
+		},
+		Now: func() time.Time { return time.Date(2026, 11, 29, 6, 0, 0, 0, time.UTC) },
+	})
+	if err != nil {
+		t.Fatalf("NewProcessor() error = %v", err)
+	}
+
+	return &fixture{
+		processor: processor, store: st, cipher: cipher, user: user, site: site,
+		account: account, externalID: externalID, fake: fake,
+	}
+}
+
+func (f *fixture) inbound(messageID, text string) Inbound {
+	return Inbound{ExternalUserID: f.externalID, ExternalMessageID: messageID, Text: text}
+}
+
+func countAudit(t *testing.T, st *store.Store, eventType, result string) int {
+	t.Helper()
+	var count int
+	if err := st.DB().QueryRow(
+		`SELECT COUNT(*) FROM audit_events WHERE event_type = ? AND result = ?`,
+		eventType, result,
+	).Scan(&count); err != nil {
+		t.Fatalf("count audit: %v", err)
+	}
+	return count
+}
+
+func TestProcessUnboundPrincipal(t *testing.T) {
+	f := newFixture(t)
+	reply := f.processor.Handle(context.Background(), Inbound{
+		ExternalUserID: "wx_unknown", ExternalMessageID: "m1", Text: "帮助",
+	})
+	if reply.ErrorCode != "AUTH_PRINCIPAL_UNBOUND" {
+		t.Fatalf("ErrorCode = %q, want AUTH_PRINCIPAL_UNBOUND", reply.ErrorCode)
+	}
+	if f.fake.calls != 0 {
+		t.Fatalf("WordPress calls = %d, want 0", f.fake.calls)
+	}
+	if countAudit(t, f.store, "permission.denied", store.AuditResultDenied) != 1 {
+		t.Fatal("expected one denied audit event")
+	}
+}
+
+func TestProcessHelpAndUnknownCommand(t *testing.T) {
+	f := newFixture(t)
+
+	help := f.processor.Handle(context.Background(), f.inbound("m1", "帮助"))
+	if help.ErrorCode != "" || !strings.Contains(strings.Join(help.Segments, ""), "支持的命令") {
+		t.Fatalf("help reply = %+v", help)
+	}
+
+	unknown := f.processor.Handle(context.Background(), f.inbound("m2", "随便说点什么"))
+	if unknown.ErrorCode != "" || !strings.Contains(strings.Join(unknown.Segments, ""), "未识别") {
+		t.Fatalf("unknown reply = %+v", unknown)
+	}
+
+	blocked := f.processor.Handle(context.Background(), f.inbound("m3", "发布文章"))
+	if blocked.ErrorCode != "" || !strings.Contains(strings.Join(blocked.Segments, ""), "Phase 3") {
+		t.Fatalf("blocked reply = %+v", blocked)
+	}
+	if f.fake.calls != 0 {
+		t.Fatalf("WordPress calls = %d, want 0", f.fake.calls)
+	}
+}
+
+func TestProcessEmptyMessage(t *testing.T) {
+	f := newFixture(t)
+	reply := f.processor.Handle(context.Background(), f.inbound("m1", "   "))
+	if reply.ErrorCode != "INPUT_MISSING_FIELD" {
+		t.Fatalf("ErrorCode = %q", reply.ErrorCode)
+	}
+}
+
+func TestProcessDraftsAndDedup(t *testing.T) {
+	f := newFixture(t)
+	f.fake.posts = wpclient.PostList{
+		Items: []wpclient.PostSummary{
+			{ID: 11, Title: "季度更新", Status: "draft", ModifiedGMT: "2026-11-28T02:10:00Z"},
+			{ID: 12, Title: "第二个草稿", Status: "draft", ModifiedGMT: "2026-11-27T02:10:00Z"},
+		},
+		Pagination: wpclient.Pagination{Page: 1, PerPage: 5, Total: 2, TotalPages: 1},
+	}
+
+	reply := f.processor.Handle(context.Background(), f.inbound("m1", "草稿"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("ErrorCode = %q", reply.ErrorCode)
+	}
+	text := strings.Join(reply.Segments, "\n")
+	if !strings.Contains(text, "季度更新") || !strings.Contains(text, "共 2 篇") {
+		t.Fatalf("reply = %q", text)
+	}
+	if f.fake.calls != 1 {
+		t.Fatalf("WordPress calls = %d, want 1", f.fake.calls)
+	}
+	if f.fake.lastListParams.Status != "draft" || f.fake.lastListParams.PerPage != 5 {
+		t.Fatalf("list params = %+v", f.fake.lastListParams)
+	}
+
+	duplicate := f.processor.Handle(context.Background(), f.inbound("m1", "草稿"))
+	if !duplicate.Replayed {
+		t.Fatal("duplicate message should be replayed")
+	}
+	if f.fake.calls != 1 {
+		t.Fatalf("WordPress calls after duplicate = %d, want 1", f.fake.calls)
+	}
+}
+
+func TestProcessPostDetail(t *testing.T) {
+	f := newFixture(t)
+	f.fake.post = wpclient.Post{
+		PostSummary: wpclient.PostSummary{
+			ID: 11, Title: "季度更新", Status: "draft",
+			ModifiedGMT: "2026-11-28T02:10:00Z", SiteTimezone: "Asia/Shanghai",
+		},
+		Content: "<p>正文</p>",
+	}
+	reply := f.processor.Handle(context.Background(), f.inbound("m1", "文章 11"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("ErrorCode = %q", reply.ErrorCode)
+	}
+	if f.fake.lastPostID != 11 {
+		t.Fatalf("GetPost id = %d, want 11", f.fake.lastPostID)
+	}
+	if !strings.Contains(strings.Join(reply.Segments, ""), "季度更新") {
+		t.Fatalf("reply = %+v", reply)
+	}
+}
+
+func TestProcessSiteCommandUpdatesSite(t *testing.T) {
+	f := newFixture(t)
+	f.fake.health = wpclient.Health{OK: true, WPVersion: "6.8.2", PHPVersion: "8.2.20"}
+	f.fake.site = wpclient.Site{
+		Name: "示例站点", WPVersion: "6.8.2", PluginVersion: "0.1.0",
+		APIVersion: "wpbot/v1", Timezone: "Asia/Shanghai",
+	}
+	reply := f.processor.Handle(context.Background(), f.inbound("m1", "站点"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("ErrorCode = %q", reply.ErrorCode)
+	}
+	if !strings.Contains(strings.Join(reply.Segments, ""), "连接：正常") {
+		t.Fatalf("reply = %+v", reply)
+	}
+	site, err := f.store.GetSite(context.Background(), f.site.ID)
+	if err != nil {
+		t.Fatalf("GetSite() error = %v", err)
+	}
+	if site.WPVersion != "6.8.2" || site.PluginVersion != "0.1.0" || site.Timezone != "Asia/Shanghai" {
+		t.Fatalf("site after check = %+v", site)
+	}
+}
+
+func TestProcessCapabilities(t *testing.T) {
+	f := newFixture(t)
+	f.fake.caps = wpclient.Capabilities{
+		User: wpclient.UserCapabilities{
+			DisplayName: "Bot", Roles: []string{"editor"},
+			Can: map[string]bool{"publish_posts": false},
+		},
+		PostTypes: []wpclient.PostType{{Name: "post", Label: "文章"}},
+	}
+	reply := f.processor.Handle(context.Background(), f.inbound("m1", "能力"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("ErrorCode = %q", reply.ErrorCode)
+	}
+	text := strings.Join(reply.Segments, "")
+	if !strings.Contains(text, "可发布：否") || !strings.Contains(text, "文章") {
+		t.Fatalf("reply = %q", text)
+	}
+}
+
+func TestProcessRateLimit(t *testing.T) {
+	f := newFixture(t, func(c *config.Config) { c.RateLimitPerMinute = 1 })
+	if reply := f.processor.Handle(context.Background(), f.inbound("m1", "帮助")); reply.ErrorCode != "" {
+		t.Fatalf("help should not be rate limited: %+v", reply)
+	}
+	if reply := f.processor.Handle(context.Background(), f.inbound("m2", "草稿")); reply.ErrorCode != "" {
+		t.Fatalf("first command should pass: %+v", reply)
+	}
+	reply := f.processor.Handle(context.Background(), f.inbound("m3", "草稿"))
+	if reply.ErrorCode != "RATE_LIMITED" {
+		t.Fatalf("ErrorCode = %q, want RATE_LIMITED", reply.ErrorCode)
+	}
+	if countAudit(t, f.store, "permission.denied", store.AuditResultDenied) != 1 {
+		t.Fatal("expected one denied audit event for rate limit")
+	}
+}
+
+func TestProcessWordPressAuthFailure(t *testing.T) {
+	f := newFixture(t)
+	f.fake.postsErr = &wpclient.Error{Code: "WP_AUTH_FAILED", Message: "unauthorized", Retryable: false}
+	reply := f.processor.Handle(context.Background(), f.inbound("m1", "草稿"))
+	if reply.ErrorCode != "WP_AUTH_FAILED" {
+		t.Fatalf("ErrorCode = %q", reply.ErrorCode)
+	}
+	if !strings.Contains(strings.Join(reply.Segments, ""), "request_id") {
+		t.Fatalf("failure reply should include request_id: %+v", reply)
+	}
+	if countAudit(t, f.store, "wp.request_failed", store.AuditResultFailure) != 1 {
+		t.Fatal("expected one failed audit event")
+	}
+}
+
+func TestProcessMissingCredential(t *testing.T) {
+	f := newFixture(t)
+	if _, err := f.store.DB().Exec(`UPDATE sites SET credential_ref = '' WHERE id = ?`, f.site.ID); err != nil {
+		t.Fatalf("clear credential: %v", err)
+	}
+	reply := f.processor.Handle(context.Background(), f.inbound("m1", "草稿"))
+	if reply.ErrorCode != "SITE_CREDENTIALS_INVALID" {
+		t.Fatalf("ErrorCode = %q", reply.ErrorCode)
+	}
+	if f.fake.calls != 0 {
+		t.Fatalf("WordPress calls = %d, want 0", f.fake.calls)
+	}
+}
+
+func TestProcessClientFactoryError(t *testing.T) {
+	f := newFixture(t)
+	f.processor.factory = func(string, string, string) (WPClient, error) {
+		return nil, &wpclient.Error{Code: "SITE_SSRF_BLOCKED", Message: "blocked"}
+	}
+	reply := f.processor.Handle(context.Background(), f.inbound("m1", "草稿"))
+	if reply.ErrorCode != "SITE_SSRF_BLOCKED" {
+		t.Fatalf("ErrorCode = %q", reply.ErrorCode)
+	}
+}
+
+func TestParseCommand(t *testing.T) {
+	tests := []struct {
+		text string
+		kind commandKind
+		id   int64
+	}{
+		{"帮助", cmdHelp, 0},
+		{"help", cmdHelp, 0},
+		{"", cmdHelp, 0},
+		{"站点", cmdSite, 0},
+		{"草稿列表", cmdDrafts, 0},
+		{"文章 42", cmdPost, 42},
+		{"post #7", cmdPost, 7},
+		{"文章abc", cmdUnknown, 0},
+		{"发布", cmdWriteBlocked, 0},
+		{"随便", cmdUnknown, 0},
+	}
+	for _, tc := range tests {
+		got := parseCommand(tc.text)
+		if got.kind != tc.kind || got.postID != tc.id {
+			t.Fatalf("parseCommand(%q) = %+v, want kind=%v id=%d", tc.text, got, tc.kind, tc.id)
+		}
+	}
+}
+
+func TestSplitSegments(t *testing.T) {
+	if segments := splitSegments(""); len(segments) != 0 {
+		t.Fatalf("empty text segments = %v", segments)
+	}
+	segments := splitSegments(strings.Repeat("字", 1200))
+	if len(segments) > maxSegments {
+		t.Fatalf("segments = %d, want <= %d", len(segments), maxSegments)
+	}
+	for _, segment := range segments {
+		if len([]rune(segment)) > maxSegmentRunes {
+			t.Fatalf("segment too long: %d runes", len([]rune(segment)))
+		}
+	}
+}
+
+func TestNewProcessorValidation(t *testing.T) {
+	if _, err := NewProcessor(Options{}); err == nil {
+		t.Fatal("NewProcessor(empty) error = nil, want error")
+	}
+	cipher, err := secret.New(testKey)
+	if err != nil {
+		t.Fatalf("secret.New() error = %v", err)
+	}
+	if _, err := NewProcessor(Options{Cipher: cipher}); err == nil {
+		t.Fatal("NewProcessor(no store) error = nil, want error")
+	}
+}
