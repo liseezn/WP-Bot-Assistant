@@ -28,9 +28,11 @@ import (
 	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/ai"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/channel"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/httpapi"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/relay"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/task"
 )
@@ -78,6 +80,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "serve":
 		return runServe(args[1:], stdout, stderr)
+	case "channel":
+		return runChannel(args[1:], stdout, stderr)
 	case "migrate":
 		return runMigrate(args[1:], stdout, stderr)
 	case "user":
@@ -107,6 +111,7 @@ func usage(w io.Writer) {
 
 用法：
   wpbot-relay serve             启动 HTTP 服务（要求数据库迁移已是最新）
+  wpbot-relay channel stdio     启动本地联调通道（stdin 读事件、stdout 写回复）
   wpbot-relay migrate status    打印已应用与待应用的迁移
   wpbot-relay migrate up        应用所有未应用的迁移（只向前，不自动回滚）
   wpbot-relay user add --name <显示名>
@@ -301,16 +306,6 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	}
 	handler := httpapi.NewWithInbound(st, *cfg, logger, buildInfo(), inbound)
 
-	executor := relay.NewExecutor(st, cipher, *cfg, logger, nil)
-	poller := relay.NewEventPoller(st, cipher, *cfg, logger, nil)
-	worker := &task.Worker{
-		Store:                 st,
-		Executor:              executor,
-		Logger:                logger,
-		MaxAttempts:           cfg.TaskMaxAttempts,
-		BackoffBase:           time.Duration(cfg.TaskBackoffBaseMS) * time.Millisecond,
-		ConfirmExpireInterval: time.Minute,
-	}
 	server := &http.Server{
 		Addr:              cfg.HTTPListenAddr,
 		Handler:           handler,
@@ -342,29 +337,10 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 
 	workerCtx, stopWorker := context.WithCancel(context.Background())
-	workerDone := make(chan struct{})
-	pollerDone := make(chan struct{})
-	go func() {
-		defer close(workerDone)
-		if err := worker.Run(workerCtx); err != nil {
-			logger.Error("task worker stopped with error",
-				"event", "task.worker_error", "error", err)
-		}
-	}()
-	go func() {
-		defer close(pollerDone)
-		poller.Run(workerCtx)
-	}()
+	stopWorkers := startBackgroundWorkers(workerCtx, st, cipher, *cfg, logger)
 	defer func() {
 		stopWorker()
-		for _, done := range []chan struct{}{workerDone, pollerDone} {
-			select {
-			case <-done:
-			case <-time.After(5 * time.Second):
-				logger.Warn("background worker shutdown timeout",
-					"event", eventStopFailed, "outcome", "timeout")
-			}
-		}
+		stopWorkers()
 	}()
 
 	serveErr := make(chan error, 1)
@@ -421,6 +397,145 @@ func buildAIProvider(cfg *config.Config) (ai.Provider, error) {
 		Timeout:         time.Duration(cfg.AITimeoutMS) * time.Millisecond,
 		MaxOutputTokens: cfg.AIMaxOutputTokens,
 	})
+}
+
+// startBackgroundWorkers 启动任务 Worker 与站点事件轮询器，返回等待它们退出的函数。
+// 调用方负责先取消传入的 ctx，再调用返回的停止函数（等待最多 5 秒）。
+func startBackgroundWorkers(
+	ctx context.Context,
+	st *store.Store,
+	cipher *secret.Cipher,
+	cfg config.Config,
+	logger *slog.Logger,
+) func() {
+	executor := relay.NewExecutor(st, cipher, cfg, logger, nil)
+	poller := relay.NewEventPoller(st, cipher, cfg, logger, nil)
+	worker := &task.Worker{
+		Store:                 st,
+		Executor:              executor,
+		Logger:                logger,
+		MaxAttempts:           cfg.TaskMaxAttempts,
+		BackoffBase:           time.Duration(cfg.TaskBackoffBaseMS) * time.Millisecond,
+		ConfirmExpireInterval: time.Minute,
+	}
+
+	workerDone := make(chan struct{})
+	pollerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		if err := worker.Run(ctx); err != nil {
+			logger.Error("task worker stopped with error",
+				"event", "task.worker_error", "error", err)
+		}
+	}()
+	go func() {
+		defer close(pollerDone)
+		poller.Run(ctx)
+	}()
+
+	return func() {
+		for _, done := range []chan struct{}{workerDone, pollerDone} {
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				logger.Warn("background worker shutdown timeout",
+					"event", eventStopFailed, "outcome", "timeout")
+			}
+		}
+	}
+}
+
+// runChannel 启动本地联调通道：从 stdin 逐行读取事件，把回复写到 stdout。
+//
+// stdout 只承载协议输出，日志固定写 stderr。真实 iLink 适配器必须等 Phase 0
+// 验证通过后实现；本命令用于在没有真实通道时端到端联调业务链路。
+func runChannel(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 || args[0] != "stdio" {
+		fmt.Fprint(stderr, "wpbot-relay: usage: channel stdio\n")
+		return exitUsage
+	}
+
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		bootLogger(stderr).Error("config validation failed",
+			"service", "boot", "error_code", codeConfigInvalid, "details", configDetails(err))
+		return exitFailure
+	}
+	logger := newLogger(stderr, cfg)
+
+	st, err := store.Open(*cfg)
+	if err != nil {
+		logger.Error("open database failed",
+			"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
+		return exitFailure
+	}
+	defer func() { _ = st.Close() }()
+
+	status, err := st.MigrateStatus(context.Background())
+	if err != nil {
+		logger.Error("read migration status failed",
+			"event", eventStartFailed, "error_code", codeMigrationPending, "details", err.Error())
+		return exitFailure
+	}
+	if err := migrationsCurrent(status); err != nil {
+		logger.Error("refusing to start: database schema is not up to date",
+			"event", eventMigrationFailed, "error_code", codeMigrationPending, "details", err.Error())
+		return exitFailure
+	}
+
+	cipher, err := loadCipher(cfg)
+	if err != nil {
+		logger.Error("load encryption key failed",
+			"event", eventStartFailed, "error_code", codeConfigInvalid, "details", err.Error())
+		return exitFailure
+	}
+	aiProvider, err := buildAIProvider(cfg)
+	if err != nil {
+		logger.Error("build ai provider failed",
+			"event", eventStartFailed, "error_code", codeConfigInvalid, "details", err.Error())
+		return exitFailure
+	}
+	processor, err := relay.NewProcessor(relay.Options{
+		Store:      st,
+		Cipher:     cipher,
+		Config:     *cfg,
+		Logger:     logger,
+		AIProvider: aiProvider,
+	})
+	if err != nil {
+		logger.Error("build message processor failed",
+			"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
+		return exitFailure
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	workerCtx, stopWorker := context.WithCancel(context.Background())
+	stopWorkers := startBackgroundWorkers(workerCtx, st, cipher, *cfg, logger)
+	defer func() {
+		stopWorker()
+		stopWorkers()
+	}()
+
+	adapter := channel.NewStdio(os.Stdin, stdout)
+	bridge, err := relay.NewBridge(relay.BridgeOptions{
+		Processor: processor,
+		Adapter:   adapter,
+		Logger:    logger,
+	})
+	if err != nil {
+		logger.Error("build channel bridge failed",
+			"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
+		return exitFailure
+	}
+
+	if err := bridge.Run(ctx); err != nil {
+		logger.Error("stdio channel stopped with error",
+			"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
+		return exitFailure
+	}
+	return 0
 }
 
 func migrationsCurrent(status *store.Status) error {
