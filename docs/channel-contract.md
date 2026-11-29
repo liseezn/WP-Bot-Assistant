@@ -1,5 +1,5 @@
 # 通道适配器内部事件契约
-**版本：1.0.0｜文档修订：2026-11-29｜状态：接口层已实现（真实适配器待 Phase 0 验证报告）**
+**版本：1.0.0｜文档修订：2026-11-29｜状态：接口层与真实适配器已实现（未用真实微信账号验证）**
 
 > 本文件是设计基线：**不代表 Channel Adapter 已实现，也不构成任何通道能力承诺**。
 > 通道能力结论以 [iLink 验证计划](ilink-validation.md) 的验证报告为准；未通过验证的项在 V1.0 一律按「不宣称支持」处理。
@@ -10,7 +10,8 @@
 - 事件信封、出站 Reply、三态结果、错误分类与退避发送已实现于 `relay/internal/channel`；契约版本主版本不匹配、缺必填字段、未知 event_type、payload 超限均按 `CHANNEL_MESSAGE_INVALID` 拒收。
 - `relay/internal/relay/bridge.go` 已把 `message.text` 接入业务处理器：去重、身份/站点解析、AI/命令处理仍由 Processor 完成；回复按分段交回适配器，最终失败与未知结果写审计（`channel.send_failed`）。
 - 会话事件：`session.connected` 恢复处理、`session.credential_expired` 置暂停并审计、`session.disconnected`/`session.rate_limited` 只记日志；`system.error` 记 `channel.system_error`。
-- 已提供 `Fake`（测试替身）与 `stdio`（本地联调，`wpbot-relay channel stdio`）两个适配器；**真实 iLink 适配器未实现**，不得据此宣称任何通道能力。
+- 已提供 `Fake`（测试替身）、`stdio`（本地联调，`wpbot-relay channel stdio`）与 **iLink 适配器**（`lib-x/ilink@v0.2.0`，[ADR-0009](adr/0009-ilink-sdk-selection.md)）；真实适配器只用 httptest 假服务端验证过协议转换，**未经真实微信账号验证**，不得据此宣称通道能力。
+- iLink 适配器把 `message_id` 转为 `external_message_id`、`context_token` 转为 `conversation_ref`、`create_time_ms` 转为 `received_at`；群聊消息在 V1.0 忽略并记 `message.rejected`；会话失效（errcode=-14）投递 `session.credential_expired` 后返回错误。
 - V1.0 只支持单个通道账号：`channel_account_id` 必须等于 `default`，其他账号事件按 `CHANNEL_MESSAGE_INVALID` 拒收；多账号路由属 P1。
 - 媒体、语音与主动通知未验证：`message.image/file/voice/unknown` 只回复固定提示并记审计，不做业务处理。
 

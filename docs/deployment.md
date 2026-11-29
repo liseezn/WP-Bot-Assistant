@@ -39,7 +39,9 @@ docker build -f deploy/Dockerfile \
 | `LOG_LEVEL` / `LOG_FORMAT` | 建议 `info` + `json` |
 | `SSRF_ALLOW_PRIVATE_NETWORKS` | 默认 `false`；仅自托管网络模式显式开启并留评审依据 |
 | `AI_ENABLED` 及 `AI_*` | 需要自然语言编排时开启；关闭时只走固定命令 |
-| `ILINK_*` | 通道接入相关：**当前代码尚未实现真实 iLink 适配器**，这些变量暂不生效（见配置参考「实现状态」） |
+| `ILINK_SDK` | 启用真实通道时设为 `lib-x/ilink@v0.2.0`（[ADR-0009](adr/0009-ilink-sdk-selection.md)）；不启用则留空 |
+| `ILINK_CREDENTIAL_REF` | 0600 凭据 JSON 路径（容器内建议 `/data/ilink/token.json`）；由 `wpbot-relay channel login` 生成 |
+| `ILINK_SESSION_FILE` / `ILINK_RECONNECT_BACKOFF_MS` | 当前为保留配置，见配置参考「实现状态」 |
 
 做法：`cp .env.example deploy/.env`，填入真实值后 `chmod 600 deploy/.env`；该文件已被 `.gitignore` 忽略，禁止提交、禁止写入镜像或 Compose 文件。
 
@@ -63,6 +65,25 @@ Compose 的关键安全设置：
 - `cap_drop: ALL`、`no-new-privileges`、非 root 用户 `wpbot`。
 - 端口只发布到 `127.0.0.1`；对外由反向代理提供 TLS 与访问控制。
 - 数据卷 `wpbot-data` 由 Docker 管理；宿主机文件权限需保证只有服务账号可读（备份含凭据密文）。
+
+## 4.1 iLink 登录（真实通道）
+
+```bash
+# 首次登录：输出扫码链接，确认后写入 0600 凭据文件（数据卷内）
+docker compose -f deploy/docker-compose.yml run --rm \
+  -e ILINK_CREDENTIAL_REF=/data/ilink/token.json relay \
+  channel login --timeout 8m
+
+# 之后在 deploy/.env 设置：
+#   ILINK_SDK=lib-x/ilink@v0.2.0
+#   ILINK_CREDENTIAL_REF=/data/ilink/token.json
+docker compose -f deploy/docker-compose.yml up -d
+```
+
+- 凭据文件含 `bot_token`，等同账号控制权：只放数据卷、权限 0600、不提交、不写日志。
+- 上游会话语义（重连、过期、重启补偿）尚未验证，见 [iLink 验证计划](ilink-validation.md)；未通过前不要把真实通道用于生产。
+- 若日志出现 `session.credential_expired`（上游 errcode=-14），进程会按失败退出：重新执行 `channel login` 换取新 `bot_token`，再启动服务即可。不要复用已失效凭据。
+- 群聊消息在 V1.0 不处理；媒体只透传引用，不做上传/下载。
 
 ## 5. 健康检查与就绪
 

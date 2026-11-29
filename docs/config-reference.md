@@ -122,7 +122,11 @@
 | `ILINK_SESSION_FILE` | path | 否 | `/data/ilink/session.json` | 是 | 通道会话文件，含登录态。必须 `0600`，不得提交、不得烘焙进镜像。丢失需要重新授权；被他人读取等于账号被接管 |
 | `ILINK_RECONNECT_BACKOFF_MS` | int（毫秒） | 否 | `5000` | 否 | 建议 500 至 600000。过小会在断线时形成重连风暴，触发通道侧限流或封禁；过大导致断线后长时间不可用 |
 
-**实现状态：**本组变量在真实 iLink 适配器落地前不会被读取，启动校验也不检查它们；Channel Adapter 接口与本地联调通道已实现，真实适配器等待 Phase 0 验证报告。逐项对照见第 9 节。
+**实现状态：**`ILINK_SDK` 非空时启用真实适配器（`lib-x/ilink@v0.2.0`，见 [ADR-0009](adr/0009-ilink-sdk-selection.md)）；为空时不启用通道，serve 只提供 HTTP 端点与本地 stdio 联调。凭据文件由 `wpbot-relay channel login` 扫码生成，必须是 0600 的 JSON（`bot_token` + 可选 `baseurl`）。
+
+- `ILINK_SESSION_FILE` 当前为保留配置：上游 SDK 不持久化轮询游标，文件暂不被读写；重启补偿语义待 IL-05 验证。
+- `ILINK_RECONNECT_BACKOFF_MS` 当前为保留配置：上游 SDK 对轮询错误使用固定 2 秒退避，配置已校验但尚未接线。
+- 真实通道能力（登录、收发、重连、限流）尚未验证，IL-01 至 IL-12 为 NOT TESTED；不得据配置项存在宣称可用。
 
 ### 3.5 AI Provider 与编排
 
@@ -407,14 +411,12 @@ METRICS_ENABLED=false
 
 | 变量 | 状态 | 说明 |
 |---|---|---|
-| `ILINK_SDK` | 未实现 | 真实 iLink 适配器等待 Phase 0 验证报告；当前有 `channel` 接口与 `channel stdio` 本地联调通道 |
-| `ILINK_CREDENTIAL_REF` | 未实现 | 同上；凭据管理方式待适配器实现时定稿 |
-| `ILINK_SESSION_FILE` | 未实现 | 同上 |
-| `ILINK_RECONNECT_BACKOFF_MS` | 未实现 | 同上 |
+| `ILINK_SESSION_FILE` | 保留 | 已校验与登记，但上游 SDK 不持久化游标，当前不读写；重启补偿待 IL-05 验证 |
+| `ILINK_RECONNECT_BACKOFF_MS` | 保留 | 已校验，上游 SDK 固定 2 秒退避，配置尚未接线 |
 | `DEBUG_LOG_MESSAGE_BODY` | 未实现 | 正文级调试开关尚未接入日志层；当前不会记录消息正文 |
 | `CONVERSATION_RETENTION_DAYS` | 未实现 | 清理任务尚未实现；当前不落对话正文 |
 | `AUDIT_RETENTION_DAYS` | 未实现 | 审计只追加、不自动清理；保留期策略待清理任务实现 |
 
-其他已实现范围（与代码一致）：`APP_ENV`、`LOG_LEVEL`、`LOG_FORMAT`、`HTTP_LISTEN_ADDR`、`DATABASE_PATH`、`DB_BUSY_TIMEOUT_MS`、`DB_WAL_ENABLED`、`METRICS_ENABLED`、`ENCRYPTION_KEY`/`ENCRYPTION_KEY_FILE`、`WP_HTTP_TIMEOUT_MS`、`WP_MAX_BODY_BYTES`、`WP_PER_PAGE_MAX`、`SSRF_ALLOW_PRIVATE_NETWORKS`、`DEDUP_RETENTION_HOURS`、`RATE_LIMIT_PER_MINUTE`、`CONFIRMATION_TTL_SECONDS`、`TASK_MAX_ATTEMPTS`、`TASK_BACKOFF_BASE_MS`、`SITE_EVENTS_POLL_SECONDS`、`AI_ENABLED`、`AI_PROVIDER`、`AI_BASE_URL`、`AI_API_KEY`、`AI_MODEL`、`AI_TIMEOUT_MS`、`AI_MAX_OUTPUT_TOKENS`。
+其他已实现范围（与代码一致）：`APP_ENV`、`LOG_LEVEL`、`LOG_FORMAT`、`HTTP_LISTEN_ADDR`、`DATABASE_PATH`、`DB_BUSY_TIMEOUT_MS`、`DB_WAL_ENABLED`、`METRICS_ENABLED`、`ENCRYPTION_KEY`/`ENCRYPTION_KEY_FILE`、`WP_HTTP_TIMEOUT_MS`、`WP_MAX_BODY_BYTES`、`WP_PER_PAGE_MAX`、`SSRF_ALLOW_PRIVATE_NETWORKS`、`DEDUP_RETENTION_HOURS`、`RATE_LIMIT_PER_MINUTE`、`CONFIRMATION_TTL_SECONDS`、`TASK_MAX_ATTEMPTS`、`TASK_BACKOFF_BASE_MS`、`SITE_EVENTS_POLL_SECONDS`、`ILINK_SDK`、`ILINK_CREDENTIAL_REF`、`AI_ENABLED`、`AI_PROVIDER`、`AI_BASE_URL`、`AI_API_KEY`、`AI_MODEL`、`AI_TIMEOUT_MS`、`AI_MAX_OUTPUT_TOKENS`。
 
 配置文件（`--config`）暂不支持：配置只来自环境变量与 Secret 文件；相关约定见第 2.2 节。

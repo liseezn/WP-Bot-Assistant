@@ -6,6 +6,19 @@
 
 微信个人 Bot 的可用性依赖登录、收发、连接恢复和消息投递。社区 SDK 不等于腾讯官方能力承诺。未经实测，不得假定主动通知、媒体、语音或长期登录能力。
 
+## 上游登记
+
+| 项 | 值 |
+|---|---|
+| SDK | `github.com/lib-x/ilink` |
+| 版本 | `v0.2.0`（tag） |
+| commit | `434c084c1e0e1c0c0e0704143aa2aff5a3e6dfa9` |
+| 许可证 | MIT（`THIRD_PARTY_NOTICES.md` 随分发保留声明） |
+| 上游协议版本 | `@tencent-weixin/openclaw-weixin@2.1.3`（SDK CHANGELOG 登记） |
+| 选型记录 | [ADR-0009](adr/0009-ilink-sdk-selection.md) |
+| 适配器 | `relay/internal/channel/ilink.go`（`ILINK_SDK=lib-x/ilink@v0.2.0` 启用） |
+| 当前结论 | IL-01 至 IL-12 全部 NOT TESTED：仅完成代码适配与假服务端测试，未用真实微信账号验证 |
+
 ## 验证原则
 
 - 先做独立 Demo，不接 AI 和 WordPress。

@@ -58,6 +58,8 @@ func TestLoadMinimalValidSet(t *testing.T) {
 		TaskMaxAttempts:          5,
 		TaskBackoffBaseMS:        2000,
 		SiteEventPollSeconds:     60,
+		IlinkSessionFile:         defaultIlinkSessionFile,
+		IlinkReconnectBackoffMS:  defaultIlinkReconnectBackoffMS,
 		AITimeoutMS:              30000,
 		AIMaxOutputTokens:        1024,
 	}
@@ -375,6 +377,64 @@ func TestLoadAIOrchestration(t *testing.T) {
 		}
 		if cfg.AIEnabled {
 			t.Fatal("AIEnabled = true, want false")
+		}
+	})
+}
+
+func TestLoadIlinkSettings(t *testing.T) {
+	valid := cloneEnv(baseEnv(), map[string]string{
+		"ILINK_SDK":            IlinkSDKLibX,
+		"ILINK_CREDENTIAL_REF": "/data/ilink/token.json",
+	})
+
+	t.Run("valid", func(t *testing.T) {
+		cfg, err := Load(envOf(valid))
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if cfg.IlinkSDK != IlinkSDKLibX || cfg.IlinkCredentialRef != "/data/ilink/token.json" {
+			t.Fatalf("cfg = %+v", cfg)
+		}
+		if cfg.IlinkSessionFile != "/data/ilink/session.json" {
+			t.Fatalf("session file default = %q", cfg.IlinkSessionFile)
+		}
+		if cfg.IlinkReconnectBackoffMS != 5000 {
+			t.Fatalf("backoff default = %d", cfg.IlinkReconnectBackoffMS)
+		}
+	})
+
+	invalid := []struct {
+		name    string
+		env     map[string]string
+		wantVar string
+	}{
+		{name: "unknown sdk", env: cloneEnv(valid, map[string]string{"ILINK_SDK": "acme/ilink@9.9.9"}), wantVar: "ILINK_SDK"},
+		{name: "missing credential", env: cloneEnv(valid, map[string]string{"ILINK_CREDENTIAL_REF": ""}), wantVar: "ILINK_CREDENTIAL_REF"},
+		{name: "empty session file", env: cloneEnv(valid, map[string]string{"ILINK_SESSION_FILE": " "}), wantVar: "ILINK_SESSION_FILE"},
+		{name: "backoff too small", env: cloneEnv(valid, map[string]string{"ILINK_RECONNECT_BACKOFF_MS": "10"}), wantVar: "ILINK_RECONNECT_BACKOFF_MS"},
+		{name: "backoff too large", env: cloneEnv(valid, map[string]string{"ILINK_RECONNECT_BACKOFF_MS": "9999999"}), wantVar: "ILINK_RECONNECT_BACKOFF_MS"},
+	}
+	for _, testCase := range invalid {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, err := Load(envOf(testCase.env))
+			if err == nil {
+				t.Fatal("Load() error = nil")
+			}
+			if !strings.Contains(err.Error(), testCase.wantVar) {
+				t.Fatalf("error = %v, want mention of %s", err, testCase.wantVar)
+			}
+		})
+	}
+
+	t.Run("disabled ignores ilink settings", func(t *testing.T) {
+		cfg, err := Load(envOf(cloneEnv(baseEnv(), map[string]string{
+			"ILINK_CREDENTIAL_REF": "/data/ilink/token.json",
+		})))
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if cfg.IlinkSDK != "" {
+			t.Fatalf("IlinkSDK = %q, want empty", cfg.IlinkSDK)
 		}
 	})
 }

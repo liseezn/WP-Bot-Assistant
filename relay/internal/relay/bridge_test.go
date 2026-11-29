@@ -63,6 +63,7 @@ func textEvent(t *testing.T, messageID, text string) channel.Envelope {
 	}
 	user := "wx_user_1"
 	message := messageID
+	conversation := "ctx-token-1"
 	return channel.Envelope{
 		EventID:           "evt_" + messageID,
 		SchemaVersion:     channel.SchemaVersion,
@@ -72,6 +73,7 @@ func textEvent(t *testing.T, messageID, text string) channel.Envelope {
 		ExternalMessageID: &message,
 		ReceivedAt:        "2026-11-29T09:00:00.000Z",
 		Payload:           payload,
+		ConversationRef:   &conversation,
 		Source:            "fake@test",
 		DedupKey:          ChannelAccountDefault + ":" + messageID,
 	}
@@ -109,6 +111,9 @@ func TestBridgeTextMessageReplies(t *testing.T) {
 	reply := sent[0]
 	if reply.To != "wx_user_1" || reply.ReplyToMessageID != "msg_1" || reply.Format != channel.FormatText {
 		t.Fatalf("reply = %+v", reply)
+	}
+	if reply.ConversationRef != "ctx-token-1" {
+		t.Fatalf("conversation ref = %q, want passthrough", reply.ConversationRef)
 	}
 	if !strings.HasPrefix(reply.RequestID, "req_") {
 		t.Fatalf("request id = %q", reply.RequestID)

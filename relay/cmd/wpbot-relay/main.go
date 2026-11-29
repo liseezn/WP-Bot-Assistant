@@ -122,6 +122,7 @@ func usage(w io.Writer) {
 用法：
   wpbot-relay serve             启动 HTTP 服务（要求数据库迁移已是最新）
   wpbot-relay channel stdio     启动本地联调通道（stdin 读事件、stdout 写回复）
+  wpbot-relay channel login     扫码登录 iLink 并写入 0600 凭据文件
   wpbot-relay backup --to <绝对路径>
                                 生成数据库一致性快照（目标文件必须不存在）
   wpbot-relay healthcheck       请求本机 /healthz（容器健康检查用，不依赖 curl）
@@ -316,6 +317,20 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 			"details", err.Error())
 		return exitFailure
 	}
+	// 通道适配器在启动早期构造：凭据文件缺失/权限过宽应在启动阶段 fail closed，
+	// 而不是先启动 Worker 与 HTTP 再失败。
+	var channelBridge *relay.Bridge
+	if cfg.IlinkSDK != "" {
+		channelBridge, err = buildIlinkBridge(*cfg, processor, logger)
+		if err != nil {
+			logger.Error("build ilink channel failed",
+				"event", eventStartFailed,
+				"error_code", codeConfigInvalid,
+				"details", err.Error())
+			return exitFailure
+		}
+	}
+
 	// 本地联调入口只在 dev 且只监听环回时注册（httpapi 内再次校验）。
 	var inbound httpapi.InboundHandler
 	if cfg.AppEnv == config.EnvDev {
@@ -360,6 +375,29 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		stopWorkers()
 	}()
 
+	// 真实通道按 ILINK_SDK 启用；为空时只提供 HTTP 管理端点与本地 stdio 联调。
+	var bridgeErr chan error
+	if channelBridge != nil {
+		bridgeErr = make(chan error, 1)
+		bridgeDone := make(chan struct{})
+		go func() {
+			defer close(bridgeDone)
+			bridgeErr <- channelBridge.Run(ctx)
+		}()
+		defer func() {
+			select {
+			case <-bridgeDone:
+			case <-time.After(5 * time.Second):
+				logger.Warn("channel adapter shutdown timeout",
+					"event", eventStopFailed, "outcome", "timeout")
+			}
+		}()
+		logger.Info("ilink channel adapter starting",
+			"event", "channel.adapter_started",
+			"adapter", channel.IlinkSDKVersion,
+		)
+	}
+
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()
 
@@ -373,6 +411,24 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 			return exitFailure
 		}
 		return 0
+	case err := <-bridgeErr:
+		stop()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		_ = server.Shutdown(shutdownCtx)
+		cancel()
+		code := codeInternal
+		outcome := "failed"
+		if err == nil {
+			code = codeInternal
+			outcome = "unexpected_exit"
+		}
+		logger.Error("channel adapter stopped",
+			"event", "channel.adapter_stopped",
+			"error_code", code,
+			"outcome", outcome,
+			"details", errText(err),
+		)
+		return exitFailure
 	case <-ctx.Done():
 		stop()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
@@ -399,6 +455,26 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 //
 // 三种情况都拒绝启动：已应用版本无法校验（文件缺失或被改）、仍有待应用版本、
 // 已应用版本高于二进制期望（旧二进制配新库）。
+// buildIlinkBridge 构造 iLink 适配器与桥接器；凭据文件在此阶段读取并校验。
+func buildIlinkBridge(cfg config.Config, processor *relay.Processor, logger *slog.Logger) (*relay.Bridge, error) {
+	adapter, err := channel.NewIlinkAdapter(channel.IlinkConfig{
+		CredentialFile: cfg.IlinkCredentialRef,
+		Logger:         logger,
+	})
+	if err != nil {
+		return nil, err
+	}
+	bridge, err := relay.NewBridge(relay.BridgeOptions{
+		Processor: processor,
+		Adapter:   adapter,
+		Logger:    logger,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return bridge, nil
+}
+
 // buildAIProvider 按配置构造模型客户端。
 //
 // AI_ENABLED=false 时返回 nil：处理器只走确定性命令，不发起任何外网请求。
@@ -467,7 +543,78 @@ func startBackgroundWorkers(
 // stdout 只承载协议输出，日志固定写 stderr。真实 iLink 适配器必须等 Phase 0
 // 验证通过后实现；本命令用于在没有真实通道时端到端联调业务链路。
 func runChannel(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 || args[0] != "stdio" {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, "wpbot-relay: usage: channel stdio|login\n")
+		return exitUsage
+	}
+	switch args[0] {
+	case "stdio":
+		return runChannelStdio(args[1:], stdout, stderr)
+	case "login":
+		return runChannelLogin(args[1:], stdout, stderr)
+	default:
+		fmt.Fprintf(stderr, "wpbot-relay: unknown channel subcommand %q\n", args[0])
+		return exitUsage
+	}
+}
+
+// runChannelLogin 执行扫码登录并写入 0600 凭据文件（bot_token + baseurl）。
+//
+// 二维码 URL 与原始码写到 stdout；凭据只写文件，不写日志。
+func runChannelLogin(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("channel login", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	credentialRef := flags.String("credential-ref", os.Getenv("ILINK_CREDENTIAL_REF"),
+		"凭据文件路径（0600，默认取 ILINK_CREDENTIAL_REF）")
+	timeout := flags.Duration("timeout", 8*time.Minute, "等待扫码确认的最长时间")
+	if err := flags.Parse(args); err != nil {
+		return exitUsage
+	}
+	if strings.TrimSpace(*credentialRef) == "" {
+		fmt.Fprint(stderr, "channel login: --credential-ref 或 ILINK_CREDENTIAL_REF 必填\n")
+		return exitUsage
+	}
+	if *timeout <= 0 {
+		fmt.Fprint(stderr, "channel login: --timeout 必须为正\n")
+		return exitUsage
+	}
+
+	logger := bootLogger(stderr)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, *timeout)
+	defer cancel()
+
+	logger.Info("ilink login started", "event", "session.connected", "outcome", "login_started")
+	token, err := channel.LoginIlink(ctx, func(url, raw string) {
+		fmt.Fprintf(stdout, "scan_url=%s\nqrcode=%s\n", url, raw)
+	})
+	if err != nil {
+		logger.Error("ilink login failed", "event", "session.credential_expired",
+			"error_code", codeInternal, "details", err.Error())
+		return exitFailure
+	}
+	if err := channel.SaveIlinkToken(*credentialRef, token); err != nil {
+		logger.Error("write ilink credential failed", "event", "session.credential_expired",
+			"error_code", codeInternal, "details", err.Error())
+		return exitFailure
+	}
+	logger.Info("ilink login succeeded", "event", "session.connected",
+		"outcome", "login_succeeded", "credential_ref", *credentialRef)
+	fmt.Fprintf(stdout, "credential=%s permissions=0600\n", *credentialRef)
+	return 0
+}
+
+// errText 把可空错误转成日志字段（不输出堆栈）。
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func runChannelStdio(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 0 {
 		fmt.Fprint(stderr, "wpbot-relay: usage: channel stdio\n")
 		return exitUsage
 	}

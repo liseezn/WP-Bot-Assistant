@@ -30,6 +30,10 @@ const (
 	LogFormatJSON = "json"
 	LogFormatText = "text"
 
+	// iLink SDK 白名单（docs/ilink-validation.md）。取值是「仓库 + 版本」，
+	// 必须与验证报告登记的上游版本一致，未登记值拒绝启动。
+	IlinkSDKLibX = "lib-x/ilink@v0.2.0"
+
 	// AI Provider 白名单（docs/config-reference.md 3.9）。取值只能是这里登记过的；
 	// openai_compatible 用于自建网关，必须显式提供 AI_BASE_URL。
 	AIProviderOpenAI     = "openai"
@@ -59,33 +63,39 @@ const (
 	defaultAITimeoutMS       = 30000
 	defaultAIMaxOutputTokens = 1024
 
+	// iLink 通道默认值（docs/config-reference.md 3.4）。
+	defaultIlinkSessionFile        = "/data/ilink/session.json"
+	defaultIlinkReconnectBackoffMS = 5000
+
 	// MinDBBusyTimeoutMS / MaxDBBusyTimeoutMS 是 DB_BUSY_TIMEOUT_MS 的合法闭区间。
 	MinDBBusyTimeoutMS = 1
 	MaxDBBusyTimeoutMS = 60000
 
 	// 其余数值项的取值范围（含端点）。
-	MinWPHTTPTimeoutMS     = 1000
-	MaxWPHTTPTimeoutMS     = 120000
-	MinWPMaxBodyBytes      = 1024
-	MaxWPMaxBodyBytes      = 10485760
-	MinWPPerPageMax        = 1
-	MaxWPPerPageMax        = 100
-	MinDedupRetentionHours = 1
-	MaxDedupRetentionHours = 8760
-	MinRateLimitPerMinute  = 1
-	MaxRateLimitPerMinute  = 6000
-	MinConfirmationTTL     = 60
-	MaxConfirmationTTL     = 900
-	MinTaskMaxAttempts     = 1
-	MaxTaskMaxAttempts     = 20
-	MinTaskBackoffBaseMS   = 100
-	MaxTaskBackoffBaseMS   = 600000
-	MinSiteEventPollSEC    = 10
-	MaxSiteEventPollSEC    = 3600
-	MinAITimeoutMS         = 1000
-	MaxAITimeoutMS         = 120000
-	MinAIMaxOutputTokens   = 128
-	MaxAIMaxOutputTokens   = 8192
+	MinWPHTTPTimeoutMS         = 1000
+	MaxWPHTTPTimeoutMS         = 120000
+	MinWPMaxBodyBytes          = 1024
+	MaxWPMaxBodyBytes          = 10485760
+	MinWPPerPageMax            = 1
+	MaxWPPerPageMax            = 100
+	MinDedupRetentionHours     = 1
+	MaxDedupRetentionHours     = 8760
+	MinRateLimitPerMinute      = 1
+	MaxRateLimitPerMinute      = 6000
+	MinConfirmationTTL         = 60
+	MaxConfirmationTTL         = 900
+	MinTaskMaxAttempts         = 1
+	MaxTaskMaxAttempts         = 20
+	MinTaskBackoffBaseMS       = 100
+	MaxTaskBackoffBaseMS       = 600000
+	MinSiteEventPollSEC        = 10
+	MaxSiteEventPollSEC        = 3600
+	MinIlinkReconnectBackoffMS = 500
+	MaxIlinkReconnectBackoffMS = 600000
+	MinAITimeoutMS             = 1000
+	MaxAITimeoutMS             = 120000
+	MinAIMaxOutputTokens       = 128
+	MaxAIMaxOutputTokens       = 8192
 
 	// encryptionKeyBytes 是 AES-256 密钥的字节长度。
 	encryptionKeyBytes = 32
@@ -114,6 +124,11 @@ const (
 	envTaskMaxAttempts    = "TASK_MAX_ATTEMPTS"
 	envTaskBackoffBaseMS  = "TASK_BACKOFF_BASE_MS"
 	envSiteEventPollSEC   = "SITE_EVENTS_POLL_SECONDS"
+
+	envIlinkSDK           = "ILINK_SDK"
+	envIlinkCredentialRef = "ILINK_CREDENTIAL_REF"
+	envIlinkSessionFile   = "ILINK_SESSION_FILE"
+	envIlinkReconnectMS   = "ILINK_RECONNECT_BACKOFF_MS"
 
 	envAIEnabled         = "AI_ENABLED"
 	envAIProvider        = "AI_PROVIDER"
@@ -160,6 +175,13 @@ type Config struct {
 	TaskBackoffBaseMS      int
 
 	SiteEventPollSeconds int
+
+	// 通道适配（docs/config-reference.md 3.4）。IlinkSDK 为空表示不启用真实通道，
+	// serve 只提供 HTTP 管理端点；本地联调仍可用 channel stdio。
+	IlinkSDK                string
+	IlinkCredentialRef      string
+	IlinkSessionFile        string
+	IlinkReconnectBackoffMS int
 
 	// AI 编排（docs/config-reference.md 3.9）。AIEnabled 为 false 时以下字段全部忽略，
 	// 处理器只走确定性命令；为 true 时 Provider/APIKey/Model 必填，启动期一次校验完。
@@ -267,6 +289,11 @@ func Load(getenv func(string) string) (*Config, error) {
 	cfg.TaskMaxAttempts = parseIntSetting(envTaskMaxAttempts, getenv(envTaskMaxAttempts), defaultTaskMaxAttempts, &found)
 	cfg.TaskBackoffBaseMS = parseIntSetting(envTaskBackoffBaseMS, getenv(envTaskBackoffBaseMS), defaultTaskBackoffBaseMS, &found)
 	cfg.SiteEventPollSeconds = parseIntSetting(envSiteEventPollSEC, getenv(envSiteEventPollSEC), defaultSiteEventPollSEC, &found)
+	cfg.IlinkSDK = getenv(envIlinkSDK)
+	cfg.IlinkCredentialRef = getenv(envIlinkCredentialRef)
+	cfg.IlinkSessionFile = valueOrDefault(getenv(envIlinkSessionFile), defaultIlinkSessionFile)
+	cfg.IlinkReconnectBackoffMS = parseIntSetting(
+		envIlinkReconnectMS, getenv(envIlinkReconnectMS), defaultIlinkReconnectBackoffMS, &found)
 	cfg.AIEnabled = parseBoolSetting(envAIEnabled, getenv(envAIEnabled), false, &found)
 	cfg.AIProvider = getenv(envAIProvider)
 	cfg.AIBaseURL = getenv(envAIBaseURL)
@@ -326,9 +353,29 @@ func (c *Config) Validate() error {
 
 	checkEncryptionKey(&found, c.EncryptionKey, c.EncryptionKeyFile)
 
+	validateIlink(&found, c)
 	validateAI(&found, c)
 
 	return found.err()
+}
+
+// validateIlink 校验通道配置；ILINK_SDK 为空时整组忽略（不启用真实通道）。
+//
+// 凭据文件的内容与权限在适配器启动时校验（config 层只做名称与范围校验，
+// 避免把文件内容读进日志或错误信息）。
+func validateIlink(found *problems, c *Config) {
+	if c.IlinkSDK == "" {
+		return
+	}
+	checkEnum(found, envIlinkSDK, c.IlinkSDK, []string{IlinkSDKLibX}, true)
+	if strings.TrimSpace(c.IlinkCredentialRef) == "" {
+		found.add(envIlinkCredentialRef, "required when ILINK_SDK is set")
+	}
+	if strings.TrimSpace(c.IlinkSessionFile) == "" {
+		found.add(envIlinkSessionFile, "must not be empty when ILINK_SDK is set")
+	}
+	checkRange(found, envIlinkReconnectMS, c.IlinkReconnectBackoffMS,
+		MinIlinkReconnectBackoffMS, MaxIlinkReconnectBackoffMS)
 }
 
 // validateAI 校验 AI 编排配置；AI_ENABLED=false 时整组忽略，避免关闭能力还要先配齐密钥。

@@ -246,12 +246,15 @@ type Segment struct {
 
 // Reply 是 Relay 交给适配器执行的一次出站投递（docs/channel-contract.md 6.1）。
 type Reply struct {
-	RequestID        string    `json:"request_id"`
-	To               string    `json:"to"`
-	ReplyToMessageID string    `json:"reply_to_message_id"`
-	Format           string    `json:"format"`
-	Segments         []Segment `json:"segments"`
-	Fallback         *Segment  `json:"fallback"`
+	RequestID        string `json:"request_id"`
+	To               string `json:"to"`
+	ReplyToMessageID string `json:"reply_to_message_id"`
+	// ConversationRef 是适配器侧的路由引用（iLink 为 context_token）：
+	// 从入站事件原样带回，适配器发送时使用；不保证人类可读，也不写入日志正文。
+	ConversationRef string    `json:"conversation_ref,omitempty"`
+	Format          string    `json:"format"`
+	Segments        []Segment `json:"segments"`
+	Fallback        *Segment  `json:"fallback"`
 }
 
 // Validate 校验回复请求的形状与上限。
