@@ -48,6 +48,7 @@
 | 文档 | 内容 | 主要读者 | 状态 |
 |---|---|---|---|
 | [部署教程](deploy-tutorial.md) | 从零开始的单机 Compose 分步教程（含 iLink 登录与绑定） | 运维、首次部署者 | 教程 |
+| [Docker Compose 编排教程](docker-compose-tutorial.md) | Compose/1Panel 编排、插件配对、反向代理、备份升级 | 运维、首次部署者 | 教程 |
 | [部署指南](deployment.md) | 拓扑、部署流程、备份、升级回滚 | 运维 | 基线 |
 | [配置参考](config-reference.md) | 全部配置项、敏感项、分环境建议 | 运维、开发 | 设计基线 |
 | [可观测性](observability.md) | 日志字段、事件、审计、指标、健康检查、告警 | 开发、运维 | 设计基线 |
