@@ -36,6 +36,11 @@ final class Idempotency {
 	public const SCOPE_POSTS_TRASH = 'posts.trash';
 
 	/**
+	 * Scope for PATCH /posts/{id} (docs/api-reference.md 4.7).
+	 */
+	public const SCOPE_POSTS_UPDATE = 'posts.update';
+
+	/**
 	 * Scope for POST /comments/{id}/approve.
 	 */
 	public const SCOPE_COMMENTS_APPROVE = 'comments.approve';

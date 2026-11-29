@@ -70,6 +70,29 @@ final class Posts_Controller extends Rest_Controller {
 	private const TRASH_FIELDS = array( 'force_delete' );
 
 	/**
+	 * Fields accepted by PATCH /posts/{id}.
+	 *
+	 * `type` is intentionally absent: the post type cannot be changed.
+	 *
+	 * @var string[]
+	 */
+	private const UPDATE_FIELDS = array( 'title', 'content', 'excerpt', 'slug', 'content_format', 'categories', 'tags', 'status' );
+
+	/**
+	 * Statuses a content update may request (drafts only; publishing has its own endpoint).
+	 *
+	 * @var string[]
+	 */
+	private const UPDATE_STATUSES = array( 'draft', 'pending' );
+
+	/**
+	 * Statuses that make a post public; requesting them here is a status transition.
+	 *
+	 * @var string[]
+	 */
+	private const UPDATE_PUBLIC_STATUSES = array( 'publish', 'future', 'private' );
+
+	/**
 	 * Minimum lead time (in seconds) for a scheduled publication date.
 	 */
 	private const SCHEDULE_MIN_LEAD_SECONDS = 60;
@@ -83,6 +106,7 @@ final class Posts_Controller extends Rest_Controller {
 		$this->register_route( '/posts', 'GET', array( $this, 'get_posts' ), array( $this, 'permission_edit_posts' ) );
 		$this->register_route( '/posts', 'POST', array( $this, 'create_post' ), array( $this, 'permission_edit_posts' ) );
 		$this->register_route( '/posts/(?P<id>\d+)', 'GET', array( $this, 'get_post' ), array( $this, 'permission_edit_posts' ) );
+		$this->register_route( '/posts/(?P<id>\d+)', 'PATCH', array( $this, 'update_post' ), array( $this, 'permission_edit_post' ) );
 		$this->register_route( '/posts/(?P<id>\d+)/publish', 'POST', array( $this, 'publish_post' ), array( $this, 'permission_publish_posts' ) );
 		$this->register_route( '/posts/(?P<id>\d+)/trash', 'POST', array( $this, 'trash_post' ), array( $this, 'permission_trash_post' ) );
 	}
@@ -417,7 +441,37 @@ final class Posts_Controller extends Rest_Controller {
 			return Error::make( 'WP_CAPABILITY_DENIED', $context->request_id(), array( 'capability' => $capability ) );
 		}
 
-		return true;
+		return $this->check_rate_limit( $request );
+	}
+
+	/**
+	 * Permission callback for PATCH /posts/{id}.
+	 *
+	 * Requires an authenticated user who can edit the target object. Invisible
+	 * objects return 404 so their existence is never leaked, matching
+	 * GET /posts/{id} and the trash endpoint.
+	 *
+	 * @param \WP_REST_Request $request REST request.
+	 * @return bool|\WP_Error
+	 */
+	public function permission_edit_post( $request ) {
+		$context = Request_Context::from_request( $request );
+
+		if ( ! is_user_logged_in() ) {
+			return Error::make( 'WP_AUTH_FAILED', $context->request_id() );
+		}
+
+		$post = $this->resolve_visible_post( $context, $request );
+		if ( $post instanceof \WP_Error ) {
+			return $post;
+		}
+
+		$post_type = Capabilities::post_type( (string) $post->post_type );
+		if ( null === $post_type || empty( $post_type->show_in_rest ) ) {
+			return Error::make( 'WP_NOT_SUPPORTED', $context->request_id(), array( 'field' => 'type' ) );
+		}
+
+		return $this->check_rate_limit( $request );
 	}
 
 	/**
@@ -447,7 +501,7 @@ final class Posts_Controller extends Rest_Controller {
 			return Error::make( 'WP_CAPABILITY_DENIED', $context->request_id(), array( 'capability' => $capability ) );
 		}
 
-		return true;
+		return $this->check_rate_limit( $request );
 	}
 
 	/**
@@ -635,6 +689,248 @@ final class Posts_Controller extends Rest_Controller {
 		Idempotency::store( $user_id, Idempotency::SCOPE_POSTS_TRASH, $idempotency_key, $request_hash, 200, $encoded );
 
 		return $this->success( $context, $body, 200 );
+	}
+
+	/**
+	 * Handle PATCH /posts/{id} (content update, never a publish transition).
+	 *
+	 * Contract: docs/api-reference.md 4.7. Requesting a public status is
+	 * rejected with 409 WP_INVALID_STATUS_TRANSITION; a published post cannot
+	 * be moved back to draft/pending either. Idempotency and the optional
+	 * X-WPBot-Expected-Version optimistic check follow the documented rules.
+	 *
+	 * @param \WP_REST_Request $request REST request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function update_post( $request ) {
+		$context = Request_Context::from_request( $request );
+
+		$post_id = $this->request_post_id( $request );
+		if ( null === $post_id || $post_id < 1 ) {
+			return $this->invalid_param( $context, 'id' );
+		}
+
+		$size_error = $context->assert_body_size();
+		if ( null !== $size_error ) {
+			return $size_error;
+		}
+
+		$idempotency_key = $context->header( 'Idempotency-Key' );
+		if ( ! Idempotency::key_is_valid( $idempotency_key ) ) {
+			return $this->invalid_param( $context, 'Idempotency-Key' );
+		}
+
+		$payload = $context->json_object();
+		if ( $payload instanceof \WP_Error ) {
+			return $payload;
+		}
+
+		$unknown = $context->reject_unknown_fields( $payload, self::UPDATE_FIELDS );
+		if ( null !== $unknown ) {
+			return $unknown;
+		}
+
+		if ( empty( $payload ) ) {
+			return $this->invalid_param( $context, 'body' );
+		}
+
+		// Validate the status field up front: public transitions are 409, other
+		// invalid values are 400. The exact value is re-checked below against the
+		// current post state.
+		$requested_status = null;
+		if ( array_key_exists( 'status', $payload ) ) {
+			if ( ! is_string( $payload['status'] ) ) {
+				return $this->invalid_param( $context, 'status' );
+			}
+			if ( in_array( $payload['status'], self::UPDATE_PUBLIC_STATUSES, true ) ) {
+				return Error::make( 'WP_INVALID_STATUS_TRANSITION', $context->request_id(), array( 'post_id' => $post_id ) );
+			}
+			if ( ! in_array( $payload['status'], self::UPDATE_STATUSES, true ) ) {
+				return $this->invalid_param( $context, 'status' );
+			}
+			$requested_status = $payload['status'];
+		}
+
+		$expected_version = $context->header( 'X-WPBot-Expected-Version' );
+		$expected_version = null === $expected_version ? '' : trim( (string) $expected_version );
+
+		$user_id      = (int) get_current_user_id();
+		$request_hash = Idempotency::hash_request(
+			array_merge(
+				array(
+					'__post_id'  => $post_id,
+					'__expected' => $expected_version,
+				),
+				$payload
+			)
+		);
+
+		$existing = Idempotency::find( $user_id, Idempotency::SCOPE_POSTS_UPDATE, $idempotency_key );
+		if ( null !== $existing ) {
+			return $this->replay_or_conflict( $context, $existing, $request_hash );
+		}
+
+		$post = $this->resolve_visible_post( $context, $request );
+		if ( $post instanceof \WP_Error ) {
+			return $post;
+		}
+
+		$post_type = Capabilities::post_type( (string) $post->post_type );
+		if ( null === $post_type || empty( $post_type->show_in_rest ) ) {
+			return Error::make( 'WP_NOT_SUPPORTED', $context->request_id(), array( 'field' => 'type' ) );
+		}
+
+		// Optimistic concurrency: the caller-supplied version must be the one it read.
+		if ( '' !== $expected_version ) {
+			$current_version = $this->post_gmt_iso( $post, 'modified' );
+			if ( ! hash_equals( (string) $current_version, $expected_version ) ) {
+				return Error::make( 'WP_VERSION_CONFLICT', $context->request_id(), array( 'post_id' => $post_id ) );
+			}
+		}
+
+		// Another user's editor lock blocks the write; the caller's own lock does not.
+		$lock_owner = \wp_check_post_lock( $post_id );
+		if ( ! empty( $lock_owner ) && (int) $lock_owner !== (int) get_current_user_id() ) {
+			return Error::make( 'WP_POST_LOCKED', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+
+		// Public posts cannot be moved back to draft/pending through this endpoint.
+		if ( null !== $requested_status && in_array( (string) $post->post_status, self::UPDATE_PUBLIC_STATUSES, true ) ) {
+			return Error::make( 'WP_INVALID_STATUS_TRANSITION', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+
+		$validated = $this->validate_update_payload( $context, $payload, (string) $post->post_type );
+		if ( $validated instanceof \WP_Error ) {
+			return $validated;
+		}
+
+		$update       = $validated['postarr'];
+		$update['ID'] = $post_id;
+		$result       = \wp_update_post( $update, true );
+		if ( \is_wp_error( $result ) || (int) $result < 1 ) {
+			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+
+		if ( array_key_exists( 'categories', $payload ) ) {
+			\wp_set_object_terms( $post_id, $validated['categories'], 'category', false );
+		}
+		if ( array_key_exists( 'tags', $payload ) ) {
+			\wp_set_object_terms( $post_id, $validated['tags'], 'post_tag', false );
+		}
+
+		$updated = \get_post( $post_id );
+		if ( ! is_object( $updated ) || ! isset( $updated->ID ) ) {
+			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+
+		// A write that did not stick must never be reported as success.
+		if ( null !== $validated['title'] && (string) $updated->post_title !== $validated['title'] ) {
+			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+		if ( null !== $requested_status && (string) $updated->post_status !== $requested_status ) {
+			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+
+		$body    = $this->post_detail( $updated, $validated['content_format'] );
+		$encoded = wp_json_encode( $body );
+		if ( ! is_string( $encoded ) ) {
+			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+
+		Idempotency::store( $user_id, Idempotency::SCOPE_POSTS_UPDATE, $idempotency_key, $request_hash, 200, $encoded );
+
+		return $this->success( $context, $body, 200 );
+	}
+
+	/**
+	 * Validate and normalise the PATCH /posts/{id} payload.
+	 *
+	 * Only fields present in the payload are returned, so absent fields keep
+	 * their stored values. Callers guarantee the status field is already
+	 * validated against UPDATE_STATUSES.
+	 *
+	 * @param Request_Context $context        Request context.
+	 * @param array           $payload        Decoded body.
+	 * @param string          $post_type_name Target post type name.
+	 * @return array|\WP_Error
+	 */
+	private function validate_update_payload( Request_Context $context, array $payload, $post_type_name ) {
+		$postarr = array();
+		$title   = null;
+
+		if ( array_key_exists( 'title', $payload ) ) {
+			if ( ! is_string( $payload['title'] ) ) {
+				return $this->invalid_param( $context, 'title' );
+			}
+			$title = self::strip_control_characters( $payload['title'] );
+			if ( '' === $title ) {
+				return $this->invalid_param( $context, 'title' );
+			}
+			if ( self::char_length( $title ) > WPBOT_TITLE_MAX_CHARS ) {
+				return $this->invalid_param( $context, 'title', WPBOT_TITLE_MAX_CHARS );
+			}
+			$postarr['post_title'] = $title;
+		}
+
+		if ( array_key_exists( 'content', $payload ) ) {
+			if ( ! is_string( $payload['content'] ) || '' === $payload['content'] ) {
+				return $this->invalid_param( $context, 'content' );
+			}
+			if ( self::char_length( $payload['content'] ) > WPBOT_CONTENT_MAX_CHARS ) {
+				return $this->invalid_param( $context, 'content', WPBOT_CONTENT_MAX_CHARS );
+			}
+			$postarr['post_content'] = $this->filter_html( $payload['content'] );
+		}
+
+		if ( array_key_exists( 'excerpt', $payload ) ) {
+			if ( ! is_string( $payload['excerpt'] ) ) {
+				return $this->invalid_param( $context, 'excerpt' );
+			}
+			if ( self::char_length( $payload['excerpt'] ) > WPBOT_EXCERPT_MAX_CHARS ) {
+				return $this->invalid_param( $context, 'excerpt', WPBOT_EXCERPT_MAX_CHARS );
+			}
+			$postarr['post_excerpt'] = $this->filter_html( $payload['excerpt'] );
+		}
+
+		if ( array_key_exists( 'slug', $payload ) ) {
+			if ( ! is_string( $payload['slug'] ) ) {
+				return $this->invalid_param( $context, 'slug' );
+			}
+			if ( self::char_length( $payload['slug'] ) > WPBOT_SLUG_MAX_CHARS ) {
+				return $this->invalid_param( $context, 'slug', WPBOT_SLUG_MAX_CHARS );
+			}
+			$postarr['post_name'] = sanitize_title( $payload['slug'] );
+		}
+
+		if ( array_key_exists( 'status', $payload ) ) {
+			$postarr['post_status'] = (string) $payload['status'];
+		}
+
+		$content_format = 'html';
+		if ( array_key_exists( 'content_format', $payload ) ) {
+			if ( ! is_string( $payload['content_format'] ) || ! in_array( $payload['content_format'], array( 'html', 'blocks' ), true ) ) {
+				return $this->invalid_param( $context, 'content_format' );
+			}
+			$content_format = $payload['content_format'];
+		}
+
+		$categories = $this->validate_term_ids( $context, $payload, 'categories', 'category', $post_type_name, 20 );
+		if ( $categories instanceof \WP_Error ) {
+			return $categories;
+		}
+
+		$tags = $this->validate_term_ids( $context, $payload, 'tags', 'post_tag', $post_type_name, 30 );
+		if ( $tags instanceof \WP_Error ) {
+			return $tags;
+		}
+
+		return array(
+			'postarr'        => $postarr,
+			'categories'     => $categories,
+			'tags'           => $tags,
+			'content_format' => $content_format,
+			'title'          => $title,
+		);
 	}
 
 	/**
