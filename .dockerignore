@@ -1,0 +1,19 @@
+# Docker 构建上下文只保留 Relay 源码与构建清单。
+.git
+.github
+docs
+wp-plugin
+scripts
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+.local
+backups
+relay/bin
+*.log
+*.test
+coverage.out
+__pycache__

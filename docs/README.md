@@ -63,7 +63,7 @@
 | [贡献指南](../CONTRIBUTING.md) | 分支、提交、PR 清单、文档写作规范 | 所有贡献者 | 基线 |
 | [架构决策记录](adr/README.md) | ADR-0001…0006 与决策流程 | 所有人 | 已接受 |
 | [文档检查脚本](../scripts/check-docs.py) | 链接、错误码、端点、DDL、YAML 一致性校验；CI 同源 | 贡献者 | 已实现 |
-| [CI 工作流](../.github/workflows/) | `docs-check`（文档一致性）、`go`（gofmt/vet/build/test）、`php`（lint/契约测试，8.1/8.3） | 贡献者 | 已启用 |
+| [CI 工作流](../.github/workflows/) | `docs-check`（文档一致性）、`go`（gofmt/vet/build/test）、`php`（lint/契约测试，8.1/8.3）、`docker`（镜像构建与冒烟） | 贡献者 | 已启用 |
 
 ## 2. 阅读路径
 

@@ -22,7 +22,7 @@
 
 ## Phase 2：Go Relay 基础
 
-当前状态：底座与业务层已实现（配置校验、SQLite 迁移与仓储、凭据加密、WordPress 客户端、消息去重、身份/站点解析、只读命令闭环、审计、CLI；dev 联调端点），任务队列、确认状态机与服务端 Worker 已提前落地；**Channel Adapter 接口与 Bridge 已实现（Fake 与 stdio 本地联调通道）**，真实 iLink 适配器等待 Phase 0 报告；265 个 Go 顶层测试；尚未连接真实 WordPress 站点做验收。
+当前状态：底座与业务层已实现（配置校验、SQLite 迁移与仓储、凭据加密、WordPress 客户端、消息去重、身份/站点解析、只读命令闭环、审计、CLI；dev 联调端点），任务队列、确认状态机与服务端 Worker 已提前落地；**Channel Adapter 接口与 Bridge 已实现（Fake 与 stdio 本地联调通道）**，真实 iLink 适配器等待 Phase 0 报告；269 个 Go 顶层测试；尚未连接真实 WordPress 站点做验收。
 
 接入 Channel Adapter；实现身份绑定、站点注册、SQLite 迁移、消息去重、会话、审计和 WordPress 客户端。
 
@@ -30,7 +30,7 @@
 
 ## Phase 3：AI 工具与确认
 
-当前状态：确认状态机、任务持久化、单进程 Worker（重试退避、崩溃恢复、NEEDS_RECONCILIATION）、「发布/移入回收站」「评论批准/垃圾/回收」「已发布文章内容更新」写路径、站点事件轮询（游标 + 去重）、AI 编排层（OpenAI 兼容 Provider + 11 工具全部接通 + JSON Schema 子集校验 + 确认优先路由）均已落地并通过测试；265 个 Go 顶层测试。**真实站点验收与真实模型联调未开始**。
+当前状态：确认状态机、任务持久化、单进程 Worker（重试退避、崩溃恢复、NEEDS_RECONCILIATION）、「发布/移入回收站」「评论批准/垃圾/回收」「已发布文章内容更新」写路径、站点事件轮询（游标 + 去重）、AI 编排层（OpenAI 兼容 Provider + 11 工具全部接通 + JSON Schema 子集校验 + 确认优先路由）均已落地并通过测试；269 个 Go 顶层测试。**真实站点验收与真实模型联调未开始**。
 
 接入经官方文档核实的 AI Provider 和模型 ID；建立工具注册表与 JSON Schema 校验；实现服务端权限、确认状态机、任务持久化和恢复。
 

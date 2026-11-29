@@ -122,6 +122,8 @@
 | `ILINK_SESSION_FILE` | path | 否 | `/data/ilink/session.json` | 是 | 通道会话文件，含登录态。必须 `0600`，不得提交、不得烘焙进镜像。丢失需要重新授权；被他人读取等于账号被接管 |
 | `ILINK_RECONNECT_BACKOFF_MS` | int（毫秒） | 否 | `5000` | 否 | 建议 500 至 600000。过小会在断线时形成重连风暴，触发通道侧限流或封禁；过大导致断线后长时间不可用 |
 
+**实现状态：**本组变量在真实 iLink 适配器落地前不会被读取，启动校验也不检查它们；Channel Adapter 接口与本地联调通道已实现，真实适配器等待 Phase 0 验证报告。逐项对照见第 9 节。
+
 ### 3.5 AI Provider 与编排
 
 | 名称 | 类型 | 必填 | 默认 | 敏感 | 说明 |
@@ -300,7 +302,7 @@ openssl rand -base64 32
 
 启动时必须逐项通过，任一失败即退出：
 
-1. 必填项已设置：`APP_ENV`、`DATABASE_PATH`、`ENCRYPTION_KEY` 或 `ENCRYPTION_KEY_FILE`、`ILINK_SDK`、`ILINK_CREDENTIAL_REF`；`AI_PROVIDER`、`AI_API_KEY`、`AI_MODEL` 仅在 `AI_ENABLED=true` 时必填。
+1. 必填项已设置：`APP_ENV`、`DATABASE_PATH`、`ENCRYPTION_KEY` 或 `ENCRYPTION_KEY_FILE`；`AI_PROVIDER`、`AI_API_KEY`、`AI_MODEL` 仅在 `AI_ENABLED=true` 时必填；`ILINK_*` 在通道适配器接入后启用（当前不校验，见第 9 节）。
 2. 枚举命中白名单：`APP_ENV`、`LOG_LEVEL`、`LOG_FORMAT`、`AI_PROVIDER`、`ILINK_SDK`。
 3. 数值在范围内：确认有效期、重试次数、退避基数、去重与保留期、分页上限、限流阈值均为正整数且在建议区间内。
 4. 路径可用：`DATABASE_PATH` 父目录存在且可写；`ILINK_SESSION_FILE` 父目录存在；`ENCRYPTION_KEY_FILE` 可读、非空、权限不宽于 `0600`。
@@ -398,3 +400,21 @@ AUDIT_RETENTION_DAYS=90
 RATE_LIMIT_PER_MINUTE=30
 METRICS_ENABLED=false
 ```
+
+## 9. 实现状态（文档项与代码对照）
+
+以下变量已在本文定义，但**当前代码尚未读取**；不要据此配置生产环境，也不要认为它们会生效：
+
+| 变量 | 状态 | 说明 |
+|---|---|---|
+| `ILINK_SDK` | 未实现 | 真实 iLink 适配器等待 Phase 0 验证报告；当前有 `channel` 接口与 `channel stdio` 本地联调通道 |
+| `ILINK_CREDENTIAL_REF` | 未实现 | 同上；凭据管理方式待适配器实现时定稿 |
+| `ILINK_SESSION_FILE` | 未实现 | 同上 |
+| `ILINK_RECONNECT_BACKOFF_MS` | 未实现 | 同上 |
+| `DEBUG_LOG_MESSAGE_BODY` | 未实现 | 正文级调试开关尚未接入日志层；当前不会记录消息正文 |
+| `CONVERSATION_RETENTION_DAYS` | 未实现 | 清理任务尚未实现；当前不落对话正文 |
+| `AUDIT_RETENTION_DAYS` | 未实现 | 审计只追加、不自动清理；保留期策略待清理任务实现 |
+
+其他已实现范围（与代码一致）：`APP_ENV`、`LOG_LEVEL`、`LOG_FORMAT`、`HTTP_LISTEN_ADDR`、`DATABASE_PATH`、`DB_BUSY_TIMEOUT_MS`、`DB_WAL_ENABLED`、`METRICS_ENABLED`、`ENCRYPTION_KEY`/`ENCRYPTION_KEY_FILE`、`WP_HTTP_TIMEOUT_MS`、`WP_MAX_BODY_BYTES`、`WP_PER_PAGE_MAX`、`SSRF_ALLOW_PRIVATE_NETWORKS`、`DEDUP_RETENTION_HOURS`、`RATE_LIMIT_PER_MINUTE`、`CONFIRMATION_TTL_SECONDS`、`TASK_MAX_ATTEMPTS`、`TASK_BACKOFF_BASE_MS`、`SITE_EVENTS_POLL_SECONDS`、`AI_ENABLED`、`AI_PROVIDER`、`AI_BASE_URL`、`AI_API_KEY`、`AI_MODEL`、`AI_TIMEOUT_MS`、`AI_MAX_OUTPUT_TOKENS`。
+
+配置文件（`--config`）暂不支持：配置只来自环境变量与 Secret 文件；相关约定见第 2.2 节。

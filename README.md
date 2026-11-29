@@ -77,12 +77,13 @@ Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状�
 ├── CHANGELOG.md               # 变更记录
 ├── .env.example               # 环境变量占位模板（无真实值）
 ├── .gitignore / .gitattributes
-├── .github/workflows/         # CI：docs-check、go、php
-├── relay/                     # Go Relay（Phase 2 骨架：config / store / 迁移 / 探针 / CLI）
-│   ├── cmd/wpbot-relay/       # serve、migrate status、migrate up、version
-│   ├── internal/              # config、store、httpapi（其余包计划中）
+├── .github/workflows/         # CI：docs-check、go、php、docker
+├── relay/                     # Go Relay（业务层、AI 编排、通道接口、任务队列、CLI）
+│   ├── cmd/wpbot-relay/       # serve、migrate、channel stdio、backup、healthcheck、version
+│   ├── internal/              # config/store/httpapi/relay/ai/tool/channel/confirm/task/secret/wpclient
 │   └── migrations/            # 权威 DDL（docs/sql 为文档镜像）
-├── wp-plugin/wpbot-assistant/ # WordPress 插件（Phase 1 骨架）
+├── deploy/                    # Dockerfile 与单机 Docker Compose 示例
+├── wp-plugin/wpbot-assistant/ # WordPress 插件（15 个端点 + 限流）
 │   ├── includes/              # 控制器、错误信封、幂等、请求上下文
 │   └── tests/                 # WP 函数桩 + 自写契约测试
 ├── docs/                      # 全部设计与契约文档
@@ -93,14 +94,14 @@ Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状�
 └── scripts/check-docs.py      # 文档一致性检查
 ```
 
-`deploy/`（Docker Compose）尚未创建，按 [路线图](docs/roadmap.md) 推进，规划见 [开发者指南](docs/development.md)。
+`deploy/` 已提供 Dockerfile 与单机 Compose 示例，部署与备份流程见 [部署指南](docs/deployment.md)。
 
 ## 当前状态
 
 - 文档基线与开发契约已建立：架构、权限、确认、任务、错误码、API、工具、通道、配置、可观测性。
 - **Phase 0（通道验证）**：操作方案与报告模板已就绪，尚未开始实测；IL-01…IL-07 仍是业务开发的硬门槛。
 - **Phase 1（WordPress 插件）**：已实现 15 个端点（health、site、capabilities、posts 查询/详情/草稿创建/PATCH 更新/发布/回收站、comments 查询/详情/批准/垃圾/回收、events 轮询）与按用户限流，通过 `php -l` 与 58 个契约测试；**未在真实站点验收**，媒体上传未实现。
-- **Phase 2（Go Relay）**：业务层与写路径已落地，通过 265 个 Go 顶层测试：配置校验、SQLite 迁移（0001–0003）与仓储、凭据加密（AES-256-GCM）、WordPress 客户端（SSRF/安全拨号/错误映射）、消息去重、身份与站点解析、只读命令、服务端确认状态机、任务队列 + Worker、**评论审核（读 + 写，写经确认）**、**站点事件轮询（游标 + event_id 去重）**、审计、CLI 与 `/dev/message` 联调端点、**Channel Adapter 接口与 Bridge（含 Fake 与 stdio 本地联调通道）**。**未接入**：真实 iLink 适配器（等待 Phase 0 验证报告）。
+- **Phase 2（Go Relay）**：业务层与写路径已落地，通过 269 个 Go 顶层测试：配置校验、SQLite 迁移（0001–0003）与仓储、凭据加密（AES-256-GCM）、WordPress 客户端（SSRF/安全拨号/错误映射）、消息去重、身份与站点解析、只读命令、服务端确认状态机、任务队列 + Worker、**评论审核（读 + 写，写经确认）**、**站点事件轮询（游标 + event_id 去重）**、审计、CLI 与 `/dev/message` 联调端点、**Channel Adapter 接口与 Bridge（含 Fake 与 stdio 本地联调通道）**。**未接入**：真实 iLink 适配器（等待 Phase 0 验证报告）。
 - **Phase 3（AI 工具）**：AI 编排层已落地（`internal/ai` OpenAI 兼容客户端 + `internal/tool` 11 工具注册表 + JSON Schema 子集校验 + 确认优先路由 + 草稿就地创建 + `wp_update_post` 按状态分流），默认关闭（`AI_ENABLED=false`），CI 用假 Provider 覆盖；**真实模型联调**未完成。
 - **Phase 4（部署发布）**：Docker 部署、备份恢复说明与真实站点验收未开始。
 - 文档与骨架代码均不代表功能已交付；任何能力声明必须附验证证据。

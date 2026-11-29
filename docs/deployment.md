@@ -1,43 +1,144 @@
 # 部署指南
 
-**版本：1.0.0｜文档修订：2026-11-29｜状态：设计基线（目标部署方案）**
+**版本：1.1.0｜文档修订：2026-11-29｜状态：单机 Compose 方案已就绪（未在生产环境验收）**
 
-## 拓扑
+本文是 Relay 的单机部署与运维手册。仓库已提供 `deploy/Dockerfile`、`deploy/docker-compose.yml` 与 `wpbot-relay backup` 命令；**镜像构建由 CI 校验，但整套部署尚未在真实生产环境验收**，`docs/testing.md` 的 P0 用例未全部通过前不得对外服务。
 
-Docker Compose 单机运行 Go Relay，SQLite 使用持久化卷。WordPress 可部署在外部主机或独立容器。Relay 默认不开放公网管理端口。
+## 1. 拓扑与边界
 
-## 配置项建议
+- 单实例 Go Relay + 单个 SQLite 文件（`/data/wpbot.db`），SQLite 使用持久化卷。
+- WordPress 站点在外部主机或独立容器；Relay 主动出站访问站点 REST API 与模型端点。
+- 管理端点（`/healthz`、`/readyz`、`/metrics`）默认只监听环回地址，对外必须经反向代理提供 TLS。
+- **不支持多实例共享同一个 SQLite 文件**：任务 Worker 与事件轮询假设单写者。需要横向扩展属后续版本范围。
 
-- APP_ENV：环境标识
-- DATABASE_PATH：SQLite 文件路径
-- ENCRYPTION_KEY：敏感配置加密密钥
-- ILINK_CREDENTIAL_REF：通道凭据引用
-- AI_PROVIDER：模型服务商
-- AI_API_KEY：模型 API Key
-- AI_MODEL：经验证的模型 ID
-- LOG_LEVEL：日志等级
+## 2. 构建镜像
 
-以上只是最常用的一小组。完整清单（含默认值、敏感标记、取值范围与误配后果）、分环境建议与密钥轮换步骤见 [配置参考](config-reference.md)；实际变量名以代码为准，示例配置不得包含真实密钥。
+```bash
+# 在仓库根目录执行；版本号写入 version 子命令输出
+docker build -f deploy/Dockerfile \
+  --build-arg VERSION=1.0.0 \
+  --build-arg COMMIT=$(git rev-parse --short HEAD) \
+  -t wpbot-relay:1.0.0 .
+```
 
-## 部署流程
+- 多阶段构建：`golang:1.26-alpine` 编译（`CGO_ENABLED=0`，纯 Go SQLite），运行镜像为 `alpine:3.22`。
+- 运行镜像不含 shell 工具与 curl；健康检查使用二进制自带的 `wpbot-relay healthcheck`。
+- 镜像内不写任何密钥、`.env` 或数据库文件；`VERSION`/`COMMIT`/`BUILD_TIME` 只作为构建参数。
+- CI 工作流 `.github/workflows/docker.yml` 会在 `deploy/**` 或 `relay/**` 变更时构建镜像并执行 `version` 冒烟。
 
-1. 准备 Docker 与 Docker Compose。
-2. 创建专用数据目录并限制权限。
-3. 注入环境变量和密钥。
-4. 启动 Relay 并执行健康检查、数据库迁移。
-5. 完成 iLink 身份授权。
-6. 添加 WordPress 站点并测试 API。
-7. 建立管理员绑定并完成只读验收。
-8. 验证草稿创建与高风险确认。
+## 3. 配置与密钥
 
-## 备份
+完整清单见 [配置参考](config-reference.md)。生产必需项：
 
-使用 SQLite Online Backup API 或一致性快照。加密备份并保存到独立位置。定期执行恢复演练；仅有备份文件不代表可恢复。
+| 变量 | 说明 |
+|---|---|
+| `APP_ENV` | 固定 `prod`；控制默认策略与风险告警 |
+| `DATABASE_PATH` | 容器内固定 `/data/wpbot.db` |
+| `HTTP_LISTEN_ADDR` | 容器内 `0.0.0.0:8080`（Compose 只把端口发布到 `127.0.0.1`） |
+| `ENCRYPTION_KEY` 或 `ENCRYPTION_KEY_FILE` | 二选一；base64(std) 的 32 字节密钥。丢失等于站点凭据与审计数据不可恢复 |
+| `LOG_LEVEL` / `LOG_FORMAT` | 建议 `info` + `json` |
+| `SSRF_ALLOW_PRIVATE_NETWORKS` | 默认 `false`；仅自托管网络模式显式开启并留评审依据 |
+| `AI_ENABLED` 及 `AI_*` | 需要自然语言编排时开启；关闭时只走固定命令 |
+| `ILINK_*` | 通道接入相关：**当前代码尚未实现真实 iLink 适配器**，这些变量暂不生效（见配置参考「实现状态」） |
 
-## 升级与回滚
+做法：`cp .env.example deploy/.env`，填入真实值后 `chmod 600 deploy/.env`；该文件已被 `.gitignore` 忽略，禁止提交、禁止写入镜像或 Compose 文件。
 
-升级前备份数据库和配置，使用固定镜像版本，不依赖 latest。回滚代码前评估 schema 兼容性，不假定旧代码兼容新数据库。
+## 4. 启动
 
-## 发布门槛
+```bash
+mkdir -p deploy && cp .env.example deploy/.env   # 填入真实值
+chmod 600 deploy/.env
 
-通道重连、WordPress 鉴权、权限拒绝、确认重放、任务恢复和备份恢复均通过后，才进入生产试运行。
+# 首次启动前先迁移（容器内执行）
+docker compose -f deploy/docker-compose.yml run --rm relay migrate up
+
+docker compose -f deploy/docker-compose.yml up -d
+docker compose -f deploy/docker-compose.yml ps     # STATUS 应为 healthy
+curl -fsS http://127.0.0.1:8080/readyz
+```
+
+Compose 的关键安全设置：
+
+- `read_only: true` + `tmpfs: /tmp`：根文件系统只读，SQLite 只写数据卷。
+- `cap_drop: ALL`、`no-new-privileges`、非 root 用户 `wpbot`。
+- 端口只发布到 `127.0.0.1`；对外由反向代理提供 TLS 与访问控制。
+- 数据卷 `wpbot-data` 由 Docker 管理；宿主机文件权限需保证只有服务账号可读（备份含凭据密文）。
+
+## 5. 健康检查与就绪
+
+| 端点/命令 | 用途 | 失败含义 |
+|---|---|---|
+| `GET /healthz` | 进程存活 | 进程未启动或端口不通 |
+| `GET /readyz` | `database`、`migrations`、`config` 三项 | 数据库不可用、迁移未最新或配置非法 |
+| `wpbot-relay healthcheck` | 供容器 HEALTHCHECK 调用（3 秒超时） | 同上；非 200 即退出码非 0 |
+
+启动时若迁移未最新、密钥不可用或配置非法，进程直接退出（fail closed），不会带病提供服务。
+
+## 6. 备份与恢复
+
+**备份**（在线一致性快照，`VACUUM INTO`，无需停服）：
+
+```bash
+# 宿主机上创建备份目录（0600，权限归运维账号）
+install -d -m 700 /var/backups/wpbot
+
+docker compose -f deploy/docker-compose.yml exec relay \
+  wpbot-relay backup --to /data/backups/wpbot-$(date -u +%Y%m%dT%H%M%SZ).db
+
+docker compose -f deploy/docker-compose.yml cp \
+  relay:/data/backups/ ./backups/
+```
+
+- 目标必须是绝对路径且**不能已存在**；快照文件权限自动收紧为 `0600`。
+- 备份包含站点凭据密文与审计记录：必须加密保存到独立位置，不得进仓库或工单。
+- 建议每日全量 + 变更前手动备份；保留策略按 [隐私与数据保留](privacy-and-retention.md) 执行。
+
+**恢复**（必须停服，避免半恢复状态）：
+
+```bash
+docker compose -f deploy/docker-compose.yml stop relay
+# 用备份覆盖数据卷中的数据库文件（先保留现场）
+docker compose -f deploy/docker-compose.yml run --rm --entrypoint sh relay -c \
+  'cp /data/wpbot.db /data/wpbot.db.broken && cp /backup/restore.db /data/wpbot.db'
+docker compose -f deploy/docker-compose.yml start relay
+docker compose -f deploy/docker-compose.yml exec relay wpbot-relay migrate status
+curl -fsS http://127.0.0.1:8080/readyz
+```
+
+恢复后必须验证：`migrate status` 无待应用/不可校验项、`/readyz` 就绪、管理员只读命令可用、最近审计记录连续。**仅有备份文件不代表可恢复**，每次发布前至少演练一次。
+
+## 7. 升级与回滚
+
+1. 备份数据库与 `deploy/.env`。
+2. 拉取新镜像并固定版本标签（不要用 `latest`）。
+3. `docker compose -f deploy/docker-compose.yml run --rm relay migrate status` 确认迁移状态，再重启。
+4. 迁移只向前；**旧二进制不保证兼容新 schema**，回滚代码前必须先评估，必要时用升级前备份恢复。
+
+```bash
+docker compose -f deploy/docker-compose.yml pull
+docker compose -f deploy/docker-compose.yml up -d
+docker compose -f deploy/docker-compose.yml exec relay wpbot-relay version
+```
+
+## 8. 反向代理与 TLS
+
+- 只暴露 `/healthz` 之外的业务入口（当前仅 `/dev/message` 仅限 dev 环回，不对外）。
+- 反向代理必须设置请求体上限（与 `WP_MAX_BODY_BYTES` 独立）、超时与访问日志；禁止把管理端口直接暴露公网。
+- 证书由代理终止；Relay 不自行提供 TLS。
+
+## 9. 日志与排障
+
+- 日志为 JSON，统一字段见 [可观测性](observability.md)；用 `request_id` 关联消息、审计、任务与插件请求。
+- 常见问题：`/readyz` 503 看 `checks`；启动即退出看 `error_code=CFG_INVALID` 与变量名（不输出值）；备份失败看 `db.backup_failed`；发送失败看 `channel.send_failed`（含 `unknown_result`）。
+- 数据库只允许通过 `backup` 命令或受控 `WP_*`/SQL 工具检查；禁止手工改表。
+
+## 10. 发布门槛
+
+以下全部通过才进入生产试运行（对应 [测试与验收](testing.md) P0）：
+
+1. 迁移、启动、`/readyz`、健康检查在干净机器上按本文步骤可复现。
+2. 备份 → 恢复演练成功，关键数据一致。
+3. 真实 WordPress 测试站点验收通过（权限、幂等、写路径、审计）。
+4. 通道验证报告达到门槛；未通过的能力不出现在发布说明。
+5. 无明文凭据；镜像、仓库与日志扫描无密钥。
+6. 回滚方案经演练，`migrate status` 在旧版本下可解释。

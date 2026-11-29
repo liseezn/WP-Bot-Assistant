@@ -217,6 +217,8 @@
 | audit.write_failed | 审计写入失败 | error | request_id、error_code、audit_event_id 缺失 | 否 |
 | db.migration_applied | 启动时迁移成功 | info | message 内含 schema_version、duration_ms | 否 |
 | db.migration_failed | 迁移失败并停止服务 | error | error_code、message | 是 |
+| db.backup_created | 数据库一致性快照生成成功 | info | backup_path、size_bytes、duration_ms | 是 |
+| db.backup_failed | 备份失败 | error | error_code、backup_path | 否 |
 | server.started | HTTP 服务开始监听 | info | listen_addr、version、schema_version | 否 |
 | server.start_failed | 服务启动失败（配置非法、迁移未就绪、端口占用） | error | error_code、listen_addr | 是 |
 | server.stopped | 收到终止信号并完成优雅关闭 | info | outcome、duration_ms | 否 |
@@ -249,8 +251,10 @@
 | site.events_polled | 站点事件轮询有新事件落库 | info | count、interval_seconds | 否 |
 | site.events_poll_failed | 站点事件轮询或落库失败 | warn | site_id、error_code、error | 否 |
 | admin.events_list_failed | CLI 列出站点事件失败 | error | error_code | 否 |
+| admin.healthcheck_ok | 容器健康检查成功 | info | url | 否 |
+| admin.healthcheck_failed | 容器健康检查失败（非 200 或请求失败） | warn | url、status_code、error_code | 否 |
 
-共 66 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
+共 70 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
 
 ### 4.3 等级与审计判定
 

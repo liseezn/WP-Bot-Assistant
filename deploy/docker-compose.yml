@@ -1,0 +1,45 @@
+# WP Bot Assistant Relay 单机 Compose 示例。
+#
+# 用法（在仓库根目录）：
+#   cp .env.example deploy/.env      # 填入 ENCRYPTION_KEY 等真实值，权限 0600
+#   docker compose -f deploy/docker-compose.yml up -d
+#
+# 约束：
+#   - 只把管理端点绑定到环回地址；对外必须经反向代理提供 TLS；
+#   - 密钥只从 deploy/.env 注入，不得写进本文件或镜像；
+#   - 数据只放在命名卷中，备份走 `wpbot-relay backup --to ...`（见 docs/deployment.md）。
+
+services:
+  relay:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: wpbot-relay:local
+    container_name: wpbot-relay
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      APP_ENV: prod
+      HTTP_LISTEN_ADDR: 0.0.0.0:8080
+      DATABASE_PATH: /data/wpbot.db
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - wpbot-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/wpbot-relay", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  wpbot-data:
