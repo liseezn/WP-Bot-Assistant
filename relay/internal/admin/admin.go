@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/rand"
 	_ "embed"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/adminauth"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/pairing"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/settings"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
 )
@@ -103,6 +105,7 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/api/ilink/status", h.handleIlinkStatus)
 	mux.HandleFunc("POST /admin/api/ilink/login", h.handleIlinkLogin)
 	mux.HandleFunc("GET /admin/api/ilink/login/{id}", h.handleIlinkLoginStatus)
+	mux.HandleFunc("POST /admin/api/pairing-code", h.handlePairingCode)
 	return mux
 }
 
@@ -190,6 +193,110 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"csrf":       session.CSRF,
 		"expires_at": session.ExpiresAt,
 	})
+}
+
+// handlePairingCode 生成一次性 WordPress 配对码与可粘贴字符串。
+func (h *Handler) handlePairingCode(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	var body struct {
+		TTLSeconds int `json:"ttl_seconds"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "请求体不是合法 JSON")
+			return
+		}
+	}
+	ttl := body.TTLSeconds
+	if ttl <= 0 {
+		ttl = 600
+	}
+	if ttl < 120 {
+		ttl = 120
+	}
+	if ttl > 1800 {
+		ttl = 1800
+	}
+	code := randomPairingCode()
+	expiresAt := h.now().UTC().Add(time.Duration(ttl) * time.Second).Format("2006-01-02T15:04:05.000Z")
+	if _, err := h.store.CreatePairingCode(r.Context(), session.UserID,
+		pairing.HashCode(code), expiresAt); err != nil {
+		h.logger.Error("create pairing code failed", "event", "pairing.code_created", "error", err)
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "生成配对码失败")
+		return
+	}
+
+	origin := requestOrigin(r)
+	pairingString := encodePairingString(origin, code)
+	h.auditMetadata(r.Context(), "pairing.code_created", nil, map[string]any{
+		"source_ip": remoteIP(r),
+		"ttl":       ttl,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"pairing_code":   code,
+		"pairing_string": pairingString,
+		"expires_at":     expiresAt,
+		"relay_origin":   origin,
+	})
+}
+
+// encodePairingString 生成插件可解析的字符串：wpbot1:<base64url({"u":origin,"c":code})>。
+func encodePairingString(origin, code string) string {
+	payload, _ := json.Marshal(map[string]string{"u": origin, "c": code})
+	return "wpbot1:" + base64.RawURLEncoding.EncodeToString(payload)
+}
+
+// requestOrigin 推导配对回调地址：优先反向代理声明的 https，其次当前连接协议。
+func requestOrigin(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if forwarded := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))); forwarded == "https" {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
+// randomPairingCode 生成 5-5 分组、去除易混字符的配对码（约 50 bit）。
+func randomPairingCode() string {
+	const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+	buffer := make([]byte, 10)
+	if _, err := rand.Read(buffer); err != nil {
+		panic("admin: crypto/rand unavailable: " + err.Error())
+	}
+	out := make([]byte, 0, 11)
+	for index, value := range buffer {
+		if index == 5 {
+			out = append(out, '-')
+		}
+		out = append(out, alphabet[int(value)%len(alphabet)])
+	}
+	return string(out)
+}
+
+// auditMetadata 记录管理台事件（metadata 由调用方给出）。
+func (h *Handler) auditMetadata(ctx context.Context, eventType string, errorCode *string, metadata map[string]any) {
+	encoded, _ := json.Marshal(metadata)
+	entry := store.AuditInput{
+		ActorType:    "admin",
+		EventType:    eventType,
+		Result:       store.AuditResultSuccess,
+		MetadataJSON: string(encoded),
+	}
+	if errorCode != nil {
+		entry.Result = store.AuditResultDenied
+		entry.ErrorCode = errorCode
+	}
+	if err := h.store.AppendAudit(ctx, entry); err != nil {
+		h.logger.Error("audit write failed", "event", "audit.write_failed", "error", err)
+	}
 }
 
 // handleIlinkStatus 返回 iLink 通道就绪情况（不返回凭据内容）。

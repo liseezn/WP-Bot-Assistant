@@ -1,37 +1,21 @@
-# Changelog
+## 0.0.2 — 2026-11-29
 
-本项目采用语义化版本。软件尚未发布，“未发布”条目不代表功能可用；代码是否验收以 [路线图](docs/roadmap.md) 与 [测试与验收](docs/testing.md) 的证据为准。
+预发布版本，新增 WordPress 配对（方案 A）与管理台 iLink 二维码，并附带插件 ZIP。
 
-## 0.0.1 — 2026-11-29
+**新增**
 
-首个可运行的预发布版本（**预发布**：真实 WordPress / iLink / 模型均未验收，许可证未定）。
+- Relay `POST /pair`：一次性配对码（SHA-256、10 分钟、单次使用、按 IP 限流）→ 真实 `/health`/`/site` 校验 → 站点与成员入库 → 凭据 AES-256-GCM 加密；管理台「WordPress 配对」生成 `wpbot1:<base64url>` 字符串。
+- 插件 0.5.0：「设置 → WP Bot Assistant → 连接 Relay」粘贴字符串后自动创建专用 Application Password 并回调 Relay；失败自动撤销密码；支持解除本机连接。
+- 管理台 iLink 二维码：`/admin` 获取二维码/轮询/凭据状态，与安装向导共用登录实现。
+- 插件 ZIP：`plugin-zip` 工作流在 tag 发布时构建并附加 `wpbot-assistant-<version>.zip`。
+- 审计新增 `pairing.code_created` / `pairing.completed` / `pairing.failed`；Go 325 测试、插件 60 契约测试。
 
-**产品范围**
+**未验证 / 未包含**
 
-- WordPress 插件 0.4.1：15 个端点（health/site/capabilities/posts 查询与创建/PATCH/发布/回收站、comments 查询与审核、events）、统一错误信封、幂等、请求 ID、按用户限流、安全响应头。
-- Go Relay 0.0.1：配置校验、SQLite 迁移 0001–0005、AES-256-GCM 凭据加密、WordPress 客户端（SSRF/安全拨号）、消息去重、身份/站点解析、只读命令、服务端确认、任务队列 + Worker（重试/恢复/对账）、评论审核、站点事件轮询、审计、CLI。
-- AI 编排：OpenAI 兼容 Provider、11 个白名单工具、JSON Schema 子集校验、确认优先、按状态分流（默认关闭）。
-- 通道：Channel Adapter 契约、退避发送、Fake/stdio、真实 iLink 适配器（lib-x/ilink v0.2.0，未用真实账号验证）、一次性绑定码与解绑。
-- 部署：Dockerfile / Compose / `up` 一键启动 / Web 安装向导 `/setup` / 1Panel 编排模板 / GHCR 多架构镜像 / 备份与健康检查命令。
-- 管理台：`/admin` PBKDF2 登录、会话/CSRF/限流、运行配置热更新（AI/限流/确认/去重/WP/SSRF/轮询）。
-
-**安全核查**
-
-- 插件与 Relay 内部安全核查，修复：管理台未知用户时间侧信道、CLI 改密未失效旧会话、管理页缺失防嵌入头、插件 REST 缺失 nosniff/referrer。详见 [安全设计](docs/security.md) 的「0.0.1 安全核查」。
-
-**未包含 / 未验证**
-
-- WP 配对字符串与插件连接页、管理台内 iLink 二维码：计划在后续版本。
-- 真实 WordPress 站点验收、iLink IL-01…IL-12、真实模型联调、生产环境演练：均未执行。
-- 许可证：待 Owner 决策，本版本按「保留所有权利」预发布。
+- 真实 WordPress 站点配对、真实 iLink 账号、真实模型联调、生产环境演练仍未执行。
+- 许可证待 Owner 决策，本版本按「保留所有权利」预发布。
 
 ## 未发布（Unreleased）
-
-### Added — 插件 ZIP 安装包与 CI 发布（2026-11-29）
-
-- 新增 `scripts/build-plugin-zip.sh`：按插件 header 版本打包为 `dist/wpbot-assistant-<version>.zip`（排除 tests；无 `zip` 时用 Python zipfile）。
-- 新增 `plugin-zip` 工作流：tag 发布时构建 zip、上传 artifact，并自动附加到 GitHub Release；`dist/` 加入 .gitignore。
-- `v0.0.1` Release 已附加 `wpbot-assistant-0.4.1.zip`，可直接在 WordPress 后台「上传插件」安装。
 
 ### Added — 管理台 iLink 二维码登录（2026-11-29）
 

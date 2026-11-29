@@ -113,7 +113,7 @@ idempotency_key = base32(sha256(
 
 “Relay 角色下限”只说明某角色**可以**触发该工具；实际是否放行还需 WordPress capability 与站点策略同时满足（[权限模型](permissions.md)）。
 
-**实现状态：**11 个工具全部接通（插件 0.4.1 提供 `PATCH /posts/{id}`）。未登记工具不进入系统提示词；模型若强行调用，按未登记工具拒绝（`PERM_TOOL_NOT_ALLOWED`）。
+**实现状态：**11 个工具全部接通（插件 0.5.0 提供 `PATCH /posts/{id}`）。未登记工具不进入系统提示词；模型若强行调用，按未登记工具拒绝（`PERM_TOOL_NOT_ALLOWED`）。
 
 **本版实现细节：**
 

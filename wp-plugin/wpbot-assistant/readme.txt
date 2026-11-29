@@ -3,7 +3,7 @@ Contributors: liseezn
 Tags: rest-api, application-passwords, automation, bot, drafts
 Requires at least: 6.5
 Requires PHP: 8.1
-Stable tag: 0.4.1
+Stable tag: 0.5.0
 
 Controlled WordPress REST API (wpbot/v1) used by the WP Bot Assistant Relay.
 
@@ -83,6 +83,10 @@ Phase 1 is single-site focused. Multisite sites can activate it per site, but
 network-wide behaviour has not been validated.
 
 == Changelog ==
+
+= 0.5.0 =
+* 新增「设置 → WP Bot Assistant → 连接 Relay」：粘贴 Relay 管理台生成的一次性字符串，自动创建专用 Application Password 并回调 Relay 完成站点注册；支持解除本机连接。
+* 安全：仅 `manage_options`、nonce、Relay 必须 HTTPS、失败时撤销创建的应用密码、不回显/记录凭据。
 
 = 0.4.1 =
 * 安全加固：REST 响应统一加 `X-Content-Type-Options: nosniff` 与 `Referrer-Policy: no-referrer`；未改变任何端点行为。

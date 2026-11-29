@@ -10,6 +10,7 @@
 
 require_once __DIR__ . '/bootstrap.php';
 
+use WPBot\Assistant\Admin_Settings;
 use WPBot\Assistant\Idempotency;
 use WPBot\Assistant\Rest\Capabilities_Controller;
 use WPBot\Assistant\Rest\Comments_Controller;
@@ -2739,6 +2740,29 @@ wpbot_test(
 		list( $response, )        = wpbot_assert_error( $result, $request, 'WP_OBJECT_NOT_FOUND', 404 );
 		wpbot_assert_same( 'nosniff', wpbot_header( $response, 'X-Content-Type-Options' ), 'error nosniff' );
 		wpbot_assert_same( 'no-referrer', wpbot_header( $response, 'Referrer-Policy' ), 'error referrer policy' );
+	}
+);
+
+wpbot_test(
+	'T60 pairing string parsing rejects insecure input',
+	static function () {
+		$valid = 'wpbot1:' . rtrim( strtr( base64_encode( (string) wp_json_encode( array( 'u' => 'https://relay.example.com', 'c' => 'ABCDE-FGHIJ' ) ) ), '+/', '-_' ), '=' );
+		$parsed = Admin_Settings::parse_pairing_string( '  ' . $valid . "\n" );
+		wpbot_assert_true( ! is_wp_error( $parsed ), 'valid pairing string accepted' );
+		wpbot_assert_same( 'https://relay.example.com', $parsed['relay_url'], 'relay url' );
+		wpbot_assert_same( 'ABCDEFGHIJ', $parsed['code'], 'normalized code' );
+
+		$http = 'wpbot1:' . rtrim( strtr( base64_encode( (string) wp_json_encode( array( 'u' => 'http://relay.example.com', 'c' => 'ABCDE-FGHIJ' ) ) ), '+/', '-_' ), '=' );
+		$error = Admin_Settings::parse_pairing_string( $http );
+		wpbot_assert_true( is_wp_error( $error ), 'http rejected' );
+		wpbot_assert_same( 'WPBOT_PAIRING_HTTPS_REQUIRED', $error->get_error_code(), 'https error code' );
+
+		$bad_path = 'wpbot1:' . rtrim( strtr( base64_encode( (string) wp_json_encode( array( 'u' => 'https://relay.example.com/admin', 'c' => 'ABCDE-FGHIJ' ) ) ), '+/', '-_' ), '=' );
+		wpbot_assert_true( is_wp_error( Admin_Settings::parse_pairing_string( $bad_path ) ), 'path rejected' );
+
+		$bad_code = 'wpbot1:' . rtrim( strtr( base64_encode( (string) wp_json_encode( array( 'u' => 'https://relay.example.com', 'c' => 'SHORT' ) ) ), '+/', '-_' ), '=' );
+		wpbot_assert_true( is_wp_error( Admin_Settings::parse_pairing_string( $bad_code ) ), 'short code rejected' );
+		wpbot_assert_true( is_wp_error( Admin_Settings::parse_pairing_string( 'not-a-pairing-string' ) ), 'prefix rejected' );
 	}
 );
 
