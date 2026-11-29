@@ -53,6 +53,13 @@ type WPClient interface {
 	GetPost(ctx context.Context, id int64) (wpclient.Post, error)
 	PublishPost(ctx context.Context, id int64, req wpclient.PublishRequest, idempotencyKey string) (wpclient.Post, error)
 	TrashPost(ctx context.Context, id int64, forceDelete bool, idempotencyKey string) (wpclient.TrashResult, error)
+
+	ListComments(ctx context.Context, p wpclient.ListCommentsParams) (wpclient.CommentList, error)
+	GetComment(ctx context.Context, id int64) (wpclient.Comment, error)
+	ModerateComment(
+		ctx context.Context, id int64, action wpclient.CommentStatusAction, idempotencyKey string,
+	) (wpclient.CommentStatusResult, error)
+	ListEvents(ctx context.Context, p wpclient.ListEventsParams) (wpclient.EventList, error)
 }
 
 // ClientFactory 根据站点与凭据创建客户端；生产实现会做 SSRF 校验与安全拨号。

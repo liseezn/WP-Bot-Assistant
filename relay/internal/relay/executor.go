@@ -54,6 +54,11 @@ type trashPayload struct {
 	PostID int64 `json:"post_id"`
 }
 
+type commentPayload struct {
+	CommentID int64  `json:"comment_id"`
+	Action    string `json:"action"`
+}
+
 // Execute 实现 task.Executor。
 func (e *Executor) Execute(ctx context.Context, t store.Task) (string, error) {
 	site, err := e.store.GetSite(ctx, t.SiteID)
@@ -78,6 +83,8 @@ func (e *Executor) Execute(ctx context.Context, t store.Task) (string, error) {
 		return e.publish(ctx, client, t)
 	case actionPostTrash:
 		return e.trash(ctx, client, t)
+	case actionCommentApprove, actionCommentSpam, actionCommentTrash:
+		return e.moderateComment(ctx, client, t)
 	default:
 		return "", task.PermanentError(task.CodeToolNotAllowed,
 			fmt.Errorf("unsupported task action %q", t.Action))
@@ -131,6 +138,35 @@ func (e *Executor) trash(ctx context.Context, client WPClient, t store.Task) (st
 		return "", task.PermanentError(task.CodeInternal, err)
 	}
 	e.auditSuccess(ctx, t, fmt.Sprintf(`{"action":%q,"post_id":%d,"changed":%t}`, t.Action, result.ID, result.Changed))
+	return string(encoded), nil
+}
+
+func (e *Executor) moderateComment(ctx context.Context, client WPClient, t store.Task) (string, error) {
+	var payload commentPayload
+	if err := json.Unmarshal([]byte(t.PayloadJSON), &payload); err != nil {
+		return "", task.PermanentError("WP_INVALID_PARAM", fmt.Errorf("decode comment payload: %w", err))
+	}
+	action := wpclient.CommentStatusAction(payload.Action)
+	switch action {
+	case wpclient.CommentApprove, wpclient.CommentSpam, wpclient.CommentTrash:
+	default:
+		return "", task.PermanentError("WP_INVALID_PARAM", fmt.Errorf("unsupported comment action %q", payload.Action))
+	}
+
+	result, err := client.ModerateComment(ctx, payload.CommentID, action, t.IdempotencyKey)
+	if err != nil {
+		return "", classifyExecutionError(err)
+	}
+	encoded, err := json.Marshal(map[string]any{
+		"id":      result.ID,
+		"status":  result.Status,
+		"changed": result.Changed,
+	})
+	if err != nil {
+		return "", task.PermanentError(task.CodeInternal, err)
+	}
+	e.auditSuccess(ctx, t, fmt.Sprintf(`{"action":%q,"comment_id":%d,"status":%q}`,
+		t.Action, result.ID, result.Status))
 	return string(encoded), nil
 }
 

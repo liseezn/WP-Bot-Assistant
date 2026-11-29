@@ -524,12 +524,23 @@ def check_sql() -> None:
     if tables != declared:
         err(f"DDL 实际创建的表与声明不一致: 实际 {sorted(tables)}，声明 {sorted(declared)}")
 
+    # 后续迁移（0002、0003…）建的表不在初始 DDL 镜像里，权威来源是 relay/migrations。
+    migration_tables = set(declared)
+    for migration in sorted((ROOT / "relay" / "migrations").glob("*.sql")):
+        migration_tables |= set(
+            re.findall(
+                r"CREATE TABLE(?:\s+IF NOT EXISTS)?\s+\"?(\w+)\"?",
+                read(migration),
+                flags=re.IGNORECASE,
+            )
+        )
+
     schema_doc = ROOT / "docs" / "database-schema.md"
     if schema_doc.exists():
         documented = set(re.findall(r"^-\s+`?([a-z_]+)`?：", read(schema_doc), flags=re.MULTILINE))
-        missing = documented - declared
+        missing = documented - migration_tables
         if missing:
-            err(f"数据库设计中的表未在 DDL 中创建: {sorted(missing)}")
+            err(f"数据库设计中的表未在任何迁移中创建: {sorted(missing)}")
 
 
 def check_ddl_sync() -> None:

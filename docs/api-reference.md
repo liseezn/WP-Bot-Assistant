@@ -67,7 +67,7 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 }
 ```
 
-`details` 只允许白名单字段（如 `capability`、`post_id`、`field`、`max`），不得回显请求体、SQL、堆栈或凭据。
+`details` 只允许白名单字段（如 `capability`、`post_id`、`comment_id`、`field`、`max`），不得回显请求体、SQL、堆栈或凭据。
 
 ### 1.6 幂等
 
@@ -466,6 +466,10 @@ Relay 用 `url` 与 `https` 做站点身份校验（防止 Application Password 
 | page | int | 否 | 1 | ≥1 |
 | per_page | int | 否 | 20 | 1–50 |
 
+- `status=all` 映射为 WordPress 的 `any`，包含 spam 与 trash；后台的“全部”通常只含 approve+hold，两者语义不同，调用方不要假设一致。
+- WordPress 没有评论级 capability，`moderate_comments` 是站点级能力；因此“不可见”按对象不存在返回 404，不再按父文章能力收紧（否则只有审核能力的账号无法工作）。
+- 未知 query 参数返回 `400 WP_UNKNOWN_FIELD`（与 posts 列表一致）。
+
 **响应 200**：`{ "items": [Comment...], "pagination": {...} }`
 
 **错误**：`WP_CAPABILITY_DENIED`、`WP_INVALID_PARAM`。
@@ -487,6 +491,8 @@ Relay 用 `url` 与 `https` 做站点身份校验（防止 Application Password 
 ```
 
 - 已批准再批准返回 `changed: false`，仍为 200（天然幂等）。
+- 响应里的 `date_gmt` 是**动作发生时间**，不是评论发布时间。
+- 校验顺序：先查幂等记录（同键不同 body → `409 WP_IDEMPOTENCY_CONFLICT`），再校验请求体字段（新键 + 非空 body → `400 WP_UNKNOWN_FIELD`）。
 - 是否要求人工确认由站点策略与 Relay 决定，插件不判断。
 
 **错误**：`WP_CAPABILITY_DENIED`、`WP_OBJECT_NOT_FOUND`、`WP_UNKNOWN_FIELD`。
@@ -530,7 +536,10 @@ Relay 用 `url` 与 `https` 做站点身份校验（防止 Application Password 
 
 - 事件按 `occurred_at` 升序返回，最多 `limit` 条；`next_since` 用作下次游标（等于本批最后一条的时间）。
 - 只返回当前用户有能力查看的事件（评论需 `moderate_comments`，文章需 `edit_posts`）；无权限的事件直接过滤，不报错。
-- 事件不保证恰好一次投递：Relay 必须按 `event_id` 去重。
+- `since` 必须严格为 `YYYY-MM-DDTHH:MM:SSZ`（不接受偏移量与毫秒）；早于 24 小时回溯窗口时按窗口起点处理。
+- `types` 只接受白名单值（`comment.pending`、`post.updated`），未知值返回 `400 WP_INVALID_PARAM`。
+- 事件不保证恰好一次投递：Relay 必须按 `event_id` 去重；`event_id` 由插件按「类型 + 对象 + 发生时间」稳定生成，同一事件重复拉取得到相同 ID。
+- V1.0 插件只派生两类事件：`comment.pending`（待审核评论）与 `post.updated`（可编辑文章被修改）。`comment.approved/spam/trash`、`post.published`、`site.health` 属于类型枚举的保留值，当前不会产生，调用方必须忽略未知类型。
 - 事件正文只给摘要，详细内容需另外调用对应资源端点。
 - 插件只保证约 24 小时（实现可配）的事件可回溯：`since` 早于窗口起点时按窗口起点处理，`next_since` 不会早于窗口起点。
 - Relay 必须持久化 `next_since` 游标；停机时间超过回溯窗口时不得静默跳段，应告警并在审计中标记「可能漏事件」，由管理员决定是否人工补查（见 [ADR-0003](adr/0003-relay-outbound-polling.md)）。

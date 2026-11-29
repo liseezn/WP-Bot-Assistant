@@ -16,7 +16,7 @@
 
 | 工程产物 | 当前状态 |
 |---|---|
-| Go Relay 源码与 `go.mod` | 已创建（Phase 2/3 骨架：config、store 仓储、迁移、wpclient、消息处理、确认状态机、任务队列与 Worker、审计、CLI；通道与 AI 未接入） |
+| Go Relay 源码与 `go.mod` | 已创建（config、store 仓储、迁移、wpclient、消息处理、确认状态机、任务队列与 Worker、评论审核、站点事件轮询、审计、CLI；通道与 AI 未接入） |
 | WordPress 插件源码与插件 header | 已创建（Phase 1 骨架：health/site/capabilities/posts；未在真实站点验收） |
 | `deploy/` 下 Docker Compose 与示例配置 | 未创建（计划中） |
 | `.env.example` | 已创建（纯占位符，未含真实值） |
@@ -77,7 +77,7 @@ wp-bot-assistant/
 │   │   ├── task/                 # 计划中：任务队列、重试、恢复
 │   │   ├── audit/                # 计划中：审计事件
 │   │   └── auth/                 # 计划中：身份绑定、站点作用域、角色
-│   ├── migrations/               # 已创建：权威 DDL + embed.go
+│   ├── migrations/               # 已创建：权威 DDL（0001–0003）+ embed.go
 │   └── testdata/                 # 计划中：合成测试数据
 ├── wp-plugin/
 │   └── wpbot-assistant/          # 已创建（Phase 1 插件骨架）
@@ -263,7 +263,7 @@ curl -sS -X POST http://127.0.0.1:8080/dev/message \
 
 响应包含 `request_id`、`segments`（按通道限制切段）与 `error_code`；同一条 `external_message_id` 重投会返回 `replayed=true` 且不重复访问 WordPress。命令表见第 6 节：`帮助`、`站点`、`草稿`、`文章 <ID>`、`能力`。
 
-写路径（发布/删除）是异步的，必须走「提案 → 确认 → 任务 → Worker 执行」：
+写路径（发布/删除/评论审核）是异步的，必须走「提案 → 确认 → 任务 → Worker 执行」：
 
 ```bash
 # 1) 发起发布确认：Relay 先读取文章当前状态，生成一次性确认码
@@ -278,6 +278,21 @@ curl -sS -X POST http://127.0.0.1:8080/dev/message -H 'Content-Type: application
 # 3) 查看任务结果（Worker 在 serve 进程内执行）
 cd relay && go run ./cmd/wpbot-relay task list --limit 5
 cd relay && go run ./cmd/wpbot-relay task show --id 1
+```
+
+评论相关命令：`待审评论`、`评论 <ID>`（只读），`批准 <ID>`、`垃圾 <ID>`、`删除评论 <ID>`（写，需确认）。例如：
+
+```bash
+curl -sS -X POST http://127.0.0.1:8080/dev/message -H 'Content-Type: application/json' \
+  -d '{"external_user_id":"wx_dev_1","external_message_id":"m-201","text":"待审评论"}'
+curl -sS -X POST http://127.0.0.1:8080/dev/message -H 'Content-Type: application/json' \
+  -d '{"external_user_id":"wx_dev_1","external_message_id":"m-202","text":"批准 456"}'
+```
+
+站点事件由 Relay 主动轮询（默认 60 秒一次）：拉取后按 `event_id` 去重落库，成功后推进该站点游标；失败时游标保持原值。可查看已拉取事件：
+
+```bash
+cd relay && go run ./cmd/wpbot-relay events list --limit 20
 ```
 
 约束：写操作只允许通过确认创建任务；`确认`/`取消` 不访问 WordPress；任务执行超时且无法判断远端结果时进入 `needs_reconciliation`，不会被自动重发。
@@ -335,7 +350,7 @@ cd relay && go run ./cmd/wpbot-relay task show --id 1
 | 目标 | 命令 | 状态 |
 |---|---|---|
 | 构建 Relay | `cd relay && go build -o bin/wpbot-relay ./cmd/wpbot-relay` | 可运行 |
-| Go 单元测试 | `cd relay && go test ./...` | 可运行（166 个顶层测试） |
+| Go 单元测试 | `cd relay && go test ./...` | 可运行（192 个顶层测试） |
 | Go 格式检查 | `cd relay && test -z "$(gofmt -l .)"` | 可运行（CI 同款） |
 | Go 静态检查 | `cd relay && go vet ./...` | 可运行 |
 | 集成测试 | `cd relay && go test -tags=integration ./...` | 计划中 |
@@ -346,6 +361,7 @@ cd relay && go run ./cmd/wpbot-relay task show --id 1
 | 启动服务 | `cd relay && go run ./cmd/wpbot-relay serve` | 可运行（需先迁移 + 密钥；同时启动任务 Worker） |
 | 任务列表 | `cd relay && go run ./cmd/wpbot-relay task list --limit 20` | 可运行 |
 | 任务详情 | `cd relay && go run ./cmd/wpbot-relay task show --id 1` | 可运行 |
+| 站点事件列表 | `cd relay && go run ./cmd/wpbot-relay events list --limit 20` | 可运行 |
 | 创建 Relay 用户 | `cd relay && go run ./cmd/wpbot-relay user add --name 站长` | 可运行 |
 | 注册站点 | `cd relay && go run ./cmd/wpbot-relay site add ...` | 可运行 |
 | 列出站点 | `cd relay && go run ./cmd/wpbot-relay site list --user-id 1` | 可运行 |
@@ -392,6 +408,8 @@ sqlite3 .local/data/wpbot.db 'PRAGMA journal_mode;'        # DB_WAL_ENABLED=true
 | 任务 NEEDS_RECONCILIATION | 执行中断或超时，远端结果不确定 | `tasks`（status=needs_reconciliation、reconcile_required=1）；目标站点真实状态 | 不要盲目重发写请求，先人工核对远端 |
 | 写操作没有执行 | 确认已过期/已消费，或任务仍在排队 | `task list` 的 status；确认记录状态；`CONFIRM_EXPIRED`、`CONFIRM_ALREADY_CONSUMED` | 不要绕过确认直接改库或重放旧确认码 |
 | 任务停在 queued | Worker 未运行（serve 未启动）或时间未到 | 进程日志是否有 `task.started`；`next_run_at` | 不要手工改库为 succeeded |
+| 没有站点事件 | 轮询失败、站点无新事件，或游标已推进 | `site.events_poll_failed` 日志；`site_event_cursors`；`events list` | 不要手改游标跳过事件 |
+| 评论操作 403 | WordPress 用户缺 `moderate_comments`，或评论不可见（404） | 站点账号角色；`WP_CAPABILITY_DENIED`、`WP_OBJECT_NOT_FOUND` | 不要用管理员账号“先跑通” |
 | 启动即退出 | 配置缺失或非法（含 `ENCRYPTION_KEY` 缺失或非 32 字节） | 启动日志中的校验失败项；`CFG_INVALID` | 不要注释掉校验或写死默认密钥 |
 | `/dev/message` 返回 404 | 不是 `APP_ENV=dev`，或监听地址不是环回 | 启动日志是否有 `server.dev_endpoint_enabled`；`HTTP_LISTEN_ADDR` | 不要为了联调把服务监听改到 `0.0.0.0` |
 | 站点注册被拒 | URL 指向私网/环回/元数据地址，或未用 HTTPS | `SITE_SSRF_BLOCKED`；`SSRF_ALLOW_PRIVATE_NETWORKS` | 不要长期打开私网开关来“绕过”校验 |

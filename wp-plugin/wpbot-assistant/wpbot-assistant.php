@@ -2,8 +2,8 @@
 /**
  * Plugin Name: WP Bot Assistant
  * Plugin URI: https://github.com/liseezn/WP-Bot-Assistant
- * Description: 为 WP Bot Assistant Relay 提供的受控 WordPress REST API（wpbot/v1）。包含连接检查、站点信息、能力发现、文章查询、草稿创建、发布/定时发布与移入回收站。
- * Version: 0.2.0
+ * Description: 为 WP Bot Assistant Relay 提供的受控 WordPress REST API（wpbot/v1）。包含连接检查、站点信息、能力发现、文章查询、草稿创建、发布/定时发布、移入回收站、评论审核与站点事件轮询。
+ * Version: 0.3.0
  * Requires at least: 6.5
  * Requires PHP: 8.1
  * Author: WP Bot Assistant Project
@@ -16,7 +16,7 @@
 defined( 'ABSPATH' ) || exit;
 
 if ( ! defined( 'WPBOT_ASSISTANT_VERSION' ) ) {
-	define( 'WPBOT_ASSISTANT_VERSION', '0.2.0' );
+	define( 'WPBOT_ASSISTANT_VERSION', '0.3.0' );
 }
 if ( ! defined( 'WPBOT_ASSISTANT_FILE' ) ) {
 	define( 'WPBOT_ASSISTANT_FILE', __FILE__ );
@@ -62,6 +62,21 @@ if ( ! defined( 'WPBOT_IDEMPOTENCY_TTL' ) ) {
 }
 if ( ! defined( 'WPBOT_IDEMPOTENCY_DB_VERSION' ) ) {
 	define( 'WPBOT_IDEMPOTENCY_DB_VERSION', '1' );
+}
+if ( ! defined( 'WPBOT_COMMENT_MAX_CHARS' ) ) {
+	define( 'WPBOT_COMMENT_MAX_CHARS', 500 );
+}
+if ( ! defined( 'WPBOT_EVENTS_LOOKBACK_SECONDS' ) ) {
+	define( 'WPBOT_EVENTS_LOOKBACK_SECONDS', 86400 );
+}
+if ( ! defined( 'WPBOT_EVENTS_DEFAULT_LIMIT' ) ) {
+	define( 'WPBOT_EVENTS_DEFAULT_LIMIT', 50 );
+}
+if ( ! defined( 'WPBOT_EVENTS_MAX_LIMIT' ) ) {
+	define( 'WPBOT_EVENTS_MAX_LIMIT', 100 );
+}
+if ( ! defined( 'WPBOT_EVENTS_SUMMARY_MAX_CHARS' ) ) {
+	define( 'WPBOT_EVENTS_SUMMARY_MAX_CHARS', 100 );
 }
 
 /**

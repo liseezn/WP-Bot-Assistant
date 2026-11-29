@@ -12,6 +12,8 @@ require_once __DIR__ . '/bootstrap.php';
 
 use WPBot\Assistant\Idempotency;
 use WPBot\Assistant\Rest\Capabilities_Controller;
+use WPBot\Assistant\Rest\Comments_Controller;
+use WPBot\Assistant\Rest\Events_Controller;
 use WPBot\Assistant\Rest\Health_Controller;
 use WPBot\Assistant\Rest\Posts_Controller;
 use WPBot\Assistant\Rest\Rest_Controller;
@@ -345,6 +347,70 @@ function wpbot_call_trash( $post_id, $body = null, array $headers = array() ) {
 function wpbot_call_discovery( $route, $controller, $callback ) {
 	$request = wpbot_request( 'GET', $route );
 	$result  = wpbot_dispatch( $controller, 'permission_read', $callback, $request );
+
+	return array( $request, $result );
+}
+
+/**
+ * Dispatch a comment list request.
+ *
+ * @param array $query Query params.
+ * @return array{0:WP_REST_Request,1:mixed}
+ */
+function wpbot_call_comments_list( array $query = array() ) {
+	$request = wpbot_request( 'GET', '/wpbot/v1/comments', $query );
+	$result  = wpbot_dispatch( new Comments_Controller(), 'permission_moderate_comments', 'get_comments', $request );
+
+	return array( $request, $result );
+}
+
+/**
+ * Dispatch a comment detail request.
+ *
+ * @param int   $comment_id Comment id.
+ * @param array $query      Query params.
+ * @return array{0:WP_REST_Request,1:mixed}
+ */
+function wpbot_call_comment_detail( $comment_id, array $query = array() ) {
+	$request = wpbot_request( 'GET', '/wpbot/v1/comments/' . (int) $comment_id, $query );
+	$request->set_url_params( array( 'id' => (string) $comment_id ) );
+	$result = wpbot_dispatch( new Comments_Controller(), 'permission_moderate_comments', 'get_comment', $request );
+
+	return array( $request, $result );
+}
+
+/**
+ * Dispatch a comment moderation request.
+ *
+ * @param int        $comment_id Comment id.
+ * @param string     $action     approve|spam|trash.
+ * @param array|null $body       JSON body (null keeps the body empty).
+ * @param array      $headers    Extra headers.
+ * @return array{0:WP_REST_Request,1:mixed}
+ */
+function wpbot_call_comment_action( $comment_id, $action, $body = null, array $headers = array() ) {
+	$request = wpbot_request(
+		'POST',
+		'/wpbot/v1/comments/' . (int) $comment_id . '/' . (string) $action,
+		array(),
+		$headers,
+		is_array( $body ) ? $body : null
+	);
+	$request->set_url_params( array( 'id' => (string) $comment_id ) );
+	$result = wpbot_dispatch( new Comments_Controller(), 'permission_moderate_comments', $action . '_comment', $request );
+
+	return array( $request, $result );
+}
+
+/**
+ * Dispatch an events polling request.
+ *
+ * @param array $query Query params.
+ * @return array{0:WP_REST_Request,1:mixed}
+ */
+function wpbot_call_events( array $query = array() ) {
+	$request = wpbot_request( 'GET', '/wpbot/v1/events', $query );
+	$result  = wpbot_dispatch( new Events_Controller(), 'permission_events', 'get_events', $request );
 
 	return array( $request, $result );
 }
@@ -1069,7 +1135,7 @@ wpbot_test(
 		WPBot\Assistant\Plugin::instance()->register_routes();
 
 		$state = &wpbot_test_state();
-		wpbot_assert_same( 8, count( $state['routes'] ), 'eight routes registered' );
+		wpbot_assert_same( 14, count( $state['routes'] ), 'fourteen routes registered' );
 
 		$paths = array();
 		foreach ( $state['routes'] as $route ) {
@@ -1087,6 +1153,12 @@ wpbot_test(
 			'/posts/(?P<id>\d+) GET',
 			'/posts/(?P<id>\d+)/publish POST',
 			'/posts/(?P<id>\d+)/trash POST',
+			'/comments GET',
+			'/comments/(?P<id>\d+) GET',
+			'/comments/(?P<id>\d+)/approve POST',
+			'/comments/(?P<id>\d+)/spam POST',
+			'/comments/(?P<id>\d+)/trash POST',
+			'/events GET',
 		);
 
 		wpbot_assert_same( $expected, $paths, 'registered routes' );
@@ -1683,6 +1755,626 @@ wpbot_test(
 		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
 		wpbot_assert_same( 'page', $data['type'], 'page type in response' );
 		wpbot_assert_same( 'publish', $data['status'], 'page published' );
+	}
+);
+
+/* -------------------------------------------------------------------------
+ * Comments and events (T43+)
+ * ---------------------------------------------------------------------- */
+
+wpbot_test(
+	'T43 GET /comments requires moderate_comments and lists pending comments by default',
+	static function () {
+		wpbot_test_reset();
+		wpbot_test_set_user( wpbot_test_author_caps(), array( 'author' ), 'Author' );
+
+		list( $request, $result ) = wpbot_call_comments_list();
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_CAPABILITY_DENIED', 403 );
+		wpbot_assert_same( 'moderate_comments', $error['details']['capability'], 'denied capability' );
+
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post( array( 'post_status' => 'publish', 'post_title' => '季度更新' ) );
+		$now     = time();
+
+		$old_id = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_approved' => '0',
+				'comment_author'   => '旧评论',
+				'comment_content'  => '旧评论正文',
+				'comment_date_gmt' => gmdate( 'Y-m-d H:i:s', $now - 300 ),
+			)
+		);
+
+		$long_id = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'      => $post_id,
+				'comment_approved'     => '0',
+				'comment_author'       => 'Bob',
+				'comment_author_email' => 'bob@example.org',
+				'comment_content'      => str_repeat( '字', 620 ),
+				'comment_date_gmt'     => gmdate( 'Y-m-d H:i:s', $now - 120 ),
+			)
+		);
+
+		$new_id = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'      => $post_id,
+				'comment_approved'     => '0',
+				'comment_author'       => '访客A',
+				'comment_author_email' => 'alice@example.com',
+				'comment_content'      => '请问这句话是什么意思？',
+				'comment_date_gmt'     => gmdate( 'Y-m-d H:i:s', $now - 60 ),
+			)
+		);
+
+		$approved_id = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_approved' => '1',
+				'comment_content'  => '已批准',
+				'comment_date_gmt' => gmdate( 'Y-m-d H:i:s', $now - 200 ),
+			)
+		);
+
+		$spam_id = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_approved' => 'spam',
+				'comment_content'  => '垃圾',
+				'comment_date_gmt' => gmdate( 'Y-m-d H:i:s', $now - 100 ),
+			)
+		);
+
+		list( $request, $result ) = wpbot_call_comments_list();
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+
+		wpbot_assert_same( 3, count( $data['items'] ), 'default status=hold' );
+		wpbot_assert_same(
+			array( $new_id, $long_id, $old_id ),
+			array( $data['items'][0]['id'], $data['items'][1]['id'], $data['items'][2]['id'] ),
+			'items are ordered by comment_date_gmt DESC'
+		);
+		wpbot_assert_same( 1, $data['pagination']['page'], 'pagination page' );
+		wpbot_assert_same( WPBOT_DEFAULT_PER_PAGE, $data['pagination']['per_page'], 'pagination per_page default' );
+		wpbot_assert_same( 3, $data['pagination']['total'], 'pagination total' );
+		wpbot_assert_same( 1, $data['pagination']['total_pages'], 'pagination total_pages' );
+
+		$expected_fields = array( 'id', 'post_id', 'post_title', 'parent_id', 'author_name', 'author_email_masked', 'content', 'content_truncated', 'status', 'link', 'date_gmt', 'site_timezone' );
+		$item            = $data['items'][0];
+
+		wpbot_assert_same( $expected_fields, array_keys( $item ), 'comment payload fields' );
+		wpbot_assert_same( $new_id, $item['id'], 'comment id' );
+		wpbot_assert_same( $post_id, $item['post_id'], 'comment post_id' );
+		wpbot_assert_same( '季度更新', $item['post_title'], 'comment post_title' );
+		wpbot_assert_same( 0, $item['parent_id'], 'comment parent_id' );
+		wpbot_assert_same( '访客A', $item['author_name'], 'comment author_name' );
+		wpbot_assert_same( 'a***@example.com', $item['author_email_masked'], 'comment email is masked' );
+		wpbot_assert_same( '请问这句话是什么意思？', $item['content'], 'comment content' );
+		wpbot_assert_same( false, $item['content_truncated'], 'comment content_truncated' );
+		wpbot_assert_same( 'hold', $item['status'], 'comment status' );
+		wpbot_assert_same( 'https://example.com/?p=' . $post_id . '#comment-' . $new_id, $item['link'], 'comment link' );
+		wpbot_assert_same( gmdate( 'Y-m-d\TH:i:s\Z', $now - 60 ), $item['date_gmt'], 'comment date_gmt is UTC ISO-8601' );
+		wpbot_assert_same( 'Asia/Shanghai', $item['site_timezone'], 'comment site_timezone' );
+
+		$long_item = $data['items'][1];
+		wpbot_assert_same( $long_id, $long_item['id'], 'truncated comment id' );
+		wpbot_assert_same( WPBOT_COMMENT_MAX_CHARS, mb_strlen( $long_item['content'], 'UTF-8' ), 'comment content truncated to 500 characters' );
+		wpbot_assert_same( true, $long_item['content_truncated'], 'comment content_truncated flag' );
+		wpbot_assert_same( 'b***@example.org', $long_item['author_email_masked'], 'masked email keeps the domain' );
+		wpbot_assert_true( false === strpos( wp_json_encode( $long_item ), 'bob@example.org' ), 'original email must never appear' );
+
+		list( $request, $result ) = wpbot_call_comments_list( array( 'status' => 'approve' ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( array( $approved_id ), array_column( $data['items'], 'id' ), 'status=approve' );
+
+		list( $request, $result ) = wpbot_call_comments_list( array( 'status' => 'spam' ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( array( $spam_id ), array_column( $data['items'], 'id' ), 'status=spam' );
+
+		list( $request, $result ) = wpbot_call_comments_list( array( 'status' => 'trash' ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( array(), $data['items'], 'status=trash is empty' );
+
+		list( $request, $result ) = wpbot_call_comments_list( array( 'status' => 'all' ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 5, count( $data['items'] ), 'status=all includes every status' );
+
+		$other_post_id      = wpbot_test_add_post( array( 'post_status' => 'publish' ) );
+		$other_comment_id   = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'  => $other_post_id,
+				'comment_approved' => '0',
+				'comment_date_gmt' => gmdate( 'Y-m-d H:i:s', $now - 30 ),
+			)
+		);
+
+		list( $request, $result ) = wpbot_call_comments_list( array( 'post' => $post_id ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 3, count( $data['items'] ), 'post filter keeps the same-post comments' );
+
+		list( $request, $result ) = wpbot_call_comments_list( array( 'post' => $other_post_id ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( array( $other_comment_id ), array_column( $data['items'], 'id' ), 'post filter by another post' );
+
+		list( $request, $result ) = wpbot_call_comments_list(
+			array(
+				'post'     => $post_id,
+				'page'     => 2,
+				'per_page' => 1,
+			)
+		);
+		list( , $data ) = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( array( $long_id ), array_column( $data['items'], 'id' ), 'page=2 per_page=1' );
+		wpbot_assert_same( 3, $data['pagination']['total_pages'], 'total_pages for per_page=1' );
+
+		list( $request, $result ) = wpbot_call_comments_list( array( 'per_page' => 51 ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+		wpbot_assert_same( 'per_page', $error['details']['field'], 'per_page field' );
+		wpbot_assert_same( WPBOT_MAX_PER_PAGE, $error['details']['max'], 'per_page max' );
+
+		foreach ( array( 'page' => 0, 'per_page' => 0, 'post' => 0, 'status' => 'bogus' ) as $field => $value ) {
+			list( $request, $result ) = wpbot_call_comments_list( array( $field => $value ) );
+			list( , $error )          = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+			wpbot_assert_same( $field, $error['details']['field'], 'invalid query field ' . $field );
+		}
+
+		list( $request, $result ) = wpbot_call_comments_list( array( 'foo' => 'bar' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_UNKNOWN_FIELD', 400 );
+		wpbot_assert_same( 'foo', $error['details']['field'], 'unknown query field' );
+
+		list( $request, $result ) = wpbot_call_comments_list( array( '_fields' => 'id' ) );
+		wpbot_assert_success( $result, $request, 200 );
+	}
+);
+
+wpbot_test(
+	'T44 GET /comments/{id} returns the full Comment and 404s for invisible comments',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post( array( 'post_status' => 'publish', 'post_title' => '季度更新' ) );
+		$now     = time();
+
+		$comment_id = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'      => $post_id,
+				'comment_approved'     => '1',
+				'comment_author'       => '访客A',
+				'comment_author_email' => 'alice@example.com',
+				'comment_content'      => str_repeat( '字', 501 ),
+				'comment_parent'       => 0,
+				'comment_date_gmt'     => gmdate( 'Y-m-d H:i:s', $now - 60 ),
+			)
+		);
+
+		list( $request, $result ) = wpbot_call_comment_detail( $comment_id );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+
+		$expected_fields = array( 'id', 'post_id', 'post_title', 'parent_id', 'author_name', 'author_email_masked', 'content', 'content_truncated', 'status', 'link', 'date_gmt', 'site_timezone' );
+		wpbot_assert_same( $expected_fields, array_keys( $data ), 'detail payload fields' );
+		wpbot_assert_same( $comment_id, $data['id'], 'detail id' );
+		wpbot_assert_same( $post_id, $data['post_id'], 'detail post_id' );
+		wpbot_assert_same( '季度更新', $data['post_title'], 'detail post_title' );
+		wpbot_assert_same( 0, $data['parent_id'], 'detail parent_id' );
+		wpbot_assert_same( '访客A', $data['author_name'], 'detail author_name' );
+		wpbot_assert_same( 'a***@example.com', $data['author_email_masked'], 'detail masked email' );
+		wpbot_assert_same( WPBOT_COMMENT_MAX_CHARS, mb_strlen( $data['content'], 'UTF-8' ), 'detail content truncated at 500' );
+		wpbot_assert_same( true, $data['content_truncated'], 'detail content_truncated' );
+		wpbot_assert_same( 'approve', $data['status'], 'detail status' );
+		wpbot_assert_same( 'https://example.com/?p=' . $post_id . '#comment-' . $comment_id, $data['link'], 'detail link' );
+		wpbot_assert_same( gmdate( 'Y-m-d\TH:i:s\Z', $now - 60 ), $data['date_gmt'], 'detail date_gmt' );
+		wpbot_assert_same( 'Asia/Shanghai', $data['site_timezone'], 'detail site_timezone' );
+
+		list( $request, $result ) = wpbot_call_comment_detail( 9999 );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_OBJECT_NOT_FOUND', 404 );
+		wpbot_assert_same( 9999, $error['details']['comment_id'], 'missing comment_id' );
+
+		list( $request, $result ) = wpbot_call_comment_detail( 0 );
+		wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+
+		wpbot_test_set_user( wpbot_test_author_caps(), array( 'author' ), 'Author' );
+		list( $request, $result ) = wpbot_call_comment_detail( $comment_id );
+		wpbot_assert_error( $result, $request, 'WP_CAPABILITY_DENIED', 403 );
+	}
+);
+
+wpbot_test(
+	'T45 POST /comments/{id}/approve is idempotent and strictly validated',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id    = wpbot_test_add_post( array( 'post_status' => 'publish' ) );
+		$comment_id = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_approved' => '0',
+			)
+		);
+
+		list( $request, $result ) = wpbot_call_comment_action( $comment_id, 'approve', null, array( 'Idempotency-Key' => 't45-approve' ) );
+		list( $response, $data )  = wpbot_assert_success( $result, $request, 200 );
+
+		wpbot_assert_same( array( 'id', 'status', 'changed', 'date_gmt' ), array_keys( $data ), 'action result fields' );
+		wpbot_assert_same( $comment_id, $data['id'], 'approved comment id' );
+		wpbot_assert_same( 'approve', $data['status'], 'approve status' );
+		wpbot_assert_same( true, $data['changed'], 'changed=true on approval' );
+		wpbot_assert_true( 1 === preg_match( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $data['date_gmt'] ), 'date_gmt is ISO-8601 UTC' );
+		wpbot_assert_true( null === wpbot_header( $response, 'Idempotent-Replayed' ), 'first response is not a replay' );
+
+		$state = &wpbot_test_state();
+		wpbot_assert_same( array( array( $comment_id, 'approve' ) ), $state['comment_status_calls'], 'wp_set_comment_status called once' );
+		wpbot_assert_same( '1', $state['comments'][ $comment_id ]->comment_approved, 'stored status is approved' );
+
+		list( $request, $result ) = wpbot_call_comment_action( $comment_id, 'approve', null, array( 'Idempotency-Key' => 't45-approve' ) );
+		list( $response, $replay ) = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( wp_json_encode( $data ), wp_json_encode( $replay ), 'replayed body equals the first response' );
+		wpbot_assert_same( 'true', wpbot_header( $response, 'Idempotent-Replayed' ), 'Idempotent-Replayed header' );
+		wpbot_assert_same( 1, count( $state['comment_status_calls'] ), 'replay must not run wp_set_comment_status again' );
+
+		list( $request, $result ) = wpbot_call_comment_action( $comment_id, 'approve', array( 'bogus' => true ), array( 'Idempotency-Key' => 't45-approve' ) );
+		wpbot_assert_error( $result, $request, 'WP_IDEMPOTENCY_CONFLICT', 409 );
+		wpbot_assert_same( 1, count( $state['comment_status_calls'] ), 'conflict must not run wp_set_comment_status' );
+
+		list( $request, $result ) = wpbot_call_comment_action( $comment_id, 'approve', array( 'bogus' => true ), array( 'Idempotency-Key' => 't45-unknown-field' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_UNKNOWN_FIELD', 400 );
+		wpbot_assert_same( 'bogus', $error['details']['field'], 'unknown body field' );
+
+		list( $request, $result ) = wpbot_call_comment_action( $comment_id, 'approve' );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+		wpbot_assert_same( 'Idempotency-Key', $error['details']['field'], 'missing idempotency key' );
+
+		list( $request, $result ) = wpbot_call_comment_action( 9999, 'approve', null, array( 'Idempotency-Key' => 't45-missing' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_OBJECT_NOT_FOUND', 404 );
+		wpbot_assert_same( 9999, $error['details']['comment_id'], 'missing comment id detail' );
+
+		wpbot_test_set_user( wpbot_test_author_caps(), array( 'author' ), 'Author' );
+		list( $request, $result ) = wpbot_call_comment_action( $comment_id, 'approve', null, array( 'Idempotency-Key' => 't45-forbidden' ) );
+		wpbot_assert_error( $result, $request, 'WP_CAPABILITY_DENIED', 403 );
+	}
+);
+
+wpbot_test(
+	'T46 spam and trash change status once and report changed=false afterwards',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post( array( 'post_status' => 'publish' ) );
+
+		$spam_id = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_approved' => '0',
+			)
+		);
+
+		list( $request, $result ) = wpbot_call_comment_action( $spam_id, 'spam', null, array( 'Idempotency-Key' => 't46-spam' ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 'spam', $data['status'], 'spam status' );
+		wpbot_assert_same( true, $data['changed'], 'spam changed=true' );
+
+		list( $request, $result ) = wpbot_call_comment_action( $spam_id, 'spam', null, array( 'Idempotency-Key' => 't46-spam-again' ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 'spam', $data['status'], 'second spam status' );
+		wpbot_assert_same( false, $data['changed'], 'already spam reports changed=false' );
+
+		$state = &wpbot_test_state();
+		wpbot_assert_same( array( array( $spam_id, 'spam' ) ), $state['comment_status_calls'], 'spam write runs once' );
+		wpbot_assert_same( 'spam', $state['comments'][ $spam_id ]->comment_approved, 'stored spam status' );
+
+		$trash_id = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_approved' => '1',
+			)
+		);
+
+		list( $request, $result ) = wpbot_call_comment_action( $trash_id, 'trash', null, array( 'Idempotency-Key' => 't46-trash' ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 'trash', $data['status'], 'trash status' );
+		wpbot_assert_same( true, $data['changed'], 'trash changed=true' );
+
+		list( $request, $result ) = wpbot_call_comment_action( $trash_id, 'trash', null, array( 'Idempotency-Key' => 't46-trash-again' ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( false, $data['changed'], 'already trashed reports changed=false' );
+		wpbot_assert_same( 'trash', $state['comments'][ $trash_id ]->comment_approved, 'stored trash status' );
+		wpbot_assert_same( 2, count( $state['comment_status_calls'] ), 'only spam and trash writes ran' );
+
+		$fail_id                     = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_approved' => '0',
+			)
+		);
+		$state['comment_status_fail'] = true;
+
+		list( $request, $result ) = wpbot_call_comment_action( $fail_id, 'approve', null, array( 'Idempotency-Key' => 't46-fail' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_UPSTREAM_ERROR', 502 );
+		wpbot_assert_same( true, $error['retryable'], 'upstream error is retryable' );
+		wpbot_assert_same( '0', $state['comments'][ $fail_id ]->comment_approved, 'failed write leaves the comment untouched' );
+
+		$state['comment_status_fail'] = false;
+		list( $request, $result ) = wpbot_call_comment_action( $fail_id, 'approve', null, array( 'Idempotency-Key' => 't46-fail' ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( true, $data['changed'], 'failed attempt is not stored, retry with the same key succeeds' );
+	}
+);
+
+wpbot_test(
+	'T47 GET /events requires a content capability and uses a 24h window',
+	static function () {
+		wpbot_test_reset();
+		wpbot_test_logout();
+
+		list( $request, $result ) = wpbot_call_events();
+		wpbot_assert_error( $result, $request, 'WP_AUTH_FAILED', 401 );
+
+		wpbot_test_set_user( wpbot_test_subscriber_caps(), array( 'subscriber' ), 'Subscriber' );
+		list( $request, $result ) = wpbot_call_events();
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_CAPABILITY_DENIED', 403 );
+		wpbot_assert_same( 'edit_posts', $error['details']['capability'], 'events denied capability' );
+
+		wpbot_editor_session();
+
+		$now     = time();
+		$post_id = wpbot_test_add_post(
+			array(
+				'post_status'       => 'publish',
+				'post_title'        => '最近更新',
+				'post_modified'     => gmdate( 'Y-m-d H:i:s', $now - 60 ),
+				'post_modified_gmt' => gmdate( 'Y-m-d H:i:s', $now - 60 ),
+			)
+		);
+
+		$old_comment_id = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_approved' => '0',
+				'comment_author'   => '旧访客',
+				'comment_date_gmt' => gmdate( 'Y-m-d H:i:s', $now - 90000 ),
+			)
+		);
+
+		$recent_comment_id = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_approved' => '0',
+				'comment_author'   => '访客A',
+				'comment_date_gmt' => gmdate( 'Y-m-d H:i:s', $now - 120 ),
+			)
+		);
+
+		$approved_comment_id = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_approved' => '1',
+				'comment_author'   => '已批准访客',
+				'comment_date_gmt' => gmdate( 'Y-m-d H:i:s', $now - 90 ),
+			)
+		);
+
+		list( $request, $result ) = wpbot_call_events();
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+
+		wpbot_assert_same( 2, count( $data['items'] ), 'only events inside the 24h window are returned' );
+		wpbot_assert_same( array( 'event_id', 'type', 'object', 'summary', 'occurred_at' ), array_keys( $data['items'][0] ), 'event fields' );
+
+		$comment_event = $data['items'][0];
+		wpbot_assert_same( 'comment.pending', $comment_event['type'], 'comment event type' );
+		wpbot_assert_same( 'comment', $comment_event['object']['type'], 'comment object type' );
+		wpbot_assert_same( $recent_comment_id, $comment_event['object']['id'], 'comment object id' );
+		wpbot_assert_same( $post_id, $comment_event['object']['post_id'], 'comment object post_id' );
+		wpbot_assert_same( '新评论待审核：访客A', $comment_event['summary'], 'comment event summary' );
+		wpbot_assert_same( gmdate( 'Y-m-d\TH:i:s\Z', $now - 120 ), $comment_event['occurred_at'], 'comment occurred_at' );
+		wpbot_assert_true( 1 === preg_match( '/^evt_[0-9a-f]{32}$/', $comment_event['event_id'] ), 'event_id format' );
+		wpbot_assert_same(
+			'evt_' . substr( sha1( 'comment.pending|' . $recent_comment_id . '|' . $comment_event['occurred_at'] ), 0, 32 ),
+			$comment_event['event_id'],
+			'comment event_id is recomputable'
+		);
+
+		$post_event = $data['items'][1];
+		wpbot_assert_same( 'post.updated', $post_event['type'], 'post event type' );
+		wpbot_assert_same( 'post', $post_event['object']['type'], 'post object type' );
+		wpbot_assert_same( $post_id, $post_event['object']['id'], 'post object id' );
+		wpbot_assert_no_key( $post_event['object'], 'post_id', 'post events have no post_id' );
+		wpbot_assert_same( '最近更新', $post_event['summary'], 'post event summary' );
+		wpbot_assert_same( gmdate( 'Y-m-d\TH:i:s\Z', $now - 60 ), $post_event['occurred_at'], 'post occurred_at' );
+		wpbot_assert_same(
+			'evt_' . substr( sha1( 'post.updated|' . $post_id . '|' . $post_event['occurred_at'] ), 0, 32 ),
+			$post_event['event_id'],
+			'post event_id is recomputable'
+		);
+
+		$event_ids = array_column( $data['items'], 'event_id' );
+		wpbot_assert_true( ! in_array( 'evt_' . substr( sha1( 'comment.pending|' . $old_comment_id . '|' . gmdate( 'Y-m-d\TH:i:s\Z', $now - 90000 ) ), 0, 32 ), $event_ids, true ), 'events older than the window are excluded' );
+		wpbot_assert_true( ! in_array( 'evt_' . substr( sha1( 'comment.pending|' . $approved_comment_id . '|' . gmdate( 'Y-m-d\TH:i:s\Z', $now - 90 ) ), 0, 32 ), $event_ids, true ), 'approved comments do not produce comment.pending' );
+		wpbot_assert_same( $post_event['occurred_at'], $data['next_since'], 'next_since is the last occurred_at' );
+
+		$future_since = gmdate( 'Y-m-d\TH:i:s\Z', $now + 3600 );
+		list( $request, $result ) = wpbot_call_events( array( 'since' => $future_since ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( array(), $data['items'], 'future since returns an empty batch' );
+		wpbot_assert_same( $future_since, $data['next_since'], 'empty batch echoes the requested since' );
+
+		$old_since = gmdate( 'Y-m-d\TH:i:s\Z', $now - 172800 );
+		list( $request, $result ) = wpbot_call_events( array( 'since' => $old_since ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 2, count( $data['items'] ), 'since older than the window is clamped, not returned' );
+		wpbot_assert_true( $data['next_since'] !== $old_since, 'next_since never moves before the window start' );
+	}
+);
+
+wpbot_test(
+	'T48 GET /events filters types, keeps event ids stable and advances next_since',
+	static function () {
+		wpbot_editor_session();
+
+		$now = time();
+
+		$post_a = wpbot_test_add_post(
+			array(
+				'post_status'       => 'publish',
+				'post_title'        => '文章A',
+				'post_modified'     => gmdate( 'Y-m-d H:i:s', $now - 200 ),
+				'post_modified_gmt' => gmdate( 'Y-m-d H:i:s', $now - 200 ),
+			)
+		);
+
+		$comment_id = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'  => $post_a,
+				'comment_approved' => '0',
+				'comment_author'   => '访客A',
+				'comment_date_gmt' => gmdate( 'Y-m-d H:i:s', $now - 150 ),
+			)
+		);
+
+		$long_title = str_repeat( '长', 150 );
+		$post_b     = wpbot_test_add_post(
+			array(
+				'post_status'       => 'publish',
+				'post_title'        => $long_title,
+				'post_modified'     => gmdate( 'Y-m-d H:i:s', $now - 100 ),
+				'post_modified_gmt' => gmdate( 'Y-m-d H:i:s', $now - 100 ),
+			)
+		);
+
+		wpbot_test_add_post(
+			array(
+				'post_type'         => 'page',
+				'post_status'       => 'publish',
+				'post_title'        => '页面变更',
+				'post_modified'     => gmdate( 'Y-m-d H:i:s', $now - 90 ),
+				'post_modified_gmt' => gmdate( 'Y-m-d H:i:s', $now - 90 ),
+			)
+		);
+
+		list( $request, $result ) = wpbot_call_events();
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+
+		wpbot_assert_same( 3, count( $data['items'] ), 'all visible events' );
+		wpbot_assert_same( array( 'post.updated', 'comment.pending', 'post.updated' ), array_column( $data['items'], 'type' ), 'events are sorted by occurred_at ASC' );
+		wpbot_assert_same( $post_a, $data['items'][0]['object']['id'], 'oldest event first' );
+		wpbot_assert_same( mb_substr( $long_title, 0, WPBOT_EVENTS_SUMMARY_MAX_CHARS, 'UTF-8' ), $data['items'][2]['summary'], 'post summary truncated at 100 characters' );
+		wpbot_assert_same( WPBOT_EVENTS_SUMMARY_MAX_CHARS, mb_strlen( $data['items'][2]['summary'], 'UTF-8' ), 'post summary length' );
+
+		$replayed = wpbot_call_events();
+		list( , $replayed_data ) = wpbot_assert_success( $replayed[1], $replayed[0], 200 );
+		wpbot_assert_same( wp_json_encode( $data ), wp_json_encode( $replayed_data ), 'repeated polling returns identical event ids' );
+
+		list( $request, $result ) = wpbot_call_events( array( 'limit' => 1 ) );
+		list( , $first_page )     = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 1, count( $first_page['items'] ), 'limit=1 returns one event' );
+		wpbot_assert_same( $post_a, $first_page['items'][0]['object']['id'], 'limit keeps the oldest event' );
+		wpbot_assert_same( $first_page['items'][0]['occurred_at'], $first_page['next_since'], 'next_since advances to the last returned event' );
+
+		list( $request, $result ) = wpbot_call_events(
+			array(
+				'since' => $first_page['next_since'],
+				'limit' => 2,
+			)
+		);
+		list( , $second_page ) = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( array( 'comment.pending', 'post.updated' ), array_column( $second_page['items'], 'type' ), 'since is exclusive and advances the cursor' );
+		wpbot_assert_same( $comment_id, $second_page['items'][0]['object']['id'], 'second page starts after the cursor' );
+		wpbot_assert_same( $post_b, $second_page['items'][1]['object']['id'], 'second page contains the later post' );
+
+		list( $request, $result ) = wpbot_call_events( array( 'types' => 'comment.pending' ) );
+		list( , $only_comments )  = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( array( 'comment.pending' ), array_column( $only_comments['items'], 'type' ), 'types=comment.pending' );
+
+		list( $request, $result ) = wpbot_call_events( array( 'types' => 'post.updated' ) );
+		list( , $only_posts )     = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( array( 'post.updated', 'post.updated' ), array_column( $only_posts['items'], 'type' ), 'types=post.updated' );
+
+		list( $request, $result ) = wpbot_call_events( array( 'types' => 'comment.pending,post.updated' ) );
+		list( , $both )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 3, count( $both['items'] ), 'types accepts the documented whitelist' );
+
+		list( $request, $result ) = wpbot_call_events( array( 'types' => 'site.health' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+		wpbot_assert_same( 'types', $error['details']['field'], 'unsupported event type' );
+
+		list( $request, $result ) = wpbot_call_events( array( 'types' => 'comment.pending,unknown.type' ) );
+		wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+
+		list( $request, $result ) = wpbot_call_events( array( 'since' => 'not-a-date' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+		wpbot_assert_same( 'since', $error['details']['field'], 'invalid since field' );
+
+		list( $request, $result ) = wpbot_call_events( array( 'since' => '2026-13-01T00:00:00Z' ) );
+		wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+
+		foreach ( array( 0, 101 ) as $invalid_limit ) {
+			list( $request, $result ) = wpbot_call_events( array( 'limit' => $invalid_limit ) );
+			list( , $error )          = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+			wpbot_assert_same( 'limit', $error['details']['field'], 'invalid limit field' );
+			wpbot_assert_same( WPBOT_EVENTS_MAX_LIMIT, $error['details']['max'], 'limit max detail' );
+		}
+
+		list( $request, $result ) = wpbot_call_events( array( 'limit' => 100 ) );
+		wpbot_assert_success( $result, $request, 200 );
+	}
+);
+
+wpbot_test(
+	'T49 GET /events only surfaces events the current user may act on',
+	static function () {
+		wpbot_test_reset();
+		wpbot_test_set_user( wpbot_test_author_caps(), array( 'author' ), 'Author' );
+
+		$now = time();
+
+		$own_post = wpbot_test_add_post(
+			array(
+				'post_author'       => 7,
+				'post_status'       => 'publish',
+				'post_title'        => '自己的文章',
+				'post_modified'     => gmdate( 'Y-m-d H:i:s', $now - 120 ),
+				'post_modified_gmt' => gmdate( 'Y-m-d H:i:s', $now - 120 ),
+			)
+		);
+
+		wpbot_test_add_post(
+			array(
+				'post_author'       => 99,
+				'post_status'       => 'publish',
+				'post_title'        => '别人的文章',
+				'post_modified'     => gmdate( 'Y-m-d H:i:s', $now - 110 ),
+				'post_modified_gmt' => gmdate( 'Y-m-d H:i:s', $now - 110 ),
+			)
+		);
+
+		$comment_id = wpbot_test_add_comment(
+			array(
+				'comment_post_ID'  => $own_post,
+				'comment_approved' => '0',
+				'comment_date_gmt' => gmdate( 'Y-m-d H:i:s', $now - 100 ),
+			)
+		);
+
+		list( $request, $result ) = wpbot_call_events();
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 1, count( $data['items'] ), 'author sees only their own editable post' );
+		wpbot_assert_same( 'post.updated', $data['items'][0]['type'], 'author does not get comment events without moderate_comments' );
+		wpbot_assert_same( $own_post, $data['items'][0]['object']['id'], 'own post id' );
+
+		wpbot_test_set_user( array( 'moderate_comments' => true ), array( 'reviewer' ), 'Reviewer' );
+		list( $request, $result ) = wpbot_call_events();
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 1, count( $data['items'] ), 'reviewer sees only comment events' );
+		wpbot_assert_same( 'comment.pending', $data['items'][0]['type'], 'reviewer comment event' );
+		wpbot_assert_same( $comment_id, $data['items'][0]['object']['id'], 'reviewer comment id' );
+
+		wpbot_test_set_user( wpbot_test_editor_caps(), array( 'editor' ), 'Bot Editor' );
+		list( $request, $result ) = wpbot_call_events();
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 3, count( $data['items'] ), 'editor sees comments and all editable posts' );
+		wpbot_assert_same( 2, count( array_filter( $data['items'], static function ( $event ) {
+			return 'post.updated' === $event['type'];
+		} ) ), 'editor sees foreign posts too' );
 	}
 );
 

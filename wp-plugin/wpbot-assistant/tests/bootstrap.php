@@ -726,6 +726,66 @@ class WP_Post {
 }
 
 /**
+ * WP_Comment stand-in.
+ */
+class WP_Comment {
+
+	/** @var int */
+	public $comment_ID = 0;
+
+	/** @var int */
+	public $comment_post_ID = 0;
+
+	/** @var string */
+	public $comment_author = '';
+
+	/** @var string */
+	public $comment_author_email = '';
+
+	/** @var string */
+	public $comment_author_url = '';
+
+	/** @var string */
+	public $comment_author_IP = '';
+
+	/** @var string */
+	public $comment_date = '';
+
+	/** @var string */
+	public $comment_date_gmt = '';
+
+	/** @var string */
+	public $comment_content = '';
+
+	/** @var int */
+	public $comment_karma = 0;
+
+	/** @var string */
+	public $comment_approved = '1';
+
+	/** @var string */
+	public $comment_agent = '';
+
+	/** @var string */
+	public $comment_type = 'comment';
+
+	/** @var int */
+	public $comment_parent = 0;
+
+	/** @var int */
+	public $user_id = 0;
+
+	/**
+	 * @param array $data Properties.
+	 */
+	public function __construct( array $data = array() ) {
+		foreach ( $data as $key => $value ) {
+			$this->$key = $value;
+		}
+	}
+}
+
+/**
  * WP_Term stand-in.
  */
 class WP_Term {
@@ -797,6 +857,9 @@ class WP_Query {
 				if ( false === stripos( $haystack, $search ) ) {
 					continue;
 				}
+			}
+			if ( ! empty( $args['date_query'] ) && ! wpbot_test_date_query_matches( (string) $post->post_modified_gmt, $args['date_query'], 'post_modified_gmt' ) ) {
+				continue;
 			}
 			$filtered[] = $post;
 		}
@@ -885,6 +948,10 @@ function wpbot_test_state_defaults() {
 		),
 		'posts'            => array(),
 		'next_post_id'     => 1,
+		'comments'         => array(),
+		'next_comment_id'  => 1,
+		'comment_status_calls' => array(),
+		'comment_status_fail'  => false,
 		'terms'            => array(),
 		'term_names'       => array(),
 		'options'          => array(
@@ -1057,6 +1124,139 @@ function wpbot_test_post_count() {
 	$state = &wpbot_test_state();
 
 	return count( $state['posts'] );
+}
+
+/**
+ * Add a comment to the fake database.
+ *
+ * @param array $args Comment overrides.
+ * @return int Comment id.
+ */
+function wpbot_test_add_comment( array $args = array() ) {
+	$state = &wpbot_test_state();
+
+	$id = isset( $args['comment_ID'] ) ? (int) $args['comment_ID'] : $state['next_comment_id'];
+	if ( $id >= $state['next_comment_id'] ) {
+		$state['next_comment_id'] = $id + 1;
+	}
+
+	$now_gmt = isset( $args['comment_date_gmt'] ) ? (string) $args['comment_date_gmt'] : gmdate( 'Y-m-d H:i:s' );
+	$now     = isset( $args['comment_date'] ) ? (string) $args['comment_date'] : date( 'Y-m-d H:i:s' );
+
+	$defaults = array(
+		'comment_ID'           => $id,
+		'comment_post_ID'      => 1,
+		'comment_author'       => '访客A',
+		'comment_author_email' => 'alice@example.com',
+		'comment_author_url'   => '',
+		'comment_author_IP'    => '203.0.113.9',
+		'comment_date'         => $now,
+		'comment_date_gmt'     => $now_gmt,
+		'comment_content'      => '请问这句话是什么意思？',
+		'comment_karma'        => 0,
+		'comment_approved'     => '1',
+		'comment_agent'        => '',
+		'comment_type'         => 'comment',
+		'comment_parent'       => 0,
+		'user_id'              => 0,
+	);
+
+	$comment      = new WP_Comment( array_merge( $defaults, $args ) );
+	$comment->comment_ID = $id;
+
+	$state['comments'][ $id ] = $comment;
+
+	return $id;
+}
+
+/**
+ * @return int
+ */
+function wpbot_test_comment_count() {
+	$state = &wpbot_test_state();
+
+	return count( $state['comments'] );
+}
+
+/**
+ * Normalise comment_approved the way the plugin does.
+ *
+ * @param mixed $approved Raw comment_approved value.
+ * @return string hold|approve|spam|trash.
+ */
+function wpbot_test_comment_status( $approved ) {
+	$approved = (string) $approved;
+
+	if ( '1' === $approved || 'approve' === $approved ) {
+		return 'approve';
+	}
+	if ( 'spam' === $approved ) {
+		return 'spam';
+	}
+	if ( 'trash' === $approved || 'post-trashed' === $approved ) {
+		return 'trash';
+	}
+
+	return 'hold';
+}
+
+/**
+ * Evaluate a WP_Date_Query-style clause list against a MySQL GMT value.
+ *
+ * Only the subset used by the plugin is supported: after/before with an
+ * optional inclusive flag, column defaulting to the provided one.
+ *
+ * @param string $value      MySQL GMT datetime of the object.
+ * @param mixed  $date_query Date query clauses.
+ * @param string $column     Default column name.
+ * @return bool
+ */
+function wpbot_test_date_query_matches( $value, $date_query, $column ) {
+	if ( empty( $date_query ) || ! is_array( $date_query ) ) {
+		return true;
+	}
+
+	$clauses = isset( $date_query[0] ) && is_array( $date_query[0] ) ? $date_query : array( $date_query );
+
+	$time = strtotime( (string) $value . ' UTC' );
+	if ( false === $time ) {
+		return false;
+	}
+
+	foreach ( $clauses as $clause ) {
+		if ( ! is_array( $clause ) ) {
+			continue;
+		}
+
+		$clause_column = isset( $clause['column'] ) ? (string) $clause['column'] : (string) $column;
+		if ( 'post_modified_gmt' !== $clause_column && 'comment_date_gmt' !== $clause_column ) {
+			continue;
+		}
+
+		$inclusive = ! empty( $clause['inclusive'] );
+
+		if ( isset( $clause['after'] ) ) {
+			$after = strtotime( (string) $clause['after'] . ' UTC' );
+			if ( false === $after ) {
+				return false;
+			}
+			if ( $inclusive ? $time < $after : $time <= $after ) {
+				return false;
+			}
+		}
+
+		if ( isset( $clause['before'] ) ) {
+			$before = strtotime( (string) $clause['before'] . ' UTC' );
+			if ( false === $before ) {
+				return false;
+			}
+			if ( $inclusive ? $time > $before : $time >= $before ) {
+				return false;
+			}
+		}
+	}
+
+	return true;
 }
 
 /**
@@ -1340,6 +1540,237 @@ function get_post( $post = null ) {
 	$id = (int) $post;
 
 	return isset( $state['posts'][ $id ] ) ? $state['posts'][ $id ] : null;
+}
+
+/**
+ * @param mixed $comment Comment object or id.
+ * @return WP_Comment|null
+ */
+function get_comment( $comment = null ) {
+	$state = &wpbot_test_state();
+
+	if ( $comment instanceof WP_Comment ) {
+		$comment = $comment->comment_ID;
+	} elseif ( is_object( $comment ) && isset( $comment->comment_ID ) ) {
+		$comment = $comment->comment_ID;
+	}
+
+	if ( ! is_numeric( $comment ) ) {
+		return null;
+	}
+
+	$id = (int) $comment;
+
+	return isset( $state['comments'][ $id ] ) ? $state['comments'][ $id ] : null;
+}
+
+/**
+ * Minimal get_comments() replica: status/post/type/date/order/pagination.
+ *
+ * @param array|string $args Query args.
+ * @return array|int
+ */
+function get_comments( $args = array() ) {
+	$state = &wpbot_test_state();
+	$args  = is_array( $args ) ? $args : array();
+
+	$number = isset( $args['number'] ) ? (int) $args['number'] : 0;
+	$offset = isset( $args['offset'] ) ? (int) $args['offset'] : 0;
+	$count  = ! empty( $args['count'] );
+
+	$status_arg = isset( $args['status'] ) ? $args['status'] : 'all';
+	$statuses   = is_array( $status_arg )
+		? array_map( 'strval', $status_arg )
+		: preg_split( '/[\s,]+/', (string) $status_arg, -1, PREG_SPLIT_NO_EMPTY );
+	if ( empty( $statuses ) ) {
+		$statuses = array( 'all' );
+	}
+
+	$filtered = array();
+	foreach ( $state['comments'] as $comment ) {
+		if ( ! empty( $args['post_id'] ) && (int) $comment->comment_post_ID !== (int) $args['post_id'] ) {
+			continue;
+		}
+
+		if ( isset( $args['type'] ) && 'comment' === $args['type'] ) {
+			if ( ! in_array( (string) $comment->comment_type, array( '', 'comment' ), true ) ) {
+				continue;
+			}
+		}
+
+		if ( ! in_array( 'any', $statuses, true ) ) {
+			$status  = wpbot_test_comment_status( $comment->comment_approved );
+			$matched = false;
+			foreach ( $statuses as $candidate ) {
+				if ( 'all' === $candidate && in_array( $status, array( 'approve', 'hold' ), true ) ) {
+					$matched = true;
+				} elseif ( $candidate === $status ) {
+					$matched = true;
+				}
+			}
+			if ( ! $matched ) {
+				continue;
+			}
+		}
+
+		if ( ! empty( $args['date_query'] ) && ! wpbot_test_date_query_matches( (string) $comment->comment_date_gmt, $args['date_query'], 'comment_date_gmt' ) ) {
+			continue;
+		}
+
+		$filtered[] = $comment;
+	}
+
+	$orderby = isset( $args['orderby'] ) ? (string) $args['orderby'] : 'comment_date_gmt';
+	$order   = isset( $args['order'] ) && 'ASC' === strtoupper( (string) $args['order'] ) ? 'ASC' : 'DESC';
+
+	usort(
+		$filtered,
+		static function ( $left, $right ) use ( $orderby, $order ) {
+			if ( 'comment_ID' === $orderby ) {
+				$left_value  = (int) $left->comment_ID;
+				$right_value = (int) $right->comment_ID;
+			} else {
+				$left_value  = (int) strtotime( (string) $left->comment_date_gmt . ' UTC' );
+				$right_value = (int) strtotime( (string) $right->comment_date_gmt . ' UTC' );
+				if ( $left_value === $right_value ) {
+					$left_value  = (int) $left->comment_ID;
+					$right_value = (int) $right->comment_ID;
+				}
+			}
+
+			$comparison = $left_value <=> $right_value;
+
+			return 'ASC' === $order ? $comparison : -$comparison;
+		}
+	);
+
+	if ( $count ) {
+		return count( $filtered );
+	}
+
+	return array_slice( $filtered, $offset, $number > 0 ? $number : null );
+}
+
+/**
+ * @param int        $comment_id   Comment id.
+ * @param string     $comment_status Target status.
+ * @param bool|string $wp_error     Unused; failures always return WP_Error in this stub.
+ * @return bool|WP_Error
+ */
+function wp_set_comment_status( $comment_id, $comment_status, $wp_error = false ) {
+	$state = &wpbot_test_state();
+
+	$state['comment_status_calls'][] = array( (int) $comment_id, (string) $comment_status );
+
+	if ( ! empty( $state['comment_status_fail'] ) ) {
+		return new WP_Error( 'db_update_error', '模拟评论状态写入失败' );
+	}
+
+	$comment = get_comment( $comment_id );
+	if ( ! is_object( $comment ) ) {
+		return new WP_Error( 'invalid_comment', '评论不存在' );
+	}
+
+	switch ( (string) $comment_status ) {
+		case 'approve':
+			$comment->comment_approved = '1';
+			break;
+		case 'hold':
+			$comment->comment_approved = '0';
+			break;
+		case 'spam':
+			$comment->comment_approved = 'spam';
+			break;
+		case 'trash':
+			$comment->comment_approved = 'trash';
+			break;
+		default:
+			return new WP_Error( 'invalid_comment_status', '未知评论状态' );
+	}
+
+	return true;
+}
+
+/**
+ * @param mixed $comment Comment object or id.
+ * @param array $args    Unused.
+ * @return string|false
+ */
+function get_comment_link( $comment = null, $args = array() ) {
+	$comment = get_comment( $comment );
+
+	if ( ! is_object( $comment ) ) {
+		return false;
+	}
+
+	return 'https://example.com/?p=' . (int) $comment->comment_post_ID . '#comment-' . (int) $comment->comment_ID;
+}
+
+/**
+ * @param string $format  Date format.
+ * @param mixed  $comment Comment object or id.
+ * @return string|false
+ */
+function get_comment_date( $format = '', $comment = null ) {
+	$comment = get_comment( $comment );
+
+	if ( ! is_object( $comment ) ) {
+		return false;
+	}
+
+	$format    = '' === (string) $format ? 'Y-m-d' : (string) $format;
+	$timestamp = strtotime( (string) $comment->comment_date );
+
+	return false === $timestamp ? '' : date( $format, $timestamp );
+}
+
+/**
+ * @param mixed $post Post object or id.
+ * @return string
+ */
+function get_the_title( $post = 0 ) {
+	if ( is_object( $post ) && isset( $post->post_title ) ) {
+		return (string) $post->post_title;
+	}
+
+	$post = get_post( $post );
+
+	return is_object( $post ) && isset( $post->post_title ) ? (string) $post->post_title : '';
+}
+
+/**
+ * get_posts() replica. Applies the extra `perm=editable` object check that
+ * get_posts()/WP_Query would enforce through capabilities on a real site.
+ *
+ * @param array $args Query args.
+ * @return WP_Post[]
+ */
+function get_posts( $args = array() ) {
+	$args = is_array( $args ) ? $args : array();
+
+	$query = new WP_Query( $args );
+	$posts = is_array( $query->posts ) ? $query->posts : array();
+
+	if ( isset( $args['perm'] ) && 'editable' === $args['perm'] ) {
+		$posts = array_values(
+			array_filter(
+				$posts,
+				static function ( $post ) {
+					if ( ! is_object( $post ) || ! isset( $post->ID ) ) {
+						return false;
+					}
+					$post_type = get_post_type_object( isset( $post->post_type ) ? (string) $post->post_type : 'post' );
+					$capability = is_object( $post_type ) && isset( $post_type->cap->edit_post )
+						? (string) $post_type->cap->edit_post
+						: 'edit_post';
+
+					return current_user_can( $capability, (int) $post->ID );
+				}
+			)
+		);
+	}
+
+	return $posts;
 }
 
 /**

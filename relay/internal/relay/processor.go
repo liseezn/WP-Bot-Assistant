@@ -144,6 +144,8 @@ func (p *Processor) process(
 		return p.handleConfirm(ctx, cmd, site, principal, requestID)
 	case cmdCancel:
 		return p.handleCancel(ctx, cmd, site, principal, requestID)
+	case cmdApprove, cmdSpam, cmdCommentTrash:
+		return p.handleCommentPropose(ctx, cmd, site, principal, requestID)
 	}
 	siteNote := ""
 	if len(sites) > 1 {
@@ -255,6 +257,26 @@ func (p *Processor) dispatch(
 			return nil, errorCodeOf(err, "SITE_UNREACHABLE"), err
 		}
 		return splitSegments(renderCapabilities(site.Name, caps)), "", nil
+
+	case cmdComments:
+		perPage := 5
+		if p.cfg.WPPerPageMax < perPage {
+			perPage = p.cfg.WPPerPageMax
+		}
+		list, err := client.ListComments(ctx, wpclient.ListCommentsParams{
+			Status: "hold", Page: 1, PerPage: perPage,
+		})
+		if err != nil {
+			return nil, errorCodeOf(err, "SITE_UNREACHABLE"), err
+		}
+		return splitSegments(renderComments(site.Name, list)), "", nil
+
+	case cmdComment:
+		comment, err := client.GetComment(ctx, cmd.commentID)
+		if err != nil {
+			return nil, errorCodeOf(err, "SITE_UNREACHABLE"), err
+		}
+		return splitSegments(renderComment(site.Name, comment)), "", nil
 
 	default:
 		return nil, "INPUT_INVALID_TYPE", errors.New("relay: unsupported command")

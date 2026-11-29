@@ -20,6 +20,11 @@ func helpText() string {
 		"能力 — 查看当前账号权限",
 		"发布 <ID> — 发起发布确认（高风险动作）",
 		"删除 <ID> — 发起移入回收站确认（高风险动作）",
+		"待审评论 — 列出待审核评论",
+		"评论 <ID> — 查看评论详情",
+		"批准 <ID> — 发起批准评论确认",
+		"垃圾 <ID> — 发起标记垃圾评论确认",
+		"删除评论 <ID> — 发起删除评论确认",
 		"确认 <确认码> — 执行待确认操作",
 		"取消 <确认码> — 放弃待确认操作",
 		"帮助 — 显示本说明",
@@ -27,7 +32,7 @@ func helpText() string {
 }
 
 func writeBlockedText() string {
-	return "评论审核等写操作尚未开放（需要确认状态机与插件端点继续补齐）。\n当前可用的写操作只有「发布 <ID>」与「删除 <ID>」。"
+	return "「更新/修改」类写操作尚未开放。\n当前可用的写操作：发布 <ID>、删除 <ID>（文章移入回收站）、批准 <ID>、垃圾 <ID>、删除评论 <ID>。"
 }
 
 func emptyText() string {
@@ -58,8 +63,57 @@ func actionLabel(action string) string {
 		return "发布文章"
 	case "post.trash":
 		return "移入回收站"
+	case "comment.approve":
+		return "批准评论"
+	case "comment.spam":
+		return "标记垃圾评论"
+	case "comment.trash":
+		return "删除（回收）评论"
 	default:
 		return action
+	}
+}
+
+func renderComments(name string, list wpclient.CommentList) string {
+	if len(list.Items) == 0 {
+		return fmt.Sprintf("%s当前没有待审核评论。", siteLine(name))
+	}
+	lines := []string{fmt.Sprintf("%s待审核评论（共 %d 条）：", siteLine(name), list.Pagination.Total)}
+	for i, item := range list.Items {
+		lines = append(lines, fmt.Sprintf("%d. #%d %s：%s（《%s》）",
+			i+1, item.ID, truncateRunes(item.AuthorName, 20),
+			truncateRunes(item.Content, 60), truncateRunes(item.PostTitle, 30)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func renderComment(name string, comment wpclient.Comment) string {
+	lines := []string{
+		fmt.Sprintf("评论 #%d", comment.ID),
+		fmt.Sprintf("站点：%s", siteLine(name)),
+		fmt.Sprintf("文章：%s", truncateRunes(comment.PostTitle, 60)),
+		fmt.Sprintf("作者：%s（%s）", truncateRunes(comment.AuthorName, 30), comment.AuthorEmailMasked),
+		fmt.Sprintf("状态：%s", commentStatusLabel(comment.Status)),
+		fmt.Sprintf("时间：%s", displayTime(comment.DateGMT)),
+	}
+	if comment.Content != "" {
+		lines = append(lines, "内容："+truncateRunes(comment.Content, 200))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func commentStatusLabel(status string) string {
+	switch status {
+	case "hold":
+		return "待审核"
+	case "approve":
+		return "已批准"
+	case "spam":
+		return "垃圾评论"
+	case "trash":
+		return "回收站"
+	default:
+		return status
 	}
 }
 

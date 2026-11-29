@@ -149,6 +149,7 @@
 | `CONFIRMATION_TTL_SECONDS` | int（秒） | 否 | `300` | 否 | 建议 60 至 900。过长给重放留窗口；过短让用户来不及确认，产生大量 `CONFIRM_EXPIRED` |
 | `TASK_MAX_ATTEMPTS` | int | 否 | `5` | 否 | 建议 1 至 10。只对网络超时、限流与临时 5xx 计数；过大放大写操作重复风险；过小让可恢复错误直接失败 |
 | `TASK_BACKOFF_BASE_MS` | int（毫秒） | 否 | `2000` | 否 | 指数退避基数，必须带随机抖动并遵守 `Retry-After`。过小形成重试风暴；过大拖长恢复时间 |
+| `SITE_EVENTS_POLL_SECONDS` | int（秒） | 否 | `60` | 否 | 站点事件轮询间隔，取值 10 至 3600。过小增加站点负载与限流风险；过大放大事件延迟；单实例顺序轮询，间隔与站点数共同决定一轮耗时 |
 | `DEDUP_RETENTION_HOURS` | int（小时） | 否 | `72` | 否 | 必须覆盖通道最大重试/补投周期，该周期未验证前不得缩短；低于通道窗口会重复执行写操作 |
 
 ### 3.8 保留、限流与指标
@@ -282,6 +283,7 @@ openssl rand -base64 32
 | `CONFIRMATION_TTL_SECONDS` | [确认流程](confirmation-flow.md)、[安全设计](security.md) | 确认过期与重放窗口 |
 | `TASK_MAX_ATTEMPTS` | [任务、幂等与故障恢复](queue-and-recovery.md) | 重试边界 |
 | `TASK_BACKOFF_BASE_MS` | [任务、幂等与故障恢复](queue-and-recovery.md) | 退避与抖动 |
+| `SITE_EVENTS_POLL_SECONDS` | [API 参考](api-reference.md) 第 4.15 节、[ADR-0003](adr/0003-relay-outbound-polling.md) | 站点事件轮询间隔与游标推进 |
 | `DEDUP_RETENTION_HOURS` | [任务、幂等与故障恢复](queue-and-recovery.md) | 消息去重窗口 |
 | `CONVERSATION_RETENTION_DAYS` | [隐私与数据保留](privacy-and-retention.md) | 对话正文保留 |
 | `AUDIT_RETENTION_DAYS` | [隐私与数据保留](privacy-and-retention.md)、[可观测性](observability.md) | 审计保留与证据 |
@@ -380,6 +382,9 @@ SSRF_ALLOW_PRIVATE_NETWORKS=false
 CONFIRMATION_TTL_SECONDS=300
 TASK_MAX_ATTEMPTS=5
 TASK_BACKOFF_BASE_MS=2000
+
+# 站点事件轮询（10–3600 秒）
+SITE_EVENTS_POLL_SECONDS=60
 DEDUP_RETENTION_HOURS=72
 
 # 保留、限流与指标

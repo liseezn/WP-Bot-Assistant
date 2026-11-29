@@ -461,6 +461,47 @@ func runTaskShow(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// --- events -----------------------------------------------------------------
+
+func runEvents(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "list" {
+		fmt.Fprint(stderr, "用法：wpbot-relay events list [--limit 20]\n")
+		return exitUsage
+	}
+	fs := flag.NewFlagSet("events list", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	limit := fs.Int("limit", 20, "返回条数（1–200）")
+	if err := fs.Parse(args[1:]); err != nil {
+		return exitUsage
+	}
+
+	_, st, logger, code := openAdmin(stdout)
+	if st == nil {
+		return code
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), adminTimeout)
+	defer cancel()
+
+	events, err := st.ListSiteEvents(ctx, *limit)
+	if err != nil {
+		logger.Error("list site events failed", "event", "admin.events_list_failed",
+			"error_code", codeInternal, "error", err)
+		return exitFailure
+	}
+	if len(events) == 0 {
+		fmt.Fprintln(stdout, "（还没有拉取到站点事件）")
+		return 0
+	}
+	for _, event := range events {
+		fmt.Fprintf(stdout, "site_id=%d type=%s object=%s/%s occurred_at=%s summary=%s\n",
+			event.SiteID, event.EventType, event.ObjectType, event.ObjectID,
+			event.OccurredAt, event.Summary)
+	}
+	return 0
+}
+
 // --- 联调适配 ---------------------------------------------------------------
 
 // inboundAdapter 把 httpapi 的请求结构适配到 relay.Processor。

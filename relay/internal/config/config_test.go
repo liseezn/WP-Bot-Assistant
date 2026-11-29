@@ -57,6 +57,7 @@ func TestLoadMinimalValidSet(t *testing.T) {
 		ConfirmationTTLSeconds:   300,
 		TaskMaxAttempts:          5,
 		TaskBackoffBaseMS:        2000,
+		SiteEventPollSeconds:     60,
 	}
 	if *cfg != want {
 		t.Fatalf("Load() = %+v, want %+v", *cfg, want)
@@ -110,6 +111,7 @@ func TestLoadExplicitValues(t *testing.T) {
 				"CONFIRMATION_TTL_SECONDS":    "600",
 				"TASK_MAX_ATTEMPTS":           "3",
 				"TASK_BACKOFF_BASE_MS":        "500",
+				"SITE_EVENTS_POLL_SECONDS":    "120",
 			}),
 			check: func(t *testing.T, cfg *Config) {
 				t.Helper()
@@ -124,6 +126,9 @@ func TestLoadExplicitValues(t *testing.T) {
 				}
 				if cfg.ConfirmationTTLSeconds != 600 || cfg.TaskMaxAttempts != 3 || cfg.TaskBackoffBaseMS != 500 {
 					t.Fatalf("task settings = %+v", cfg)
+				}
+				if cfg.SiteEventPollSeconds != 120 {
+					t.Fatalf("SiteEventPollSeconds = %d", cfg.SiteEventPollSeconds)
 				}
 			},
 		},
@@ -175,6 +180,7 @@ func TestLoadInvalid(t *testing.T) {
 		{name: "confirmation ttl too small", env: cloneEnv(baseEnv(), map[string]string{"CONFIRMATION_TTL_SECONDS": "10"}), wantVar: "CONFIRMATION_TTL_SECONDS"},
 		{name: "task attempts too large", env: cloneEnv(baseEnv(), map[string]string{"TASK_MAX_ATTEMPTS": "21"}), wantVar: "TASK_MAX_ATTEMPTS"},
 		{name: "task backoff too small", env: cloneEnv(baseEnv(), map[string]string{"TASK_BACKOFF_BASE_MS": "10"}), wantVar: "TASK_BACKOFF_BASE_MS"},
+		{name: "events poll too small", env: cloneEnv(baseEnv(), map[string]string{"SITE_EVENTS_POLL_SECONDS": "5"}), wantVar: "SITE_EVENTS_POLL_SECONDS"},
 		{name: "non integer timeout", env: cloneEnv(baseEnv(), map[string]string{"WP_HTTP_TIMEOUT_MS": "15s"}), wantVar: "WP_HTTP_TIMEOUT_MS"},
 	}
 	for _, tc := range tests {

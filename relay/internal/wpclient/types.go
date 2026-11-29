@@ -135,3 +135,100 @@ type ListPostsParams struct {
 	Order   string
 	Author  int64
 }
+
+// Comment 是评论对象（docs/api-reference.md 3.2）。
+//
+// 作者邮箱永远脱敏（author_email_masked），正文最多 500 字符，超出截断并置
+// content_truncated=true。
+type Comment struct {
+	ID                int64  `json:"id"`
+	PostID            int64  `json:"post_id"`
+	PostTitle         string `json:"post_title"`
+	ParentID          int64  `json:"parent_id"`
+	AuthorName        string `json:"author_name"`
+	AuthorEmailMasked string `json:"author_email_masked"`
+	Content           string `json:"content"`
+	ContentTruncated  bool   `json:"content_truncated"`
+	Status            string `json:"status"`
+	Link              string `json:"link"`
+	DateGMT           string `json:"date_gmt"`
+	SiteTimezone      string `json:"site_timezone"`
+}
+
+// CommentList 是 GET /comments 的列表信封（docs/api-reference.md 4.10）。
+type CommentList struct {
+	Items      []Comment  `json:"items"`
+	Pagination Pagination `json:"pagination"`
+}
+
+// ListCommentsParams 是 GET /comments 的查询参数（docs/api-reference.md 4.10）。
+//
+// 零值表示不传该参数：Status 为空用插件默认值 hold，Post=0 表示不按文章过滤，
+// Page/PerPage=0 由插件使用默认分页。
+type ListCommentsParams struct {
+	// Status 取 hold、approve、spam、trash、all。
+	Status string
+	// Post 为 0 表示不过滤。
+	Post int64
+	// Page 从 1 开始，0 表示不传。
+	Page int
+	// PerPage 为 0 表示不传。
+	PerPage int
+}
+
+// CommentStatusAction 是评论审核动作（docs/api-reference.md 4.12–4.14）。
+type CommentStatusAction string
+
+const (
+	// CommentApprove 对应 POST /comments/{id}/approve。
+	CommentApprove CommentStatusAction = "approve"
+	// CommentSpam 对应 POST /comments/{id}/spam。
+	CommentSpam CommentStatusAction = "spam"
+	// CommentTrash 对应 POST /comments/{id}/trash。
+	CommentTrash CommentStatusAction = "trash"
+)
+
+// CommentStatusResult 是评论审核动作的成功响应（docs/api-reference.md 4.12）。
+type CommentStatusResult struct {
+	ID      int64  `json:"id"`
+	Status  string `json:"status"`
+	Changed bool   `json:"changed"`
+	DateGMT string `json:"date_gmt,omitempty"`
+}
+
+// EventObject 是事件关联的对象（docs/api-reference.md 4.15）。
+type EventObject struct {
+	Type   string `json:"type"`
+	ID     int64  `json:"id"`
+	PostID int64  `json:"post_id,omitempty"`
+}
+
+// Event 是站点事件（docs/api-reference.md 4.15）。
+type Event struct {
+	EventID    string      `json:"event_id"`
+	Type       string      `json:"type"`
+	Object     EventObject `json:"object"`
+	Summary    string      `json:"summary"`
+	OccurredAt string      `json:"occurred_at"`
+}
+
+// EventList 是 GET /events 的响应信封（docs/api-reference.md 4.15）。
+//
+// next_since 是下次轮询游标，Relay 必须持久化；items 可以为空数组。
+type EventList struct {
+	Items     []Event `json:"items"`
+	NextSince string  `json:"next_since"`
+}
+
+// ListEventsParams 是 GET /events 的查询参数（docs/api-reference.md 4.15）。
+//
+// 零值表示不传该参数：Since 为空用插件默认回溯窗口，Limit=0 用插件默认值，
+// Types 为空表示全部可见类型。
+type ListEventsParams struct {
+	// Since 是 ISO 8601 UTC 游标，返回 occurred_at > since 的事件。
+	Since string
+	// Limit 为 0 表示不传。
+	Limit int
+	// Types 非空时以逗号连接，如 []string{"comment.pending", "post.updated"}。
+	Types []string
+}
