@@ -34,6 +34,7 @@ type EventPoller struct {
 	interval time.Duration
 	lookback time.Duration
 	now      func() time.Time
+	runtime  func() config.Runtime
 }
 
 // NewEventPoller 构造轮询器；interval<=0 时使用配置的 SITE_EVENTS_POLL_SECONDS（默认 60s）。
@@ -43,6 +44,7 @@ func NewEventPoller(
 	cfg config.Config,
 	logger *slog.Logger,
 	factory ClientFactory,
+	runtime ...func() config.Runtime,
 ) *EventPoller {
 	if logger == nil {
 		logger = slog.Default()
@@ -63,29 +65,49 @@ func NewEventPoller(
 		interval: interval,
 		lookback: defaultEventLookback,
 		now:      time.Now,
+		runtime:  firstRuntime(runtime...),
 	}
 }
 
-// Run 启动轮询循环：立即执行一次，之后按 interval 周期执行，ctx 取消后返回。
+// Run 启动轮询循环：立即执行一次，之后按当前配置的间隔周期执行（支持热更新）。
 func (p *EventPoller) Run(ctx context.Context) {
-	ticker := time.NewTicker(p.interval)
-	defer ticker.Stop()
-
 	for {
-		stored, err := p.PollOnce(ctx)
-		if err != nil {
-			p.logger.Warn("site events poll failed",
-				"event", "site.events_poll_failed", "error", err)
-		} else if stored > 0 {
-			p.logger.Info("site events stored",
-				"event", "site.events_polled", "count", stored, "interval_seconds", int(p.interval.Seconds()))
-		}
-
+		p.runPoll(ctx)
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-time.After(p.currentInterval()):
 		}
+	}
+}
+
+// currentInterval 返回当前轮询间隔（热更新后下一次循环生效）。
+func (p *EventPoller) currentInterval() time.Duration {
+	if p.runtime != nil {
+		seconds := p.runtime().SiteEventPollSeconds
+		if seconds > 0 {
+			return time.Duration(seconds) * time.Second
+		}
+	}
+	return p.interval
+}
+
+func firstRuntime(fns ...func() config.Runtime) func() config.Runtime {
+	if len(fns) > 0 {
+		return fns[0]
+	}
+	return nil
+}
+
+func (p *EventPoller) runPoll(ctx context.Context) {
+	stored, err := p.PollOnce(ctx)
+	if err != nil {
+		p.logger.Warn("site events poll failed",
+			"event", "site.events_poll_failed", "error", err)
+	} else if stored > 0 {
+		p.logger.Info("site events stored",
+			"event", "site.events_polled", "count", stored,
+			"interval_seconds", int(p.currentInterval().Seconds()))
 	}
 }
 

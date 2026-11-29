@@ -40,7 +40,7 @@ func (p *Processor) Handle(ctx context.Context, in Inbound) Reply {
 		MessageType:       "text",
 		PayloadSHA256:     sha256Hex(text),
 		DedupExpiresAt: p.now().UTC().
-			Add(time.Duration(p.cfg.DedupRetentionHours) * time.Hour).
+			Add(time.Duration(p.rt().DedupRetentionHours) * time.Hour).
 			Format(timeFormat),
 	})
 	if err != nil {
@@ -91,6 +91,7 @@ func (p *Processor) process(
 	if text == "" {
 		return p.fail(requestID, "INPUT_MISSING_FIELD", emptyText())
 	}
+	p.applyRuntime()
 
 	// 绑定是唯一允许未绑定身份执行的命令（否则用户永远无法自助绑定）；
 	// 它自己完成一次性码消费、身份校验与审计。
@@ -120,18 +121,18 @@ func (p *Processor) process(
 	// AI 只接管固定命令识别不了的文本；AI_ENABLED=false 时保持原有确定性行为。
 	switch cmd.kind {
 	case cmdHelp:
-		if p.assistant != nil {
+		if p.aiAssistant() != nil {
 			return Reply{RequestID: requestID, Segments: splitSegments(helpTextWithAI())}
 		}
 		return Reply{RequestID: requestID, Segments: splitSegments(helpText())}
 	case cmdUnbind:
 		return p.handleUnbind(ctx, principal, requestID)
 	case cmdWriteBlocked:
-		if p.assistant == nil {
+		if p.aiAssistant() == nil {
 			return Reply{RequestID: requestID, Segments: splitSegments(writeBlockedText())}
 		}
 	case cmdUnknown:
-		if p.assistant == nil {
+		if p.aiAssistant() == nil {
 			return Reply{RequestID: requestID, Segments: splitSegments("未识别该命令。\n\n" + helpText())}
 		}
 	}
@@ -171,7 +172,7 @@ func (p *Processor) process(
 			len(sites), siteLine(site.Name))
 	}
 
-	if p.assistant != nil && (cmd.kind == cmdUnknown || cmd.kind == cmdWriteBlocked) {
+	if p.aiAssistant() != nil && (cmd.kind == cmdUnknown || cmd.kind == cmdWriteBlocked) {
 		reply := p.handleNaturalLanguage(ctx, in, site, principal, requestID)
 		if siteNote != "" && len(reply.Segments) > 0 {
 			reply.Segments[len(reply.Segments)-1] += siteNote
@@ -232,7 +233,7 @@ func (p *Processor) dispatch(
 	site store.Site,
 	client WPClient,
 ) ([]string, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Duration(p.cfg.WPHTTPTimeoutMS)*time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
 	defer cancel()
 
 	switch cmd.kind {
@@ -258,8 +259,8 @@ func (p *Processor) dispatch(
 
 	case cmdDrafts:
 		perPage := 5
-		if p.cfg.WPPerPageMax < perPage {
-			perPage = p.cfg.WPPerPageMax
+		if p.rt().WPPerPageMax < perPage {
+			perPage = p.rt().WPPerPageMax
 		}
 		list, err := client.ListPosts(ctx, wpclient.ListPostsParams{
 			Status: "draft", Page: 1, PerPage: perPage, OrderBy: "modified", Order: "desc",
@@ -285,8 +286,8 @@ func (p *Processor) dispatch(
 
 	case cmdComments:
 		perPage := 5
-		if p.cfg.WPPerPageMax < perPage {
-			perPage = p.cfg.WPPerPageMax
+		if p.rt().WPPerPageMax < perPage {
+			perPage = p.rt().WPPerPageMax
 		}
 		list, err := client.ListComments(ctx, wpclient.ListCommentsParams{
 			Status: "hold", Page: 1, PerPage: perPage,
@@ -306,6 +307,21 @@ func (p *Processor) dispatch(
 	default:
 		return nil, "INPUT_INVALID_TYPE", errors.New("relay: unsupported command")
 	}
+}
+
+// applyRuntime 把热更新参数应用到限流器与确认服务。
+func (p *Processor) applyRuntime() {
+	runtime := p.rt()
+	p.limiter.setLimit(runtime.RateLimitPerMinute)
+	p.bindLimiter.setLimit(runtime.RateLimitPerMinute)
+	if runtime.ConfirmationTTLSeconds > 0 {
+		p.confirmer.SetTTL(time.Duration(runtime.ConfirmationTTLSeconds) * time.Second)
+	}
+}
+
+// aiEnabled 报告 AI 编排是否可用（模型客户端 + 热开关同时为真）。
+func (p *Processor) aiEnabled() bool {
+	return p.aiAssistant() != nil && p.rt().AIEnabled
 }
 
 func (p *Processor) fail(requestID, code, text string) Reply {

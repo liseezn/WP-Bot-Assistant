@@ -13,20 +13,27 @@ import (
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/adminauth"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/settings"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
 )
 
+const adminTestKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+
 type adminFixture struct {
-	store  *store.Store
-	auth   *adminauth.Service
-	server *httptest.Server
-	userID int64
+	store   *store.Store
+	auth    *adminauth.Service
+	manager *settings.Manager
+	server  *httptest.Server
+	userID  int64
 }
 
 func newAdminFixture(t *testing.T, password string) *adminFixture {
 	t.Helper()
 	cfg := config.Config{
 		AppEnv: config.EnvTest, DatabasePath: filepath.Join(t.TempDir(), "wpbot.db"), DBBusyTimeoutMS: 5000,
+		RateLimitPerMinute: 30, ConfirmationTTLSeconds: 300, DedupRetentionHours: 72,
+		WPHTTPTimeoutMS: 15000, WPPerPageMax: 50, SiteEventPollSeconds: 60,
 	}
 	st, err := store.Open(cfg)
 	if err != nil {
@@ -40,6 +47,14 @@ func newAdminFixture(t *testing.T, password string) *adminFixture {
 	if err != nil {
 		t.Fatalf("CreateUser() error = %v", err)
 	}
+	cipher, err := secret.New(adminTestKey)
+	if err != nil {
+		t.Fatalf("secret.New() error = %v", err)
+	}
+	manager, err := settings.New(cfg, st, cipher, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatalf("settings.New() error = %v", err)
+	}
 	auth, err := adminauth.New(adminauth.Options{Store: st, Iterations: 1000})
 	if err != nil {
 		t.Fatalf("adminauth.New() error = %v", err)
@@ -49,14 +64,14 @@ func newAdminFixture(t *testing.T, password string) *adminFixture {
 			t.Fatalf("SetPassword() error = %v", err)
 		}
 	}
-	handler, err := New(Options{Store: st, Auth: auth,
+	handler, err := New(Options{Store: st, Auth: auth, Manager: manager,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatalf("admin.New() error = %v", err)
 	}
 	server := httptest.NewServer(handler.Handler())
 	t.Cleanup(server.Close)
-	return &adminFixture{store: st, auth: auth, server: server, userID: user.ID}
+	return &adminFixture{store: st, auth: auth, manager: manager, server: server, userID: user.ID}
 }
 
 func (f *adminFixture) request(t *testing.T, method, path string, body any, cookie, csrf string) (*http.Response, map[string]any) {
@@ -172,5 +187,61 @@ func TestNoCredentialState(t *testing.T) {
 	if response, _ := f.request(t, http.MethodPost, "/admin/api/login",
 		map[string]any{"username": "站长", "password": "whatever-password"}, "", ""); response.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("login without credential = %d", response.StatusCode)
+	}
+}
+
+func TestSettingsAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	csrf, _ := loginPayload["csrf"].(string)
+
+	response, payload := f.request(t, http.MethodGet, "/admin/api/settings", nil, cookie, "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("get settings = %d %v", response.StatusCode, payload)
+	}
+	values, _ := payload["values"].(map[string]any)
+	if values["rate_limit.per_minute"] != float64(30) {
+		t.Fatalf("values = %v", values)
+	}
+	if values["ai.api_key"] != "" {
+		t.Fatalf("secret must be masked: %v", values)
+	}
+
+	if response, _ := f.request(t, http.MethodPut, "/admin/api/settings",
+		map[string]any{"values": map[string]any{"rate_limit.per_minute": 10}}, cookie, ""); response.StatusCode != http.StatusForbidden {
+		t.Fatalf("put without csrf = %d, want 403", response.StatusCode)
+	}
+
+	response, payload = f.request(t, http.MethodPut, "/admin/api/settings",
+		map[string]any{"values": map[string]any{"rate_limit.per_minute": 10, "confirmation.ttl_seconds": 120}},
+		cookie, csrf)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("put settings = %d %v", response.StatusCode, payload)
+	}
+	if f.manager.Runtime().RateLimitPerMinute != 10 || f.manager.Runtime().ConfirmationTTLSeconds != 120 {
+		t.Fatalf("runtime = %+v", f.manager.Runtime())
+	}
+
+	var count int
+	if err := f.store.DB().QueryRow(
+		`SELECT COUNT(*) FROM audit_events WHERE event_type = 'settings.updated'`).Scan(&count); err != nil {
+		t.Fatalf("query audit: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("settings.updated audit = %d", count)
+	}
+
+	// 非法值不生效。
+	if response, _ := f.request(t, http.MethodPut, "/admin/api/settings",
+		map[string]any{"values": map[string]any{"rate_limit.per_minute": 0}}, cookie, csrf); response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid put = %d, want 400", response.StatusCode)
+	}
+	if f.manager.Runtime().RateLimitPerMinute != 10 {
+		t.Fatal("invalid update must not change runtime")
 	}
 }

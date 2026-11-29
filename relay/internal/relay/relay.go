@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/ai"
@@ -83,6 +84,8 @@ type Options struct {
 	AIProvider ai.Provider
 	// AITools 可注入自定义工具注册表（测试用）；为空时使用 tool.Default()。
 	AITools *tool.Registry
+	// Runtime 提供热更新参数；为空时使用 Config 的静态快照。
+	Runtime func() config.Runtime
 	// Confirmer 可注入自定义确认服务（测试用）；为空时按配置 TTL 创建。
 	Confirmer *confirm.Service
 	// Now 可注入时钟，测试用；为空时使用 time.Now。
@@ -100,7 +103,10 @@ type Processor struct {
 	limiter     *rateLimiter
 	bindLimiter *rateLimiter
 	confirmer   *confirm.Service
-	assistant   *assistant
+
+	runtimeFn func() config.Runtime
+	aiTools   *tool.Registry
+	assistant atomic.Pointer[assistant]
 }
 
 // NewProcessor 校验依赖并返回处理器。
@@ -120,6 +126,15 @@ func NewProcessor(opts Options) (*Processor, error) {
 	if opts.ClientFactory == nil {
 		opts.ClientFactory = defaultClientFactory(opts.Config)
 	}
+	runtimeFn := opts.Runtime
+	if runtimeFn == nil {
+		cfg := opts.Config
+		runtimeFn = func() config.Runtime { return cfg.BaseRuntime() }
+	}
+	aiTools := opts.AITools
+	if aiTools == nil {
+		aiTools = tool.Default()
+	}
 	assist, err := buildAssistant(opts)
 	if err != nil {
 		return nil, err
@@ -129,7 +144,7 @@ func NewProcessor(opts Options) (*Processor, error) {
 		ttl := time.Duration(opts.Config.ConfirmationTTLSeconds) * time.Second
 		confirmer = confirm.NewService(opts.Store, ttl)
 	}
-	return &Processor{
+	processor := &Processor{
 		store:       opts.Store,
 		cipher:      opts.Cipher,
 		cfg:         opts.Config,
@@ -139,8 +154,37 @@ func NewProcessor(opts Options) (*Processor, error) {
 		limiter:     newRateLimiter(opts.Config.RateLimitPerMinute, time.Minute),
 		bindLimiter: newRateLimiter(opts.Config.RateLimitPerMinute, time.Minute),
 		confirmer:   confirmer,
-		assistant:   assist,
-	}, nil
+		runtimeFn:   runtimeFn,
+		aiTools:     aiTools,
+	}
+	processor.assistant.Store(assist)
+	return processor, nil
+}
+
+// rt 返回当前热更新参数快照。
+func (p *Processor) rt() config.Runtime {
+	if p.runtimeFn == nil {
+		return p.cfg.BaseRuntime()
+	}
+	return p.runtimeFn()
+}
+
+// aiAssistant 返回当前 AI 编排器；未启用时返回 nil。
+func (p *Processor) aiAssistant() *assistant {
+	return p.assistant.Load()
+}
+
+// SetAIProvider 热替换模型客户端：nil 表示关闭 AI 编排（回落到固定命令）。
+func (p *Processor) SetAIProvider(provider ai.Provider) {
+	if provider == nil {
+		p.assistant.Store(nil)
+		return
+	}
+	registry := p.aiTools
+	if registry == nil {
+		registry = tool.Default()
+	}
+	p.assistant.Store(&assistant{provider: provider, tools: registry})
 }
 
 // buildAssistant 根据配置装配 AI 编排；AI_ENABLED=false 时返回 nil（只走固定命令）。

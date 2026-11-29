@@ -4,6 +4,16 @@
 
 ## 未发布（Unreleased）
 
+### Added — 运行配置热更新（2026-11-29）
+
+- 新增 `internal/settings`：环境变量为基线、`app_settings` 覆盖值在启动时加载并校验；保存时先构建候选运行快照，校验通过才落库并原子切换，失败不改变现有配置。
+- 敏感值（`AI_API_KEY`）用 `ENCRYPTION_KEY` 密封入库，管理台接口只返回是否已配置；保存动作写 `settings.updated` 审计（只记键名）。
+- 热更新范围：AI（模型/端点/Key/超时/输出上限，保存后重建 Provider）、限流、确认 TTL、去重保留、WP 超时/分页、SSRF 私网开关、站点事件轮询间隔；监听地址/数据库/密钥/iLink 等仍需重启。
+- `Processor`/`EventPoller` 改为读取热更新快照；确认服务 TTL 与限流器支持无锁竞态的安全更新。
+- `/admin` 增加「运行配置」表单（含敏感值留空不修改），并显示哪些键覆盖了环境变量。
+- 可观测性新增 3 个事件（共 82 个）；配置参考新增热更新章节，安全设计/教程/README 同步。
+- 新增 4 个 Go 测试（合计 319）：默认值/保存/持久化/敏感值加密、非法配置拒绝、订阅通知、管理台设置 API 与 CSRF。
+
 ### Added — 管理台登录与安全基础（2026-11-29）
 
 - 迁移 `0005_admin.sql`：`admin_credentials`（PBKDF2 派生值）、`admin_sessions`（token 哈希 + CSRF）、`app_settings`（热更新配置，后续接入）、`pairing_codes`（WP 配对码，后续接入）。

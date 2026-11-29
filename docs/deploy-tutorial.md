@@ -86,7 +86,7 @@ docker compose -f deploy/docker-compose.yml logs -f --tail=100 relay
 
 ### A5. 登录管理台
 
-安装完成后访问 `http://127.0.0.1:8080/admin`（同样建议经 1Panel 反向代理或 SSH 隧道），用显示名 + 向导里设置的口令登录。登录后页面显示会话到期时间；配置热更新、iLink 扫码与 WP 配对将在后续版本出现在该页面。
+安装完成后访问 `http://127.0.0.1:8080/admin`（同样建议经 1Panel 反向代理或 SSH 隧道），用显示名 + 向导里设置的口令登录。登录后可修改「运行配置」（AI、限流、确认有效期、去重、WP 超时、SSRF、轮询间隔），保存后新请求立即生效；系统项（监听地址、密钥等）仍需重启。iLink 扫码与 WP 配对将随后续版本进入该页面。
 
 > 已有部署（用户通过 CLI 创建）可用 `docker compose ... exec relay wpbot-relay admin set-password --user-id 1 --password-file -` 设置口令（从 stdin 读取）。
 

@@ -35,9 +35,11 @@ import (
 	"github.com/liseezn/wp-bot-assistant/relay/internal/httpapi"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/relay"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/settings"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/setup"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/task"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
 )
 
 const (
@@ -305,7 +307,14 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 			"details", err.Error())
 		return exitFailure
 	}
-	aiProvider, err := buildAIProvider(cfg)
+	settingsManager, err := settings.New(*cfg, st, cipher, logger)
+	if err != nil {
+		logger.Error("load runtime settings failed",
+			"event", eventStartFailed, "error_code", codeConfigInvalid, "details", err.Error())
+		return exitFailure
+	}
+	runtimeFactory := runtimeClientFactory(settingsManager.Runtime, *cfg)
+	aiProvider, err := buildAIProviderRuntime(settingsManager.Runtime())
 	if err != nil {
 		logger.Error("build ai provider failed",
 			"event", eventStartFailed,
@@ -314,11 +323,13 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		return exitFailure
 	}
 	processor, err := relay.NewProcessor(relay.Options{
-		Store:      st,
-		Cipher:     cipher,
-		Config:     *cfg,
-		Logger:     logger,
-		AIProvider: aiProvider,
+		Store:         st,
+		Cipher:        cipher,
+		Config:        *cfg,
+		Logger:        logger,
+		AIProvider:    aiProvider,
+		Runtime:       settingsManager.Runtime,
+		ClientFactory: runtimeFactory,
 	})
 	if err != nil {
 		logger.Error("build message processor failed",
@@ -327,6 +338,22 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 			"details", err.Error())
 		return exitFailure
 	}
+	settingsManager.Subscribe(func(runtime config.Runtime) {
+		provider, buildErr := buildAIProviderRuntime(runtime)
+		if buildErr != nil {
+			logger.Error("rebuild ai provider failed",
+				"event", "settings.apply_failed", "error_code", codeConfigInvalid,
+				"details", buildErr.Error())
+			return
+		}
+		processor.SetAIProvider(provider)
+		logger.Info("runtime settings applied",
+			"event", "settings.applied",
+			"ai_enabled", runtime.AIEnabled,
+			"rate_limit_per_minute", runtime.RateLimitPerMinute,
+			"confirmation_ttl_seconds", runtime.ConfirmationTTLSeconds,
+		)
+	})
 	// 通道适配器在启动早期构造：凭据文件缺失/权限过宽应在启动阶段 fail closed，
 	// 而不是先启动 Worker 与 HTTP 再失败。
 	var channelBridge *relay.Bridge
@@ -356,7 +383,9 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 			"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
 		return exitFailure
 	}
-	adminHandler, err := admin.New(admin.Options{Store: st, Auth: authService, Logger: logger})
+	adminHandler, err := admin.New(admin.Options{
+		Store: st, Auth: authService, Manager: settingsManager, Logger: logger,
+	})
 	if err != nil {
 		logger.Error("build admin handler failed",
 			"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
@@ -446,7 +475,8 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 
 	workerCtx, stopWorker := context.WithCancel(context.Background())
-	stopWorkers := startBackgroundWorkers(workerCtx, st, cipher, *cfg, logger)
+	stopWorkers := startBackgroundWorkers(workerCtx, st, cipher, *cfg, logger,
+		settingsManager.Runtime, runtimeFactory)
 	defer func() {
 		stopWorker()
 		stopWorkers()
@@ -552,21 +582,40 @@ func buildIlinkBridge(cfg config.Config, processor *relay.Processor, logger *slo
 	return bridge, nil
 }
 
-// buildAIProvider 按配置构造模型客户端。
+// buildAIProviderRuntime 按热更新运行快照构造模型客户端。
 //
 // AI_ENABLED=false 时返回 nil：处理器只走确定性命令，不发起任何外网请求。
-// 端点与密钥已在 config.Validate 阶段校验过格式，这里只做构造。
-func buildAIProvider(cfg *config.Config) (ai.Provider, error) {
-	if !cfg.AIEnabled {
+func buildAIProviderRuntime(runtime config.Runtime) (ai.Provider, error) {
+	if !runtime.AIEnabled {
 		return nil, nil
 	}
 	return ai.New(ai.Config{
-		BaseURL:         cfg.ResolvedAIBaseURL(),
-		APIKey:          cfg.AIAPIKey,
-		Model:           cfg.AIModel,
-		Timeout:         time.Duration(cfg.AITimeoutMS) * time.Millisecond,
-		MaxOutputTokens: cfg.AIMaxOutputTokens,
+		BaseURL:         runtime.ResolvedAIBaseURL(),
+		APIKey:          runtime.AIAPIKey,
+		Model:           runtime.AIModel,
+		Timeout:         time.Duration(runtime.AITimeoutMS) * time.Millisecond,
+		MaxOutputTokens: runtime.AIMaxOutputTokens,
 	})
+}
+
+// runtimeClientFactory 每次创建站点客户端时读取最新运行快照：
+// SSRF 私网开关与 WordPress 超时保存后立即生效。
+func runtimeClientFactory(getRuntime func() config.Runtime, cfg config.Config) relay.ClientFactory {
+	return func(baseURL, username, appPassword string) (relay.WPClient, error) {
+		runtime := getRuntime()
+		parsed, err := wpclient.ValidateSiteURL(baseURL, runtime.SSRFAllowPrivateNetworks, nil)
+		if err != nil {
+			return nil, err
+		}
+		return wpclient.New(wpclient.Config{
+			BaseURL:              parsed,
+			Username:             username,
+			AppPassword:          appPassword,
+			HTTPTimeout:          time.Duration(runtime.WPHTTPTimeoutMS) * time.Millisecond,
+			MaxBodyBytes:         int64(cfg.WPMaxBodyBytes),
+			AllowPrivateNetworks: runtime.SSRFAllowPrivateNetworks,
+		})
+	}
 }
 
 // startBackgroundWorkers 启动任务 Worker 与站点事件轮询器，返回等待它们退出的函数。
@@ -577,9 +626,11 @@ func startBackgroundWorkers(
 	cipher *secret.Cipher,
 	cfg config.Config,
 	logger *slog.Logger,
+	runtime func() config.Runtime,
+	factory relay.ClientFactory,
 ) func() {
-	executor := relay.NewExecutor(st, cipher, cfg, logger, nil)
-	poller := relay.NewEventPoller(st, cipher, cfg, logger, nil)
+	executor := relay.NewExecutor(st, cipher, cfg, logger, factory)
+	poller := relay.NewEventPoller(st, cipher, cfg, logger, factory, runtime)
 	worker := &task.Worker{
 		Store:                 st,
 		Executor:              executor,
@@ -730,18 +781,27 @@ func runChannelStdio(args []string, stdout, stderr io.Writer) int {
 			"event", eventStartFailed, "error_code", codeConfigInvalid, "details", err.Error())
 		return exitFailure
 	}
-	aiProvider, err := buildAIProvider(cfg)
+	settingsManager, err := settings.New(*cfg, st, cipher, logger)
+	if err != nil {
+		logger.Error("load runtime settings failed",
+			"event", eventStartFailed, "error_code", codeConfigInvalid, "details", err.Error())
+		return exitFailure
+	}
+	runtimeFactory := runtimeClientFactory(settingsManager.Runtime, *cfg)
+	aiProvider, err := buildAIProviderRuntime(settingsManager.Runtime())
 	if err != nil {
 		logger.Error("build ai provider failed",
 			"event", eventStartFailed, "error_code", codeConfigInvalid, "details", err.Error())
 		return exitFailure
 	}
 	processor, err := relay.NewProcessor(relay.Options{
-		Store:      st,
-		Cipher:     cipher,
-		Config:     *cfg,
-		Logger:     logger,
-		AIProvider: aiProvider,
+		Store:         st,
+		Cipher:        cipher,
+		Config:        *cfg,
+		Logger:        logger,
+		AIProvider:    aiProvider,
+		Runtime:       settingsManager.Runtime,
+		ClientFactory: runtimeFactory,
 	})
 	if err != nil {
 		logger.Error("build message processor failed",
@@ -753,7 +813,8 @@ func runChannelStdio(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 
 	workerCtx, stopWorker := context.WithCancel(context.Background())
-	stopWorkers := startBackgroundWorkers(workerCtx, st, cipher, *cfg, logger)
+	stopWorkers := startBackgroundWorkers(workerCtx, st, cipher, *cfg, logger,
+		settingsManager.Runtime, runtimeFactory)
 	defer func() {
 		stopWorker()
 		stopWorkers()

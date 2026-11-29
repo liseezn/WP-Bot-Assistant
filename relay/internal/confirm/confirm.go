@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
@@ -33,9 +34,11 @@ const (
 // Service 封装确认的创建、查询、消费与取消。
 type Service struct {
 	Store        *store.Store
-	TTL          time.Duration
 	Now          func() time.Time
 	ProposeTries int
+
+	mu  sync.RWMutex
+	ttl time.Duration
 }
 
 // NewService 构造确认服务；ttl <= 0 时使用 DefaultTTL。
@@ -43,8 +46,28 @@ func NewService(st *store.Store, ttl time.Duration) *Service {
 	if ttl <= 0 {
 		ttl = DefaultTTL
 	}
-	return &Service{Store: st, TTL: ttl, Now: time.Now, ProposeTries: defaultProposeTry}
+	return &Service{Store: st, ttl: ttl, Now: time.Now, ProposeTries: defaultProposeTry}
 }
+
+// SetTTL 热更新确认有效期；ttl <= 0 时回落到 DefaultTTL。
+func (s *Service) SetTTL(ttl time.Duration) {
+	if ttl <= 0 {
+		ttl = DefaultTTL
+	}
+	s.mu.Lock()
+	s.ttl = ttl
+	s.mu.Unlock()
+}
+
+// TTLValue 返回当前确认有效期。
+func (s *Service) TTLValue() time.Duration {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.ttl
+}
+
+// ttlValue 是内部读取入口。
+func (s *Service) ttlValue() time.Duration { return s.TTLValue() }
 
 // Proposal 是一次确认提案。
 type Proposal struct {
@@ -119,7 +142,7 @@ func (s *Service) Propose(ctx context.Context, p Proposal) (store.Confirmation, 
 	if payloadJSON == "" {
 		payloadJSON = "{}"
 	}
-	expiresAt := s.now().Add(s.TTL).Format(timeFormat)
+	expiresAt := s.now().Add(s.ttlValue()).Format(timeFormat)
 
 	tries := s.ProposeTries
 	if tries <= 0 {
