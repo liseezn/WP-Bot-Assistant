@@ -54,7 +54,7 @@ final class Events_Controller extends Rest_Controller {
 			return Error::make( 'WP_CAPABILITY_DENIED', $context->request_id(), array( 'capability' => 'edit_posts' ) );
 		}
 
-		return true;
+		return $this->check_rate_limit( $request );
 	}
 
 	/**

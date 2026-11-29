@@ -337,6 +337,22 @@ function wpbot_call_trash( $post_id, $body = null, array $headers = array() ) {
 }
 
 /**
+ * Dispatch a PATCH /posts/{id} request.
+ *
+ * @param int        $post_id Post id.
+ * @param array|null $body    JSON body (null keeps the body empty).
+ * @param array      $headers Extra headers.
+ * @return array{0:WP_REST_Request,1:mixed}
+ */
+function wpbot_call_update( $post_id, $body = null, array $headers = array() ) {
+	$request = wpbot_request( 'PATCH', '/wpbot/v1/posts/' . (int) $post_id, array(), $headers, is_array( $body ) ? $body : null );
+	$request->set_url_params( array( 'id' => (string) $post_id ) );
+	$result = wpbot_dispatch( new Posts_Controller(), 'permission_edit_post', 'update_post', $request );
+
+	return array( $request, $result );
+}
+
+/**
  * Dispatch a discovery GET request.
  *
  * @param string $route    Route.
@@ -1135,7 +1151,7 @@ wpbot_test(
 		WPBot\Assistant\Plugin::instance()->register_routes();
 
 		$state = &wpbot_test_state();
-		wpbot_assert_same( 14, count( $state['routes'] ), 'fourteen routes registered' );
+		wpbot_assert_same( 15, count( $state['routes'] ), 'fifteen routes registered' );
 
 		$paths = array();
 		foreach ( $state['routes'] as $route ) {
@@ -1151,6 +1167,7 @@ wpbot_test(
 			'/posts GET',
 			'/posts POST',
 			'/posts/(?P<id>\d+) GET',
+			'/posts/(?P<id>\d+) PATCH',
 			'/posts/(?P<id>\d+)/publish POST',
 			'/posts/(?P<id>\d+)/trash POST',
 			'/comments GET',
@@ -2375,6 +2392,335 @@ wpbot_test(
 		wpbot_assert_same( 2, count( array_filter( $data['items'], static function ( $event ) {
 			return 'post.updated' === $event['type'];
 		} ) ), 'editor sees foreign posts too' );
+	}
+);
+
+wpbot_test(
+	'T51 PATCH updates content and replays idempotently',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post(
+			array(
+				'post_title'   => '季度更新',
+				'post_content' => '<p>旧正文</p>',
+			)
+		);
+
+		$headers = array( 'Idempotency-Key' => 't51-update' );
+		$body    = array(
+			'title'   => '季度更新（修订）',
+			'content' => '<p>新正文</p>',
+			'excerpt' => '新摘要',
+		);
+
+		list( $request, $result ) = wpbot_call_update( $post_id, $body, $headers );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+
+		wpbot_assert_same( $post_id, $data['id'], 'updated post id' );
+		wpbot_assert_same( '季度更新（修订）', $data['title'], 'title updated' );
+		wpbot_assert_same( '<p>新正文</p>', $data['content'], 'content updated' );
+		wpbot_assert_same( '新摘要', $data['excerpt'], 'excerpt updated' );
+
+		$state = &wpbot_test_state();
+		wpbot_assert_same( '季度更新（修订）', $state['posts'][ $post_id ]->post_title, 'stored title' );
+		wpbot_assert_same( 1, count( $state['update_calls'] ), 'one write for one update' );
+
+		// Same key + same body replays the first response without writing again.
+		list( $request2, $result2 ) = wpbot_call_update( $post_id, $body, $headers );
+		list( $response2, $data2 )  = wpbot_assert_success( $result2, $request2, 200 );
+
+		wpbot_assert_same( $data, $data2, 'replayed body must equal the first response' );
+		wpbot_assert_same( 'true', wpbot_header( $response2, 'Idempotent-Replayed' ), 'replay header' );
+		wpbot_assert_same( 1, count( $state['update_calls'] ), 'replay must not write again' );
+	}
+);
+
+wpbot_test(
+	'T52 PATCH rejects publish transitions',
+	static function () {
+		wpbot_editor_session();
+
+		$draft_id = wpbot_test_add_post();
+
+		foreach ( array( 'publish', 'future', 'private' ) as $status ) {
+			list( $request, $result ) = wpbot_call_update(
+				$draft_id,
+				array( 'status' => $status ),
+				array( 'Idempotency-Key' => 't52-' . $status )
+			);
+			list( , $error ) = wpbot_assert_error( $result, $request, 'WP_INVALID_STATUS_TRANSITION', 409 );
+			wpbot_assert_same( $draft_id, $error['details']['post_id'], 'transition post_id detail' );
+		}
+
+		list( $request, $result ) = wpbot_call_update(
+			$draft_id,
+			array( 'status' => 'archived' ),
+			array( 'Idempotency-Key' => 't52-unknown' )
+		);
+		list( , $error ) = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+		wpbot_assert_same( 'status', $error['details']['field'], 'invalid status field' );
+
+		// A published post cannot be moved back to draft/pending through PATCH.
+		$published_id = wpbot_test_add_post( array( 'post_status' => 'publish' ) );
+		list( $request, $result ) = wpbot_call_update(
+			$published_id,
+			array( 'status' => 'draft' ),
+			array( 'Idempotency-Key' => 't52-published-back' )
+		);
+		wpbot_assert_error( $result, $request, 'WP_INVALID_STATUS_TRANSITION', 409 );
+
+		$state = &wpbot_test_state();
+		wpbot_assert_same( 'publish', $state['posts'][ $published_id ]->post_status, 'published status unchanged' );
+		wpbot_assert_same( 0, count( $state['update_calls'] ), 'rejected transitions never write' );
+	}
+);
+
+wpbot_test(
+	'T53 PATCH validates headers and fields',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post();
+
+		list( $request, $result ) = wpbot_call_update( $post_id, array( 'title' => 'x' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+		wpbot_assert_same( 'Idempotency-Key', $error['details']['field'], 'missing idempotency key' );
+
+		list( $request, $result ) = wpbot_call_update(
+			$post_id,
+			array( 'post_id' => 1 ),
+			array( 'Idempotency-Key' => 't53-unknown' )
+		);
+		wpbot_assert_error( $result, $request, 'WP_UNKNOWN_FIELD', 400 );
+
+		list( $request, $result ) = wpbot_call_update( $post_id, array(), array( 'Idempotency-Key' => 't53-empty' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+		wpbot_assert_same( 'body', $error['details']['field'], 'empty body' );
+
+		list( $request, $result ) = wpbot_call_update(
+			$post_id,
+			array( 'title' => str_repeat( '字', 201 ) ),
+			array( 'Idempotency-Key' => 't53-long' )
+		);
+		list( , $error ) = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+		wpbot_assert_same( 200, $error['details']['max'], 'max title length reported' );
+
+		list( $request, $result ) = wpbot_call_update(
+			$post_id,
+			array( 'title' => 123 ),
+			array( 'Idempotency-Key' => 't53-type' )
+		);
+		wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+
+		list( $request, $result ) = wpbot_call_update(
+			$post_id,
+			array( 'content_format' => 'markdown' ),
+			array( 'Idempotency-Key' => 't53-format' )
+		);
+		wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+
+		$state = &wpbot_test_state();
+		wpbot_assert_same( 0, count( $state['update_calls'] ), 'invalid payloads never write' );
+	}
+);
+
+wpbot_test(
+	'T54 PATCH honours X-WPBot-Expected-Version',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post(
+			array(
+				'post_modified'     => '2026-11-29 05:00:00',
+				'post_modified_gmt' => '2026-11-29 05:00:00',
+			)
+		);
+
+		list( $request, $result ) = wpbot_call_update(
+			$post_id,
+			array( 'title' => '过期版本' ),
+			array(
+				'Idempotency-Key'         => 't54-stale',
+				'X-WPBot-Expected-Version' => '2026-11-29T04:00:00Z',
+			)
+		);
+		list( , $error ) = wpbot_assert_error( $result, $request, 'WP_VERSION_CONFLICT', 409 );
+		wpbot_assert_same( $post_id, $error['details']['post_id'], 'conflict post_id' );
+
+		list( $request, $result ) = wpbot_call_update(
+			$post_id,
+			array( 'title' => '匹配版本' ),
+			array(
+				'Idempotency-Key'         => 't54-fresh',
+				'X-WPBot-Expected-Version' => '2026-11-29T05:00:00Z',
+			)
+		);
+		list( , $data ) = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( '匹配版本', $data['title'], 'matching version updates' );
+
+		$state = &wpbot_test_state();
+		wpbot_assert_same( 1, count( $state['update_calls'] ), 'only the matching version writes' );
+	}
+);
+
+wpbot_test(
+	'T55 PATCH respects editor locks',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post();
+		$state   = &wpbot_test_state();
+
+		$state['post_locks'][ $post_id ] = 99;
+		list( $request, $result ) = wpbot_call_update(
+			$post_id,
+			array( 'title' => '被他人锁定' ),
+			array( 'Idempotency-Key' => 't55-locked' )
+		);
+		list( , $error ) = wpbot_assert_error( $result, $request, 'WP_POST_LOCKED', 409 );
+		wpbot_assert_same( true, $error['retryable'], 'post lock is retryable' );
+
+		// The caller's own lock does not block their own update.
+		$state['post_locks'][ $post_id ] = 7;
+		list( $request, $result ) = wpbot_call_update(
+			$post_id,
+			array( 'title' => '自己的锁' ),
+			array( 'Idempotency-Key' => 't55-own' )
+		);
+		wpbot_assert_success( $result, $request, 200 );
+	}
+);
+
+wpbot_test(
+	'T56 PATCH hides invisible posts and requires auth',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post();
+		$foreign = wpbot_test_add_post( array( 'post_author' => 99 ) );
+
+		wpbot_test_set_user( array( 'edit_posts' => true ), array( 'author' ), 'Author' );
+
+		list( $request, $result ) = wpbot_call_update(
+			$foreign,
+			array( 'title' => '越权' ),
+			array( 'Idempotency-Key' => 't56-foreign' )
+		);
+		wpbot_assert_error( $result, $request, 'WP_OBJECT_NOT_FOUND', 404 );
+
+		list( $request, $result ) = wpbot_call_update(
+			9999,
+			array( 'title' => '不存在' ),
+			array( 'Idempotency-Key' => 't56-missing' )
+		);
+		wpbot_assert_error( $result, $request, 'WP_OBJECT_NOT_FOUND', 404 );
+
+		wpbot_test_logout();
+		list( $request, $result ) = wpbot_call_update(
+			$post_id,
+			array( 'title' => '匿名' ),
+			array( 'Idempotency-Key' => 't56-anon' )
+		);
+		wpbot_assert_error( $result, $request, 'WP_AUTH_FAILED', 401 );
+
+		$state = &wpbot_test_state();
+		wpbot_assert_same( 0, count( $state['update_calls'] ), 'denied requests never write' );
+	}
+);
+
+wpbot_test(
+	'T57 PATCH idempotency conflict and upstream failures',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post();
+		$state   = &wpbot_test_state();
+
+		list( $request, $result ) = wpbot_call_update(
+			$post_id,
+			array( 'title' => '第一次' ),
+			array( 'Idempotency-Key' => 't57-key' )
+		);
+		wpbot_assert_success( $result, $request, 200 );
+
+		list( $request, $result ) = wpbot_call_update(
+			$post_id,
+			array( 'title' => '不同请求体' ),
+			array( 'Idempotency-Key' => 't57-key' )
+		);
+		list( , $error ) = wpbot_assert_error( $result, $request, 'WP_IDEMPOTENCY_CONFLICT', 409 );
+		wpbot_assert_same( false, $error['retryable'], 'idempotency conflict is not retryable' );
+		wpbot_assert_same( 1, count( $state['update_calls'] ), 'conflict never writes' );
+
+		// A failed write is not stored: the same key may be retried.
+		$state['update_fail'] = true;
+		list( $request, $result ) = wpbot_call_update(
+			$post_id,
+			array( 'title' => '失败重试' ),
+			array( 'Idempotency-Key' => 't57-retry' )
+		);
+		list( , $error ) = wpbot_assert_error( $result, $request, 'WP_UPSTREAM_ERROR', 502 );
+		wpbot_assert_same( true, $error['retryable'], 'upstream error is retryable' );
+
+		$state['update_fail'] = false;
+		list( $request, $result ) = wpbot_call_update(
+			$post_id,
+			array( 'title' => '失败重试' ),
+			array( 'Idempotency-Key' => 't57-retry' )
+		);
+		list( , $data ) = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( '失败重试', $data['title'], 'retry after failure succeeds' );
+
+		// A silent no-op must be reported instead of pretending success.
+		$state['update_noop'] = true;
+		list( $request, $result ) = wpbot_call_update(
+			$post_id,
+			array( 'title' => '没有生效' ),
+			array( 'Idempotency-Key' => 't57-noop' )
+		);
+		wpbot_assert_error( $result, $request, 'WP_UPSTREAM_ERROR', 502 );
+	}
+);
+
+wpbot_test(
+	'T58 per-user rate limiting returns 429 with Retry-After',
+	static function () {
+		wpbot_editor_session();
+
+		$clock = 1000000;
+		add_filter(
+			'wpbot_rate_limit',
+			static function () {
+				return array( 2, 60 );
+			}
+		);
+		add_filter(
+			'wpbot_rate_limit_now',
+			static function () use ( &$clock ) {
+				return $clock;
+			}
+		);
+
+		for ( $i = 1; $i <= 2; $i++ ) {
+			list( $request, $result ) = wpbot_call_list( array() );
+			wpbot_assert_success( $result, $request, 200 );
+		}
+
+		list( $request, $result ) = wpbot_call_list( array() );
+		list( $response, $error ) = wpbot_assert_error( $result, $request, 'WP_RATE_LIMITED', 429 );
+		wpbot_assert_same( true, $error['retryable'], 'rate limit is retryable' );
+		wpbot_assert_same( 60, $error['details']['retry_after'], 'retry_after detail' );
+		wpbot_assert_same( '60', wpbot_header( $response, 'Retry-After' ), 'Retry-After header' );
+
+		// The bucket is per user, not per route: discovery endpoints share it.
+		list( $request, $result ) = wpbot_call_discovery( '/wpbot/v1/health', new Health_Controller(), 'get_health' );
+		wpbot_assert_error( $result, $request, 'WP_RATE_LIMITED', 429 );
+
+		// The fixed window resets after it expires.
+		$clock += 61;
+		list( $request, $result ) = wpbot_call_discovery( '/wpbot/v1/health', new Health_Controller(), 'get_health' );
+		wpbot_assert_success( $result, $request, 200 );
 	}
 );
 

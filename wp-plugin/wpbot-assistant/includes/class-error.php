@@ -78,7 +78,7 @@ final class Error {
 	 *
 	 * @var string[]
 	 */
-	private const DETAIL_KEYS = array( 'capability', 'post_id', 'comment_id', 'field', 'max' );
+	private const DETAIL_KEYS = array( 'capability', 'post_id', 'comment_id', 'field', 'max', 'retry_after' );
 
 	/**
 	 * Static-only class.

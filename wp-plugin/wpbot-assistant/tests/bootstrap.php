@@ -959,6 +959,7 @@ function wpbot_test_state_defaults() {
 			'gmt_offset'          => 8,
 			'permalink_structure' => '/%postname%/',
 		),
+		'transients'       => array(),
 		'routes'           => array(),
 		'hooks'            => array(),
 		'activation_hooks' => array(),
@@ -1272,6 +1273,47 @@ function get_option( $option, $default = false ) {
 	}
 
 	return $default;
+}
+
+/**
+ * @param string $key Transient key.
+ * @return mixed Stored value or false.
+ */
+function get_transient( $key ) {
+	$state = &wpbot_test_state();
+	$key   = (string) $key;
+
+	return isset( $state['transients'][ $key ] ) ? $state['transients'][ $key ]['value'] : false;
+}
+
+/**
+ * @param string $key        Transient key.
+ * @param mixed  $value      Value.
+ * @param int    $expiration Expiration in seconds (recorded only).
+ * @return bool
+ */
+function set_transient( $key, $value, $expiration = 0 ) {
+	$state = &wpbot_test_state();
+	$key   = (string) $key;
+
+	$state['transients'][ $key ] = array(
+		'value'      => $value,
+		'expiration' => (int) $expiration,
+	);
+
+	return true;
+}
+
+/**
+ * @param string $key Transient key.
+ * @return bool
+ */
+function delete_transient( $key ) {
+	$state = &wpbot_test_state();
+	$key   = (string) $key;
+	unset( $state['transients'][ $key ] );
+
+	return true;
 }
 
 /**

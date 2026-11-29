@@ -107,7 +107,12 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 
 ### 1.9 限流
 
-插件按 WordPress 用户维度限流（默认 60 请求/分钟，可过滤钩子调整）。超限返回 `429 WP_RATE_LIMITED` + `Retry-After`。Relay 必须遵守该头，不得立即重试。
+插件按 WordPress 用户维度限流（默认 60 请求/分钟，可过滤钩子调整）。超限返回 `429 WP_RATE_LIMITED` + `Retry-After`，错误信封的 `details.retry_after` 同时给出建议等待秒数。Relay 必须遵守该头，不得立即重试。
+
+- 实现：固定窗口计数存放在 WordPress transient（键按用户 ID），无需额外建表；实现版本为 0.4.0 起。
+- 调参钩子：`wpbot_rate_limit` 返回 `array( limit, window_seconds )`，超出安全边界会被钳制（limit 1–6000、window 10–3600），不信任任意过滤值。
+- 限流对所有 `wpbot/v1` 端点生效（含 `/health` 等发现端点），同一用户共享一个配额桶；未认证请求在权限阶段已被拒绝，不占用配额。
+- `wpbot_rate_limit_now` 仅用于测试注入时钟，生产不要挂载。
 
 ## 2. 端点总览
 
@@ -391,9 +396,11 @@ Relay 用 `url` 与 `https` 做站点身份校验（防止 Application Password 
 }
 ```
 
-- 字段级白名单同上；`type` 不可修改。
+- 字段级白名单同上；`type` 不可修改，只更新请求体里出现的字段。
+- `status` 字段只在“当前文章是 `draft`/`pending` 且请求值也是 `draft`/`pending`”时被接受；`publish`、`future`、`private` 一律 `409 WP_INVALID_STATUS_TRANSITION`，把已发布/定时/私密文章改回 `draft`/`pending` 同样是 `409`。
 - 带 `X-WPBot-Expected-Version` 且与当前 `modified_gmt` 不一致 → `409 WP_VERSION_CONFLICT`（表示期间被他人修改，需重新读取后再决定）。
-- 文章被他人编辑锁持有时 → `409 WP_POST_LOCKED`。
+- 文章被他人编辑锁持有时 → `409 WP_POST_LOCKED`（调用者自己持有的锁不阻塞）。
+- 幂等键作用域为 `posts.update`，请求哈希同时包含路径中的 `id` 与 `X-WPBot-Expected-Version`，不同版本号视为不同请求。
 
 **响应 200**：更新后的完整 Post 对象。
 

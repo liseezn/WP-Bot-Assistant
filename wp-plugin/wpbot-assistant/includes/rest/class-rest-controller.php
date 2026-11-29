@@ -22,6 +22,24 @@ defined( 'ABSPATH' ) || exit;
 abstract class Rest_Controller {
 
 	/**
+	 * Default per-user requests per second window (docs/api-reference.md 1.9).
+	 */
+	protected const RATE_LIMIT_DEFAULT = 60;
+
+	/**
+	 * Default rate-limit window in seconds.
+	 */
+	protected const RATE_LIMIT_WINDOW_DEFAULT = 60;
+
+	/**
+	 * Safety bounds for the wpbot_rate_limit filter (limit, window).
+	 */
+	private const RATE_LIMIT_MIN = 1;
+	private const RATE_LIMIT_MAX = 6000;
+	private const RATE_LIMIT_WINDOW_MIN = 10;
+	private const RATE_LIMIT_WINDOW_MAX = 3600;
+
+	/**
 	 * Register this controller's routes.
 	 *
 	 * @return void
@@ -106,7 +124,90 @@ abstract class Rest_Controller {
 			return Error::make( 'WP_CAPABILITY_DENIED', $context->request_id(), array( 'capability' => (string) $capability ) );
 		}
 
+		return $this->check_rate_limit( $request );
+	}
+
+	/**
+	 * Enforce the documented per-user rate limit (docs/api-reference.md 1.9).
+	 *
+	 * Default is 60 requests per 60 seconds per WordPress user. The
+	 * `wpbot_rate_limit` filter may return array( limit, window_seconds );
+	 * values outside the safety bounds are clamped, never trusted.
+	 *
+	 * State lives in a transient so it works without extra tables and expires
+	 * on its own. Over-limit requests return 429 WP_RATE_LIMITED with the
+	 * `Retry-After` response header and `details.retry_after`.
+	 *
+	 * @param \WP_REST_Request $request REST request.
+	 * @return true|\WP_Error
+	 */
+	protected function check_rate_limit( $request ) {
+		$user_id = (int) get_current_user_id();
+		if ( $user_id < 1 ) {
+			// Unauthenticated requests are rejected by the permission callback;
+			// rate limiting them here would let anonymous traffic fill the store.
+			return true;
+		}
+
+		$limits = apply_filters( 'wpbot_rate_limit', array( self::RATE_LIMIT_DEFAULT, self::RATE_LIMIT_WINDOW_DEFAULT ), $user_id );
+		if ( ! is_array( $limits ) || count( $limits ) < 2 ) {
+			$limits = array( self::RATE_LIMIT_DEFAULT, self::RATE_LIMIT_WINDOW_DEFAULT );
+		}
+
+		$limit  = self::clamp_int( (int) $limits[0], self::RATE_LIMIT_MIN, self::RATE_LIMIT_MAX );
+		$window = self::clamp_int( (int) $limits[1], self::RATE_LIMIT_WINDOW_MIN, self::RATE_LIMIT_WINDOW_MAX );
+		$now    = (int) apply_filters( 'wpbot_rate_limit_now', time() );
+
+		$key   = 'wpbot_rl_' . $user_id;
+		$state = get_transient( $key );
+		if ( ! is_array( $state ) || ! isset( $state['count'] ) || ! isset( $state['reset'] ) ) {
+			$state = array(
+				'count' => 0,
+				'reset' => $now + $window,
+			);
+		}
+		if ( (int) $state['reset'] <= $now ) {
+			$state = array(
+				'count' => 0,
+				'reset' => $now + $window,
+			);
+		}
+
+		$state['count'] = (int) $state['count'] + 1;
+
+		if ( $state['count'] > $limit ) {
+			$retry_after = max( 1, (int) $state['reset'] - $now );
+			set_transient( $key, $state, $retry_after );
+
+			$context = Request_Context::from_request( $request );
+			$error   = Error::make( 'WP_RATE_LIMITED', $context->request_id(), array( 'retry_after' => $retry_after ) );
+			if ( $error instanceof \WP_Error ) {
+				// Attach the protocol header without relying on WP_Error::add_data(),
+				// which keeps the error usable by any WP_Error-compatible runtime.
+				$data            = $error->get_error_data();
+				$data            = is_array( $data ) ? $data : array();
+				$data['headers'] = array( 'Retry-After' => (string) $retry_after );
+				$error           = new \WP_Error( $error->get_error_code(), $error->get_error_message(), $data );
+			}
+
+			return $error;
+		}
+
+		set_transient( $key, $state, max( 1, (int) $state['reset'] - $now ) );
+
 		return true;
+	}
+
+	/**
+	 * Clamp an integer into a closed range.
+	 *
+	 * @param int $value Raw value.
+	 * @param int $min   Minimum.
+	 * @param int $max   Maximum.
+	 * @return int
+	 */
+	private static function clamp_int( $value, $min, $max ) {
+		return max( (int) $min, min( (int) $max, (int) $value ) );
 	}
 
 	/**
@@ -367,8 +468,20 @@ abstract class Rest_Controller {
 	private static function build_error_response( \WP_Error $error, $request_id ) {
 		$envelope = Error::envelope( $error, $request_id );
 		$status   = Error::status_for_error( $error );
+		$headers  = array( 'X-Request-Id' => $request_id );
 
-		return new \WP_REST_Response( $envelope, $status, array( 'X-Request-Id' => $request_id ) );
+		// Rate limiting (and future 4xx codes) may need protocol headers such as
+		// Retry-After. Only scalar, plugin-controlled values are copied through.
+		$data = $error->get_error_data();
+		if ( is_array( $data ) && isset( $data['headers'] ) && is_array( $data['headers'] ) ) {
+			foreach ( $data['headers'] as $name => $value ) {
+				if ( is_string( $name ) && ( is_string( $value ) || is_int( $value ) ) ) {
+					$headers[ $name ] = (string) $value;
+				}
+			}
+		}
+
+		return new \WP_REST_Response( $envelope, $status, $headers );
 	}
 
 	/**

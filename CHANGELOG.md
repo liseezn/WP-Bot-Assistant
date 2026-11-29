@@ -4,6 +4,13 @@
 
 ## 未发布（Unreleased）
 
+### Added — 插件 PATCH 与限流（2026-11-29）
+
+- 插件 0.4.0：新增 `PATCH /posts/{id}`（`posts.update` 幂等作用域）：更新标题/正文/摘要/别名/分类法，`type` 与公开状态不可通过本端点变更（`409 WP_INVALID_STATUS_TRANSITION`）、`X-WPBot-Expected-Version` 乐观并发（`409 WP_VERSION_CONFLICT`）、他人编辑锁（`409 WP_POST_LOCKED`）、写入后回读校验。
+- 插件新增按用户固定窗口限流（默认 60 请求/分钟，`wpbot_rate_limit` 调节、`wpbot_rate_limit_now` 测试时钟），超限返回 `429 WP_RATE_LIMITED`，携带 `Retry-After` 响应头与 `details.retry_after`；对 `wpbot/v1` 全部端点生效。
+- 契约测试从 50 增至 58 个（PATCH 幂等/状态流转/版本冲突/锁/越权/上游失败 + 限流窗口与配额桶）。
+- 文档同步：API 参考补充限流实现细节与 PATCH 状态语义，路线图与 README 更新插件端点与测试数量。
+
 ### Added — AI 编排层（2026-11-29）
 
 - [relay/internal/ai](relay/internal/ai/)：OpenAI 兼容 Chat Completions 客户端（`temperature=0`、响应体积上限、429/5xx/鉴权/超时映射为 `AI_RATE_LIMITED`/`AI_PROVIDER_ERROR`/`AI_TIMEOUT`，错误信息不回显响应正文与 API Key）与可编程 `Fake` Provider。
