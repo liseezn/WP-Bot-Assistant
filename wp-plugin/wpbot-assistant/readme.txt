@@ -3,7 +3,7 @@ Contributors: liseezn
 Tags: rest-api, application-passwords, automation, bot, drafts
 Requires at least: 6.5
 Requires PHP: 8.1
-Stable tag: 0.4.0
+Stable tag: 0.4.1
 
 Controlled WordPress REST API (wpbot/v1) used by the WP Bot Assistant Relay.
 
@@ -83,6 +83,9 @@ Phase 1 is single-site focused. Multisite sites can activate it per site, but
 network-wide behaviour has not been validated.
 
 == Changelog ==
+
+= 0.4.1 =
+* 安全加固：REST 响应统一加 `X-Content-Type-Options: nosniff` 与 `Referrer-Policy: no-referrer`；未改变任何端点行为。
 
 = 0.4.0 =
 * 新增 `PATCH /posts/{id}`：更新标题/正文/摘要/别名/分类法，禁止通过本端点改变公开状态；支持 `X-WPBot-Expected-Version` 乐观并发与编辑锁。

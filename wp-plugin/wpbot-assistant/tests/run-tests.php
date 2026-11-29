@@ -2724,6 +2724,24 @@ wpbot_test(
 	}
 );
 
+wpbot_test(
+	'T59 REST responses carry hardening headers',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post();
+		list( $request, $result ) = wpbot_call_detail( $post_id );
+		list( $response, )        = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 'nosniff', wpbot_header( $response, 'X-Content-Type-Options' ), 'success nosniff' );
+		wpbot_assert_same( 'no-referrer', wpbot_header( $response, 'Referrer-Policy' ), 'success referrer policy' );
+
+		list( $request, $result ) = wpbot_call_detail( 9999 );
+		list( $response, )        = wpbot_assert_error( $result, $request, 'WP_OBJECT_NOT_FOUND', 404 );
+		wpbot_assert_same( 'nosniff', wpbot_header( $response, 'X-Content-Type-Options' ), 'error nosniff' );
+		wpbot_assert_same( 'no-referrer', wpbot_header( $response, 'Referrer-Policy' ), 'error referrer policy' );
+	}
+);
+
 /* -------------------------------------------------------------------------
  * Runner
  * ---------------------------------------------------------------------- */

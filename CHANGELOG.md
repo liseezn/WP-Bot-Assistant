@@ -2,6 +2,29 @@
 
 本项目采用语义化版本。软件尚未发布，“未发布”条目不代表功能可用；代码是否验收以 [路线图](docs/roadmap.md) 与 [测试与验收](docs/testing.md) 的证据为准。
 
+## 0.0.1 — 2026-11-29
+
+首个可运行的预发布版本（**预发布**：真实 WordPress / iLink / 模型均未验收，许可证未定）。
+
+**产品范围**
+
+- WordPress 插件 0.4.1：15 个端点（health/site/capabilities/posts 查询与创建/PATCH/发布/回收站、comments 查询与审核、events）、统一错误信封、幂等、请求 ID、按用户限流、安全响应头。
+- Go Relay 0.0.1：配置校验、SQLite 迁移 0001–0005、AES-256-GCM 凭据加密、WordPress 客户端（SSRF/安全拨号）、消息去重、身份/站点解析、只读命令、服务端确认、任务队列 + Worker（重试/恢复/对账）、评论审核、站点事件轮询、审计、CLI。
+- AI 编排：OpenAI 兼容 Provider、11 个白名单工具、JSON Schema 子集校验、确认优先、按状态分流（默认关闭）。
+- 通道：Channel Adapter 契约、退避发送、Fake/stdio、真实 iLink 适配器（lib-x/ilink v0.2.0，未用真实账号验证）、一次性绑定码与解绑。
+- 部署：Dockerfile / Compose / `up` 一键启动 / Web 安装向导 `/setup` / 1Panel 编排模板 / GHCR 多架构镜像 / 备份与健康检查命令。
+- 管理台：`/admin` PBKDF2 登录、会话/CSRF/限流、运行配置热更新（AI/限流/确认/去重/WP/SSRF/轮询）。
+
+**安全核查**
+
+- 插件与 Relay 内部安全核查，修复：管理台未知用户时间侧信道、CLI 改密未失效旧会话、管理页缺失防嵌入头、插件 REST 缺失 nosniff/referrer。详见 [安全设计](docs/security.md) 的「0.0.1 安全核查」。
+
+**未包含 / 未验证**
+
+- WP 配对字符串与插件连接页、管理台内 iLink 二维码：计划在后续版本。
+- 真实 WordPress 站点验收、iLink IL-01…IL-12、真实模型联调、生产环境演练：均未执行。
+- 许可证：待 Owner 决策，本版本按「保留所有权利」预发布。
+
 ## 未发布（Unreleased）
 
 ### Added — 运行配置热更新（2026-11-29）

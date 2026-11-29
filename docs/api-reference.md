@@ -1,10 +1,10 @@
 # WordPress 插件 REST API 参考
 
-**版本：1.0.0｜文档修订：2026-11-29｜状态：已实现（插件 0.4.0；未在真实站点验收）**
+**版本：1.0.0｜文档修订：2026-11-29｜状态：已实现（插件 0.4.1；未在真实站点验收）**
 
 本文是 `wpbot/v1` 的详细契约，与 [OpenAPI 规范](openapi/wpbot-v1.yaml) 一一对应。概览与设计原则见 [WordPress 插件 API 约定](wordpress-api.md)；错误码见 [错误码目录](error-codes.md)。
 
-**15 个端点已在插件 0.4.0 实现并通过契约测试，但尚未在真实 WordPress 站点验收。** 字段名、状态码与错误码自代码落地起按第 8 节规则演进，破坏性变更必须走版本升级。
+**15 个端点已在插件 0.4.1 实现并通过契约测试，但尚未在真实 WordPress 站点验收。** 字段名、状态码与错误码自代码落地起按第 8 节规则演进，破坏性变更必须走版本升级。
 
 ## 1. 基础约定
 
@@ -109,7 +109,7 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 
 插件按 WordPress 用户维度限流（默认 60 请求/分钟，可过滤钩子调整）。超限返回 `429 WP_RATE_LIMITED` + `Retry-After`，错误信封的 `details.retry_after` 同时给出建议等待秒数。Relay 必须遵守该头，不得立即重试。
 
-- 实现：固定窗口计数存放在 WordPress transient（键按用户 ID），无需额外建表；实现版本为 0.4.0 起。
+- 实现：固定窗口计数存放在 WordPress transient（键按用户 ID），无需额外建表；实现版本为 0.4.0 起（0.4.1 增加安全响应头）。
 - 调参钩子：`wpbot_rate_limit` 返回 `array( limit, window_seconds )`，超出安全边界会被钳制（limit 1–6000、window 10–3600），不信任任意过滤值。
 - 限流对所有 `wpbot/v1` 端点生效（含 `/health` 等发现端点），同一用户共享一个配额桶；未认证请求在权限阶段已被拒绝，不占用配额。
 - `wpbot_rate_limit_now` 仅用于测试注入时钟，生产不要挂载。
