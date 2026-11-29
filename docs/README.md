@@ -47,6 +47,7 @@
 
 | 文档 | 内容 | 主要读者 | 状态 |
 |---|---|---|---|
+| [部署教程](deploy-tutorial.md) | 从零开始的单机 Compose 分步教程（含 iLink 登录与绑定） | 运维、首次部署者 | 教程 |
 | [部署指南](deployment.md) | 拓扑、部署流程、备份、升级回滚 | 运维 | 基线 |
 | [配置参考](config-reference.md) | 全部配置项、敏感项、分环境建议 | 运维、开发 | 设计基线 |
 | [可观测性](observability.md) | 日志字段、事件、审计、指标、健康检查、告警 | 开发、运维 | 设计基线 |
@@ -75,7 +76,7 @@
 | 实现 Relay / AI 编排 | [AI 工具契约](ai-tools.md) → [权限模型](permissions.md) → [确认流程](confirmation-flow.md) → [错误码目录](error-codes.md) |
 | 实现通道适配器 | [通道合约](channel-contract.md) → [iLink 验证计划](ilink-validation.md) → [任务与恢复](queue-and-recovery.md) |
 | 做安全评审 | [安全设计](security.md) → [权限模型](permissions.md) → [确认流程](confirmation-flow.md) → [隐私与保留](privacy-and-retention.md) |
-| 做部署与运维 | [部署指南](deployment.md) → [配置参考](config-reference.md) → [可观测性](observability.md) |
+| 做部署与运维 | [部署教程](deploy-tutorial.md) → [部署指南](deployment.md) → [配置参考](config-reference.md) → [可观测性](observability.md) |
 | 参与验收 | [测试与验收](testing.md) → [路线图](roadmap.md) → [iLink 验证计划](ilink-validation.md) |
 
 ## 3. 编号与命名约定
