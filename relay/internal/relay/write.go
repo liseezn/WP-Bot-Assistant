@@ -1,0 +1,298 @@
+package relay
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/liseezn/wp-bot-assistant/relay/internal/confirm"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
+)
+
+// 写路径的动作名与目标类型（与 docs/ai-tools.md、tasks.action 同一词表）。
+const (
+	actionPostPublish = "post.publish"
+	actionPostTrash   = "post.trash"
+
+	targetTypePost = "post"
+)
+
+// handlePropose 处理「发布 <ID>」「删除 <ID>」：先读取真实状态生成摘要，再创建待确认记录。
+// 不在这一步执行任何写操作；真正执行发生在用户确认后由 Worker 完成。
+func (p *Processor) handlePropose(
+	ctx context.Context,
+	cmd command,
+	site store.Site,
+	principal store.Principal,
+	requestID string,
+) Reply {
+	username, appPassword, err := p.credentials(site)
+	if err != nil {
+		p.logger.Error("site credential unavailable",
+			"event", "site.credential_unavailable", "request_id", requestID, "site_id", site.ID, "error", err)
+		return p.fail(requestID, "SITE_CREDENTIALS_INVALID", friendlyError("SITE_CREDENTIALS_INVALID"))
+	}
+	client, err := p.factory(site.URL, username, appPassword)
+	if err != nil {
+		code := errorCodeOf(err, "SITE_SSRF_BLOCKED")
+		p.logger.Warn("site client rejected", "event", "site.client_rejected",
+			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err)
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
+	readCtx, cancel := context.WithTimeout(ctx, 2*time.Duration(p.cfg.WPHTTPTimeoutMS)*time.Millisecond)
+	defer cancel()
+	post, err := client.GetPost(readCtx, cmd.postID)
+	if err != nil {
+		code := errorCodeOf(err, "SITE_UNREACHABLE")
+		p.logger.Warn("read target post failed", "event", "wp.request_failed",
+			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err)
+		if isSecurityDenial(code) {
+			p.auditFailure(ctx, &principal.UserID, &site.ID, requestID, code, `{"stage":"propose_read"}`)
+		}
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
+	action, targetAction, payloadJSON, precheck := publishIntent(cmd.kind, post)
+	if precheck != "" {
+		return Reply{RequestID: requestID, Segments: splitSegments(precheck)}
+	}
+
+	payloadHash, err := confirm.HashPayload(action, targetTypePost, strconv.FormatInt(post.ID, 10), payloadJSON)
+	if err != nil {
+		return p.internalError(requestID, "hash payload", err)
+	}
+	idempotencyKey := confirm.TaskIdempotencyKey(principal.ID, site.ID, action, payloadHash)
+	summary := fmt.Sprintf(
+		"将要%s\n站点：%s\n文章：%s（ID %d，当前状态：%s）",
+		targetAction, siteLine(site.Name), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status))
+
+	confirmation, err := p.confirmer.Propose(ctx, confirm.Proposal{
+		PrincipalID:    principal.ID,
+		RelayUserID:    principal.UserID,
+		SiteID:         site.ID,
+		ActionType:     action,
+		TargetType:     targetTypePost,
+		TargetID:       strconv.FormatInt(post.ID, 10),
+		PayloadJSON:    payloadJSON,
+		Summary:        summary,
+		IdempotencyKey: idempotencyKey,
+	})
+	if err != nil {
+		return p.internalError(requestID, "propose confirmation", err)
+	}
+
+	targetType, targetID := targetTypePost, strconv.FormatInt(post.ID, 10)
+	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.created", &targetType, &targetID,
+		fmt.Sprintf(`{"action":%q,"confirmation_id":%d}`, action, confirmation.ID))
+
+	ttl := int(p.confirmer.TTL / time.Second)
+	if ttl <= 0 {
+		ttl = int(confirm.DefaultTTL / time.Second)
+	}
+	return Reply{
+		RequestID: requestID,
+		Segments:  splitSegments(confirmationProposalText(summary, confirmation.ConfirmationCode, ttl)),
+	}
+}
+
+// publishIntent 生成动作、参数体与前置检查提示；前置检查非空表示无需创建确认。
+func publishIntent(kind commandKind, post wpclient.Post) (action, targetAction, payloadJSON, precheck string) {
+	switch kind {
+	case cmdPublish:
+		action = actionPostPublish
+		targetAction = "发布"
+		payloadJSON = fmt.Sprintf(`{"post_id":%d,"status":"publish"}`, post.ID)
+		switch post.Status {
+		case "publish":
+			precheck = "该文章已经是发布状态，无需再次发布。"
+		case "future":
+			precheck = "该文章已设置定时发布，如需改期请先取消定时。"
+		case "trash":
+			precheck = "文章在回收站中，不能直接发布；请先恢复文章。"
+		}
+	case cmdTrash:
+		action = actionPostTrash
+		targetAction = "移入回收站（可恢复）"
+		payloadJSON = fmt.Sprintf(`{"post_id":%d}`, post.ID)
+		if post.Status == "trash" {
+			precheck = "该文章已在回收站，无需再次删除。"
+		}
+	}
+	return action, targetAction, payloadJSON, precheck
+}
+
+// handleConfirm 消费确认并创建任务。
+func (p *Processor) handleConfirm(
+	ctx context.Context,
+	cmd command,
+	site store.Site,
+	principal store.Principal,
+	requestID string,
+) Reply {
+	pending, err := p.confirmer.ListPending(ctx, principal.ID, site.ID)
+	if err != nil {
+		return p.internalError(requestID, "list pending confirmations", err)
+	}
+	if len(pending) == 0 {
+		return p.fail(requestID, "CONFIRM_NOT_FOUND", noPendingConfirmationText())
+	}
+
+	var confirmation store.Confirmation
+	if cmd.hasCode {
+		found, ok, err := p.confirmer.FindPendingByCode(ctx, principal.ID, site.ID, cmd.code)
+		if err != nil {
+			return p.internalError(requestID, "find confirmation", err)
+		}
+		if !ok {
+			return p.fail(requestID, "CONFIRM_CODE_INVALID", friendlyError("CONFIRM_CODE_INVALID"))
+		}
+		confirmation = found
+	} else {
+		if len(pending) > 1 {
+			p.auditDenied(ctx, &principal.UserID, &site.ID, requestID, "CONFIRM_AMBIGUOUS_REPLY",
+				`{"reason":"ambiguous_confirmation"}`)
+			return Reply{RequestID: requestID, Segments: splitSegments(ambiguousConfirmationText(len(pending)))}
+		}
+		confirmation = pending[0]
+	}
+
+	// 参数完整性校验：从持久化的参数体重算摘要，与提案时保存的摘要比对。
+	recomputed, err := confirm.HashPayload(
+		confirmation.ActionType, confirmation.TargetType, confirmation.TargetID, confirmation.PayloadJSON)
+	if err != nil {
+		return p.internalError(requestID, "recompute payload hash", err)
+	}
+
+	maxAttempts := p.cfg.TaskMaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = 5
+	}
+	confirmationID := confirmation.ID
+	task, err := p.confirmer.Consume(ctx, confirm.ConsumeInput{
+		ConfirmationID: confirmation.ID,
+		PrincipalID:    principal.ID,
+		SiteID:         site.ID,
+		PayloadHash:    recomputed,
+		Task: store.CreateTaskInput{
+			SiteID:         site.ID,
+			UserID:         principal.UserID,
+			Action:         confirmation.ActionType,
+			PayloadJSON:    confirmation.PayloadJSON,
+			PayloadHash:    confirmation.CanonicalPayloadHash,
+			IdempotencyKey: confirmation.IdempotencyKey,
+			MaxAttempts:    maxAttempts,
+			ConfirmationID: &confirmationID,
+		},
+	})
+	if err != nil {
+		code := confirmErrorCode(err)
+		p.logger.Warn("consume confirmation failed",
+			"event", "confirmation.consume_failed",
+			"request_id", requestID, "confirmation_id", confirmation.ID, "error_code", code, "error", err)
+		p.auditFailure(ctx, &principal.UserID, &site.ID, requestID, code, `{"stage":"consume"}`)
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
+	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.consumed",
+		&confirmation.TargetType, &confirmation.TargetID,
+		fmt.Sprintf(`{"action":%q,"confirmation_id":%d,"task_id":%d}`,
+			confirmation.ActionType, confirmation.ID, task.ID))
+
+	return Reply{
+		RequestID: requestID,
+		Segments:  splitSegments(confirmationAcceptedText(task.ID, confirmation.ActionType)),
+	}
+}
+
+// handleCancel 取消一个待确认操作。
+func (p *Processor) handleCancel(
+	ctx context.Context,
+	cmd command,
+	site store.Site,
+	principal store.Principal,
+	requestID string,
+) Reply {
+	pending, err := p.confirmer.ListPending(ctx, principal.ID, site.ID)
+	if err != nil {
+		return p.internalError(requestID, "list pending confirmations", err)
+	}
+	if len(pending) == 0 {
+		return p.fail(requestID, "CONFIRM_NOT_FOUND", noPendingConfirmationText())
+	}
+
+	var target store.Confirmation
+	if cmd.hasCode {
+		found, ok, err := p.confirmer.FindPendingByCode(ctx, principal.ID, site.ID, cmd.code)
+		if err != nil {
+			return p.internalError(requestID, "find confirmation", err)
+		}
+		if !ok {
+			return p.fail(requestID, "CONFIRM_CODE_INVALID", friendlyError("CONFIRM_CODE_INVALID"))
+		}
+		target = found
+	} else {
+		if len(pending) > 1 {
+			return Reply{RequestID: requestID, Segments: splitSegments(ambiguousConfirmationText(len(pending)))}
+		}
+		target = pending[0]
+	}
+
+	if err := p.confirmer.Cancel(ctx, target.ID); err != nil {
+		code := "CONFIRM_ALREADY_CONSUMED"
+		if !errors.Is(err, store.ErrConfirmationConsumed) {
+			code = "CONFIRM_NOT_FOUND"
+		}
+		return p.fail(requestID, code, friendlyError(code))
+	}
+	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.cancelled",
+		&target.TargetType, &target.TargetID,
+		fmt.Sprintf(`{"confirmation_id":%d}`, target.ID))
+	return Reply{
+		RequestID: requestID,
+		Segments:  splitSegments(confirmationCancelledText(len(pending))),
+	}
+}
+
+// confirmErrorCode 把确认仓储的哨兵错误映射为稳定错误码。
+func confirmErrorCode(err error) string {
+	switch {
+	case errors.Is(err, store.ErrConfirmationExpired):
+		return "CONFIRM_EXPIRED"
+	case errors.Is(err, store.ErrConfirmationConsumed):
+		return "CONFIRM_ALREADY_CONSUMED"
+	case errors.Is(err, store.ErrConfirmationMismatch):
+		return "CONFIRM_PAYLOAD_MISMATCH"
+	case errors.Is(err, store.ErrConfirmationNotFound):
+		return "CONFIRM_NOT_FOUND"
+	case errors.Is(err, store.ErrTaskConflict):
+		return "TASK_CONFLICT"
+	default:
+		return "INTERNAL_ERROR"
+	}
+}
+
+// auditSuccess 记录成功的管理/业务动作（确认创建与消费必须留痕）。
+func (p *Processor) auditSuccess(
+	ctx context.Context,
+	userID, siteID *int64,
+	requestID, eventType string,
+	targetType, targetID *string,
+	metadata string,
+) {
+	in := store.AuditInput{
+		ActorType:    "principal",
+		ActorID:      userID,
+		SiteID:       siteID,
+		EventType:    eventType,
+		Result:       store.AuditResultSuccess,
+		RequestID:    &requestID,
+		TargetType:   targetType,
+		TargetID:     targetID,
+		MetadataJSON: metadata,
+	}
+	p.audit(ctx, in)
+}

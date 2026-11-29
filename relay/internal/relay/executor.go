@@ -1,0 +1,187 @@
+package relay
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/task"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
+)
+
+// Executor 执行队列中的写任务（发布 / 移入回收站）。
+//
+// 它是唯一真正访问 WordPress 写端点的地方；确认与权限检查已在上游完成，
+// 这里再次解密凭据、按任务幂等键调用插件，保证重试不会产生重复副作用。
+type Executor struct {
+	store   *store.Store
+	cipher  *secret.Cipher
+	cfg     config.Config
+	logger  *slog.Logger
+	factory ClientFactory
+}
+
+// NewExecutor 构造执行器；factory 为空时使用生产实现（SSRF 校验 + 安全拨号）。
+func NewExecutor(
+	st *store.Store,
+	cipher *secret.Cipher,
+	cfg config.Config,
+	logger *slog.Logger,
+	factory ClientFactory,
+) *Executor {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	if factory == nil {
+		factory = defaultClientFactory(cfg)
+	}
+	return &Executor{store: st, cipher: cipher, cfg: cfg, logger: logger, factory: factory}
+}
+
+type publishPayload struct {
+	PostID  int64   `json:"post_id"`
+	Status  string  `json:"status"`
+	DateGMT *string `json:"date_gmt,omitempty"`
+}
+
+type trashPayload struct {
+	PostID int64 `json:"post_id"`
+}
+
+// Execute 实现 task.Executor。
+func (e *Executor) Execute(ctx context.Context, t store.Task) (string, error) {
+	site, err := e.store.GetSite(ctx, t.SiteID)
+	if err != nil {
+		return "", task.PermanentError(task.CodeTaskFailed, fmt.Errorf("load site %d: %w", t.SiteID, err))
+	}
+	username, appPassword, err := openCredential(e.cipher, site)
+	if err != nil {
+		return "", task.PermanentError("SITE_CREDENTIALS_INVALID", err)
+	}
+	client, err := e.factory(site.URL, username, appPassword)
+	if err != nil {
+		code := wpclient.CodeOf(err)
+		if code == "" {
+			code = "SITE_SSRF_BLOCKED"
+		}
+		return "", task.PermanentError(code, err)
+	}
+
+	switch t.Action {
+	case actionPostPublish:
+		return e.publish(ctx, client, t)
+	case actionPostTrash:
+		return e.trash(ctx, client, t)
+	default:
+		return "", task.PermanentError(task.CodeToolNotAllowed,
+			fmt.Errorf("unsupported task action %q", t.Action))
+	}
+}
+
+func (e *Executor) publish(ctx context.Context, client WPClient, t store.Task) (string, error) {
+	var payload publishPayload
+	if err := json.Unmarshal([]byte(t.PayloadJSON), &payload); err != nil {
+		return "", task.PermanentError("WP_INVALID_PARAM", fmt.Errorf("decode publish payload: %w", err))
+	}
+	status := payload.Status
+	if status == "" {
+		status = "publish"
+	}
+	post, err := client.PublishPost(ctx, payload.PostID, wpclient.PublishRequest{
+		Status:  status,
+		DateGMT: payload.DateGMT,
+	}, t.IdempotencyKey)
+	if err != nil {
+		return "", classifyExecutionError(err)
+	}
+	result, err := json.Marshal(map[string]any{
+		"id":       post.ID,
+		"status":   post.Status,
+		"link":     post.Link,
+		"modified": post.ModifiedGMT,
+	})
+	if err != nil {
+		return "", task.PermanentError(task.CodeInternal, err)
+	}
+	e.auditSuccess(ctx, t, fmt.Sprintf(`{"action":%q,"post_id":%d,"status":%q}`, t.Action, post.ID, post.Status))
+	return string(result), nil
+}
+
+func (e *Executor) trash(ctx context.Context, client WPClient, t store.Task) (string, error) {
+	var payload trashPayload
+	if err := json.Unmarshal([]byte(t.PayloadJSON), &payload); err != nil {
+		return "", task.PermanentError("WP_INVALID_PARAM", fmt.Errorf("decode trash payload: %w", err))
+	}
+	result, err := client.TrashPost(ctx, payload.PostID, false, t.IdempotencyKey)
+	if err != nil {
+		return "", classifyExecutionError(err)
+	}
+	encoded, err := json.Marshal(map[string]any{
+		"id":      result.ID,
+		"status":  result.Status,
+		"changed": result.Changed,
+	})
+	if err != nil {
+		return "", task.PermanentError(task.CodeInternal, err)
+	}
+	e.auditSuccess(ctx, t, fmt.Sprintf(`{"action":%q,"post_id":%d,"changed":%t}`, t.Action, result.ID, result.Changed))
+	return string(encoded), nil
+}
+
+// classifyExecutionError 把 wpclient 错误转成任务错误：可重试的进入重试，其余标记永久失败。
+// 幂等键保证「请求可能已执行」时重试是安全的；真正无法判定的超时由 Worker 按 NEEDS_RECONCILIATION 处理。
+func classifyExecutionError(err error) error {
+	code := wpclient.CodeOf(err)
+	if code == "" {
+		code = task.CodeTaskFailed
+	}
+	if wpclient.IsRetryable(err) {
+		return task.RetryableError(code, retryAfterOf(err), err)
+	}
+	return task.PermanentError(code, err)
+}
+
+// retryAfterOf 从插件错误信封里提取 Retry-After（JSON 数字可能是 float64 或 int）。
+func retryAfterOf(err error) time.Duration {
+	var wpErr *wpclient.Error
+	if !errors.As(err, &wpErr) || wpErr.Details == nil {
+		return 0
+	}
+	switch value := wpErr.Details["retry_after"].(type) {
+	case float64:
+		if value > 0 {
+			return time.Duration(value) * time.Second
+		}
+	case int:
+		if value > 0 {
+			return time.Duration(value) * time.Second
+		}
+	case int64:
+		if value > 0 {
+			return time.Duration(value) * time.Second
+		}
+	}
+	return 0
+}
+
+// auditSuccess 记录任务执行成功（写操作必须留痕，见 docs/observability.md 5.1）。
+func (e *Executor) auditSuccess(ctx context.Context, t store.Task, metadata string) {
+	in := store.AuditInput{
+		ActorType:    "system",
+		SiteID:       &t.SiteID,
+		TaskID:       &t.ID,
+		EventType:    "task.succeeded",
+		Result:       store.AuditResultSuccess,
+		MetadataJSON: metadata,
+	}
+	if err := e.store.AppendAudit(ctx, in); err != nil {
+		e.logger.Error("audit write failed",
+			"event", "audit.write_failed", "task_id", t.ID, "error", err)
+	}
+}

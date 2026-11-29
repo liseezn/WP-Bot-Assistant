@@ -16,12 +16,18 @@ const (
 	cmdDrafts
 	cmdPost
 	cmdCapabilities
+	cmdPublish
+	cmdTrash
+	cmdConfirm
+	cmdCancel
 	cmdWriteBlocked
 )
 
 type command struct {
-	kind   commandKind
-	postID int64
+	kind    commandKind
+	postID  int64
+	code    string
+	hasCode bool
 }
 
 // parseCommand 解析固定命令。Phase 2 不接 AI（AI 编排属于 Phase 3），
@@ -41,28 +47,76 @@ func parseCommand(text string) command {
 		return command{kind: cmdCapabilities}
 	}
 
-	for _, prefix := range []string{"文章", "post"} {
-		if !strings.HasPrefix(lower, prefix) {
-			continue
-		}
-		rest := strings.TrimSpace(lower[len(prefix):])
-		rest = strings.TrimPrefix(rest, "#")
-		if rest == "" {
-			continue
-		}
-		id, err := strconv.ParseInt(rest, 10, 64)
-		if err != nil || id <= 0 {
-			return command{kind: cmdUnknown}
-		}
+	if id, ok := parseTrailingID(lower, "文章", "post"); ok {
 		return command{kind: cmdPost, postID: id}
 	}
+	if id, ok := parseTrailingID(lower, "发布", "publish"); ok {
+		return command{kind: cmdPublish, postID: id}
+	}
+	if id, ok := parseTrailingID(lower, "删除", "trash"); ok {
+		return command{kind: cmdTrash, postID: id}
+	}
+	if code, ok := parseConfirmationCode(lower, "确认", "confirm", "确认码"); ok {
+		return command{kind: cmdConfirm, code: code.value, hasCode: code.hasCode}
+	}
+	if code, ok := parseConfirmationCode(lower, "取消", "cancel"); ok {
+		return command{kind: cmdCancel, code: code.value, hasCode: code.hasCode}
+	}
 
-	for _, prefix := range []string{"发布", "删除", "更新", "修改", "批准", "垃圾"} {
+	for _, prefix := range []string{"更新", "修改", "批准", "垃圾", "拒绝"} {
 		if strings.HasPrefix(lower, prefix) {
 			return command{kind: cmdWriteBlocked}
 		}
 	}
 	return command{kind: cmdUnknown}
+}
+
+// parseTrailingID 解析「发布 123」「文章 #7」这类命令，返回尾部正整数。
+func parseTrailingID(text string, prefixes ...string) (int64, bool) {
+	for _, prefix := range prefixes {
+		if !strings.HasPrefix(text, prefix) {
+			continue
+		}
+		rest := strings.TrimSpace(text[len(prefix):])
+		rest = strings.TrimPrefix(rest, "#")
+		if rest == "" {
+			return 0, false
+		}
+		id, err := strconv.ParseInt(rest, 10, 64)
+		if err != nil || id <= 0 {
+			return 0, false
+		}
+		return id, true
+	}
+	return 0, false
+}
+
+type confirmationCode struct {
+	value   string
+	hasCode bool
+}
+
+// parseConfirmationCode 解析「确认 482913」「确认」两种形式；命令词必须完整匹配，
+// 避免「确认收货」这类自然语言被误判为确认命令。
+func parseConfirmationCode(text string, prefixes ...string) (confirmationCode, bool) {
+	for _, prefix := range prefixes {
+		if text == prefix {
+			return confirmationCode{hasCode: false}, true
+		}
+		if !strings.HasPrefix(text, prefix) {
+			continue
+		}
+		rest := strings.TrimSpace(text[len(prefix):])
+		if rest == "" {
+			return confirmationCode{hasCode: false}, true
+		}
+		digits := strings.TrimPrefix(rest, "#")
+		if len(digits) == 6 && strings.Trim(digits, "0123456789") == "" {
+			return confirmationCode{value: digits, hasCode: true}, true
+		}
+		return confirmationCode{}, false
+	}
+	return confirmationCode{}, false
 }
 
 // newRequestID 生成 `req_` + 32 位小写十六进制，格式与 docs/api-reference.md 1.3 节一致。

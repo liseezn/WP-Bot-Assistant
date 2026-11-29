@@ -74,6 +74,7 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 - `POST`、`PATCH`、`DELETE` 语义端点必须带 `Idempotency-Key`。
 - 插件持久化键：`sha256(wp_user_id + endpoint + key)`，保存请求体哈希、首次响应体、HTTP 状态与创建时间，保留 24 小时；保存响应体而不是响应哈希，才能逐字节重放同一结果。
 - 同键同请求体 → 返回首次响应（含原状态码与相同 body），仅通过响应头 `Idempotent-Replayed: true` 标识重放；**不在资源对象中新增 `replayed` 字段**，避免破坏 schema。
+- 幂等键的作用域是「用户 + 端点 + 目标对象」：同一把键不能被复用到另一篇文章/评论（插件会把目标 id 纳入请求哈希），避免跨对象误重放。
 - 同键不同请求体 → `409 WP_IDEMPOTENCY_CONFLICT`，不执行。
 - 只有成功响应（2xx）写入幂等记录；失败响应不持久化，允许客户端修正后用同一键重试。
 - 幂等记录不跨用户共享；被撤销的用户键不再可用。
@@ -416,11 +417,13 @@ Relay 用 `url` 与 `https` 做站点身份校验（防止 Application Password 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | status | string | 是 | `publish` 或 `future` |
-| date_gmt | string | `future` 时必填 | ISO 8601 UTC，必须晚于当前 UTC 时间至少 60 秒 |
+| date_gmt | string | `future` 时必填 | ISO 8601 UTC（严格 `YYYY-MM-DDTHH:MM:SSZ`），必须晚于当前 UTC 时间至少 60 秒；`status=publish` 时只能省略或为 `null`，传具体时间返回 `400 WP_INVALID_PARAM` |
 
 - 插件不得自行“修正”时间：`date_gmt` 非法或已过期 → `WP_INVALID_PARAM`。
 - 发布成功返回 `200`，Body 为 Post 对象（`status=publish|future`，`link` 可访问）。
+- 定时发布时插件除写 `post_date_gmt` 外，会按站点时区派生本地 `post_date`（只读站点时区设置，不修改任何时区配置），避免 WordPress 合并旧本地日期导致前台时间错误。
 - 重复调用同一 `Idempotency-Key` 返回首次结果（`Idempotent-Replayed: true`），不会重复触发发布钩子。
+- 能力检查分两步：先做不依赖对象的 `publish_posts`/`publish_pages` 预检（避免用 403/404 差异探测对象是否存在），再按目标 post type 解析 `publish_posts`（文章）或 `publish_pages`（页面）做对象级复核；缺少对应能力返回 `403 WP_CAPABILITY_DENIED`，`details.capability` 给出实际能力名。
 
 **错误**：`WP_CAPABILITY_DENIED`（缺 `publish_posts`）、`WP_INVALID_PARAM`、`WP_INVALID_STATUS_TRANSITION`（如已是 `trash`）、`WP_POST_LOCKED`、`WP_UPSTREAM_ERROR`。
 
@@ -434,8 +437,10 @@ Relay 用 `url` 与 `https` 做站点身份校验（防止 Application Password 
 { "force_delete": false }
 ```
 
-- V1.0 **不支持** `force_delete: true`，请求时返回 `501 WP_NOT_SUPPORTED`。
+- V1.0 **不支持** `force_delete: true`，请求时返回 `501 WP_NOT_SUPPORTED`；非布尔值返回 `400 WP_INVALID_PARAM`。
+- 站点若把 `EMPTY_TRASH_DAYS` 设为 `0`（WordPress 语义下会物理删除），插件返回 `501 WP_NOT_SUPPORTED`，不做硬删除。
 - 已是 `trash` 状态时返回 200 与 `changed: false`，不报错。
+- 能力按目标 post type 解析：文章 `delete_post`、页面 `delete_page`；缺能力返回 `403` 并在 `details.capability` 给出实际能力名。
 
 **响应 200**
 

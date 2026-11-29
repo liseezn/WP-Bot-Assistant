@@ -54,6 +54,9 @@ func TestLoadMinimalValidSet(t *testing.T) {
 		SSRFAllowPrivateNetworks: false,
 		DedupRetentionHours:      72,
 		RateLimitPerMinute:       30,
+		ConfirmationTTLSeconds:   300,
+		TaskMaxAttempts:          5,
+		TaskBackoffBaseMS:        2000,
 	}
 	if *cfg != want {
 		t.Fatalf("Load() = %+v, want %+v", *cfg, want)
@@ -104,6 +107,9 @@ func TestLoadExplicitValues(t *testing.T) {
 				"SSRF_ALLOW_PRIVATE_NETWORKS": "true",
 				"DEDUP_RETENTION_HOURS":       "168",
 				"RATE_LIMIT_PER_MINUTE":       "120",
+				"CONFIRMATION_TTL_SECONDS":    "600",
+				"TASK_MAX_ATTEMPTS":           "3",
+				"TASK_BACKOFF_BASE_MS":        "500",
 			}),
 			check: func(t *testing.T, cfg *Config) {
 				t.Helper()
@@ -115,6 +121,9 @@ func TestLoadExplicitValues(t *testing.T) {
 				}
 				if cfg.DedupRetentionHours != 168 || cfg.RateLimitPerMinute != 120 {
 					t.Fatalf("dedup/rate = %d/%d", cfg.DedupRetentionHours, cfg.RateLimitPerMinute)
+				}
+				if cfg.ConfirmationTTLSeconds != 600 || cfg.TaskMaxAttempts != 3 || cfg.TaskBackoffBaseMS != 500 {
+					t.Fatalf("task settings = %+v", cfg)
 				}
 			},
 		},
@@ -163,6 +172,9 @@ func TestLoadInvalid(t *testing.T) {
 		{name: "per page too large", env: cloneEnv(baseEnv(), map[string]string{"WP_PER_PAGE_MAX": "101"}), wantVar: "WP_PER_PAGE_MAX"},
 		{name: "dedup retention zero", env: cloneEnv(baseEnv(), map[string]string{"DEDUP_RETENTION_HOURS": "0"}), wantVar: "DEDUP_RETENTION_HOURS"},
 		{name: "rate limit zero", env: cloneEnv(baseEnv(), map[string]string{"RATE_LIMIT_PER_MINUTE": "0"}), wantVar: "RATE_LIMIT_PER_MINUTE"},
+		{name: "confirmation ttl too small", env: cloneEnv(baseEnv(), map[string]string{"CONFIRMATION_TTL_SECONDS": "10"}), wantVar: "CONFIRMATION_TTL_SECONDS"},
+		{name: "task attempts too large", env: cloneEnv(baseEnv(), map[string]string{"TASK_MAX_ATTEMPTS": "21"}), wantVar: "TASK_MAX_ATTEMPTS"},
+		{name: "task backoff too small", env: cloneEnv(baseEnv(), map[string]string{"TASK_BACKOFF_BASE_MS": "10"}), wantVar: "TASK_BACKOFF_BASE_MS"},
 		{name: "non integer timeout", env: cloneEnv(baseEnv(), map[string]string{"WP_HTTP_TIMEOUT_MS": "15s"}), wantVar: "WP_HTTP_TIMEOUT_MS"},
 	}
 	for _, tc := range tests {

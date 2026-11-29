@@ -1,6 +1,6 @@
 <?php
 /**
- * /wp-json/wpbot/v1/posts endpoints (Phase 1: list, detail, create draft).
+ * /wp-json/wpbot/v1/posts endpoints (list, detail, create draft, publish, trash).
  *
  * @package WPBot\Assistant
  */
@@ -49,6 +49,32 @@ final class Posts_Controller extends Rest_Controller {
 	private const CREATE_FIELDS = array( 'type', 'title', 'content', 'excerpt', 'slug', 'status', 'content_format', 'categories', 'tags' );
 
 	/**
+	 * Fields accepted by POST /posts/{id}/publish.
+	 *
+	 * @var string[]
+	 */
+	private const PUBLISH_FIELDS = array( 'status', 'date_gmt' );
+
+	/**
+	 * Statuses accepted by POST /posts/{id}/publish.
+	 *
+	 * @var string[]
+	 */
+	private const PUBLISH_STATUSES = array( 'publish', 'future' );
+
+	/**
+	 * Fields accepted by POST /posts/{id}/trash.
+	 *
+	 * @var string[]
+	 */
+	private const TRASH_FIELDS = array( 'force_delete' );
+
+	/**
+	 * Minimum lead time (in seconds) for a scheduled publication date.
+	 */
+	private const SCHEDULE_MIN_LEAD_SECONDS = 60;
+
+	/**
 	 * Register the posts routes.
 	 *
 	 * @return void
@@ -57,6 +83,8 @@ final class Posts_Controller extends Rest_Controller {
 		$this->register_route( '/posts', 'GET', array( $this, 'get_posts' ), array( $this, 'permission_edit_posts' ) );
 		$this->register_route( '/posts', 'POST', array( $this, 'create_post' ), array( $this, 'permission_edit_posts' ) );
 		$this->register_route( '/posts/(?P<id>\d+)', 'GET', array( $this, 'get_post' ), array( $this, 'permission_edit_posts' ) );
+		$this->register_route( '/posts/(?P<id>\d+)/publish', 'POST', array( $this, 'publish_post' ), array( $this, 'permission_publish_posts' ) );
+		$this->register_route( '/posts/(?P<id>\d+)/trash', 'POST', array( $this, 'trash_post' ), array( $this, 'permission_trash_post' ) );
 	}
 
 	/**
@@ -356,6 +384,260 @@ final class Posts_Controller extends Rest_Controller {
 	}
 
 	/**
+	 * Permission callback for POST /posts/{id}/publish.
+	 *
+	 * Publishing is a high-risk action: the Relay must finish its server-side
+	 * confirmation before calling this endpoint. The plugin only performs the
+	 * final WordPress capability check.
+	 *
+	 * @param \WP_REST_Request $request REST request.
+	 * @return bool|\WP_Error
+	 */
+	public function permission_publish_posts( $request ) {
+		$context = Request_Context::from_request( $request );
+
+		if ( ! is_user_logged_in() ) {
+			return Error::make( 'WP_AUTH_FAILED', $context->request_id() );
+		}
+
+		// 先做不依赖对象的发布能力预检：无权用户不应通过 404/403 的差异探测对象是否存在。
+		// 文章与页面分别对应 publish_posts / publish_pages，任一具备即可进入后续对象级校验。
+		if ( ! current_user_can( 'publish_posts' ) && ! current_user_can( 'publish_pages' ) ) {
+			return Error::make( 'WP_CAPABILITY_DENIED', $context->request_id(), array( 'capability' => 'publish_posts' ) );
+		}
+
+		$post = $this->resolve_visible_post( $context, $request );
+		if ( $post instanceof \WP_Error ) {
+			return $post;
+		}
+
+		// 再按目标 post type 解析真实发布能力（页面是 publish_pages），做对象级复核。
+		$capability = $this->publish_capability( Capabilities::post_type( (string) $post->post_type ) );
+		if ( ! current_user_can( $capability, (int) $post->ID ) ) {
+			return Error::make( 'WP_CAPABILITY_DENIED', $context->request_id(), array( 'capability' => $capability ) );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Permission callback for POST /posts/{id}/trash.
+	 *
+	 * Resolves the delete capability from the target post type (articles use
+	 * delete_post, pages delete_page). Missing or invisible objects return 404
+	 * so their existence is never leaked.
+	 *
+	 * @param \WP_REST_Request $request REST request.
+	 * @return bool|\WP_Error
+	 */
+	public function permission_trash_post( $request ) {
+		$context = Request_Context::from_request( $request );
+
+		if ( ! is_user_logged_in() ) {
+			return Error::make( 'WP_AUTH_FAILED', $context->request_id() );
+		}
+
+		$post = $this->resolve_visible_post( $context, $request );
+		if ( $post instanceof \WP_Error ) {
+			return $post;
+		}
+
+		$capability = $this->delete_capability( Capabilities::post_type( (string) $post->post_type ) );
+		if ( ! current_user_can( $capability, (int) $post->ID ) ) {
+			return Error::make( 'WP_CAPABILITY_DENIED', $context->request_id(), array( 'capability' => $capability ) );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Handle POST /posts/{id}/publish (publish or schedule, idempotent).
+	 *
+	 * @param \WP_REST_Request $request REST request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function publish_post( $request ) {
+		$context = Request_Context::from_request( $request );
+
+		$post_id = $this->request_post_id( $request );
+		if ( null === $post_id || $post_id < 1 ) {
+			return $this->invalid_param( $context, 'id' );
+		}
+
+		$size_error = $context->assert_body_size();
+		if ( null !== $size_error ) {
+			return $size_error;
+		}
+
+		$idempotency_key = $context->header( 'Idempotency-Key' );
+		if ( ! Idempotency::key_is_valid( $idempotency_key ) ) {
+			return $this->invalid_param( $context, 'Idempotency-Key' );
+		}
+
+		$payload = $context->json_object();
+		if ( $payload instanceof \WP_Error ) {
+			return $payload;
+		}
+
+		$unknown = $context->reject_unknown_fields( $payload, self::PUBLISH_FIELDS );
+		if ( null !== $unknown ) {
+			return $unknown;
+		}
+
+		$user_id      = (int) get_current_user_id();
+		$request_hash = Idempotency::hash_request( array_merge( array( '__post_id' => $post_id ), $payload ) );
+
+		$existing = Idempotency::find( $user_id, Idempotency::SCOPE_POSTS_PUBLISH, $idempotency_key );
+		if ( null !== $existing ) {
+			return $this->replay_or_conflict( $context, $existing, $request_hash );
+		}
+
+		$validated = $this->validate_publish_payload( $context, $payload );
+		if ( $validated instanceof \WP_Error ) {
+			return $validated;
+		}
+
+		$post = $this->resolve_visible_post( $context, $request );
+		if ( $post instanceof \WP_Error ) {
+			return $post;
+		}
+
+		if ( 'trash' === (string) $post->post_status ) {
+			return Error::make( 'WP_INVALID_STATUS_TRANSITION', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+
+		$lock_owner = \wp_check_post_lock( $post_id );
+		if ( ! empty( $lock_owner ) ) {
+			return Error::make( 'WP_POST_LOCKED', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+
+		$update = array(
+			'ID'          => $post_id,
+			'post_status' => $validated['status'],
+		);
+		if ( null !== $validated['post_date_gmt'] ) {
+			// Never touch the site timezone: post_date_gmt is authoritative and the
+			// local date is derived from it so wp_update_post does not keep a stale one.
+			$update['post_date_gmt'] = $validated['post_date_gmt'];
+			$local_date              = \get_date_from_gmt( $validated['post_date_gmt'] );
+			if ( is_string( $local_date ) && '' !== $local_date ) {
+				$update['post_date'] = $local_date;
+			}
+		}
+
+		$result = \wp_update_post( $update, true );
+		if ( \is_wp_error( $result ) || (int) $result < 1 ) {
+			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+
+		// Re-read the post: a transition that did not stick must never be reported as success.
+		$updated = \get_post( $post_id );
+		if ( ! is_object( $updated ) || (string) $updated->post_status !== $validated['status'] ) {
+			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+
+		$body    = $this->post_detail( $updated );
+		$encoded = wp_json_encode( $body );
+		if ( ! is_string( $encoded ) ) {
+			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+
+		Idempotency::store( $user_id, Idempotency::SCOPE_POSTS_PUBLISH, $idempotency_key, $request_hash, 200, $encoded );
+
+		return $this->success( $context, $body, 200 );
+	}
+
+	/**
+	 * Handle POST /posts/{id}/trash (move to trash, idempotent).
+	 *
+	 * @param \WP_REST_Request $request REST request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function trash_post( $request ) {
+		$context = Request_Context::from_request( $request );
+
+		$post_id = $this->request_post_id( $request );
+		if ( null === $post_id || $post_id < 1 ) {
+			return $this->invalid_param( $context, 'id' );
+		}
+
+		$size_error = $context->assert_body_size();
+		if ( null !== $size_error ) {
+			return $size_error;
+		}
+
+		$idempotency_key = $context->header( 'Idempotency-Key' );
+		if ( ! Idempotency::key_is_valid( $idempotency_key ) ) {
+			return $this->invalid_param( $context, 'Idempotency-Key' );
+		}
+
+		$payload = $this->optional_json_object( $context );
+		if ( $payload instanceof \WP_Error ) {
+			return $payload;
+		}
+
+		$unknown = $context->reject_unknown_fields( $payload, self::TRASH_FIELDS );
+		if ( null !== $unknown ) {
+			return $unknown;
+		}
+
+		$user_id      = (int) get_current_user_id();
+		$request_hash = Idempotency::hash_request( array_merge( array( '__post_id' => $post_id ), $payload ) );
+
+		$existing = Idempotency::find( $user_id, Idempotency::SCOPE_POSTS_TRASH, $idempotency_key );
+		if ( null !== $existing ) {
+			return $this->replay_or_conflict( $context, $existing, $request_hash );
+		}
+
+		$force_delete_error = $this->validate_force_delete( $context, $payload );
+		if ( null !== $force_delete_error ) {
+			return $force_delete_error;
+		}
+
+		$post = $this->resolve_visible_post( $context, $request );
+		if ( $post instanceof \WP_Error ) {
+			return $post;
+		}
+
+		$changed = false;
+		if ( 'trash' !== (string) $post->post_status ) {
+			// wp_trash_post() hard-deletes when the site disables the trash,
+			// which would violate the "trash only" contract of this endpoint.
+			if ( defined( 'EMPTY_TRASH_DAYS' ) && 0 === (int) EMPTY_TRASH_DAYS ) {
+				return Error::make( 'WP_NOT_SUPPORTED', $context->request_id() );
+			}
+
+			$result = \wp_trash_post( $post_id );
+			if ( \is_wp_error( $result ) || ! is_object( $result ) || ! isset( $result->ID ) ) {
+				return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
+			}
+
+			$post = \get_post( $post_id );
+			if ( ! is_object( $post ) || 'trash' !== (string) $post->post_status ) {
+				return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
+			}
+
+			$changed = true;
+		}
+
+		$body = array(
+			'id'           => $post_id,
+			'status'       => 'trash',
+			'changed'      => $changed,
+			'modified_gmt' => $this->post_gmt_iso( $post, 'modified' ),
+		);
+
+		$encoded = wp_json_encode( $body );
+		if ( ! is_string( $encoded ) ) {
+			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+
+		Idempotency::store( $user_id, Idempotency::SCOPE_POSTS_TRASH, $idempotency_key, $request_hash, 200, $encoded );
+
+		return $this->success( $context, $body, 200 );
+	}
+
+	/**
 	 * Return the stored response (replay) or a conflict error.
 	 *
 	 * @param Request_Context $context      Request context.
@@ -553,6 +835,203 @@ final class Posts_Controller extends Rest_Controller {
 		}
 
 		return $ids;
+	}
+
+	/**
+	 * Resolve the {id} path parameter without trusting query parameters.
+	 *
+	 * @param \WP_REST_Request $request REST request.
+	 * @return int|null
+	 */
+	private function request_post_id( $request ) {
+		$url_params = method_exists( $request, 'get_url_params' ) ? $request->get_url_params() : array();
+		$raw_id     = is_array( $url_params ) && array_key_exists( 'id', $url_params )
+			? $url_params['id']
+			: $request->get_param( 'id' );
+
+		return self::parse_int( $raw_id );
+	}
+
+	/**
+	 * Load a post the current user may edit, or a 400/404 error.
+	 *
+	 * @param Request_Context  $context Request context.
+	 * @param \WP_REST_Request $request REST request.
+	 * @return \WP_Post|\WP_Error
+	 */
+	private function resolve_visible_post( Request_Context $context, $request ) {
+		$post_id = $this->request_post_id( $request );
+		if ( null === $post_id || $post_id < 1 ) {
+			return $this->invalid_param( $context, 'id' );
+		}
+
+		$post = \get_post( $post_id );
+		if ( ! is_object( $post ) || ! isset( $post->ID ) ) {
+			return Error::make( 'WP_OBJECT_NOT_FOUND', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+
+		$post_type = Capabilities::post_type( (string) $post->post_type );
+		$edit_cap  = null === $post_type ? 'edit_post' : Capabilities::edit_capability( $post_type );
+
+		// Invisible objects return 404 so existence is never leaked.
+		if ( ! current_user_can( $edit_cap, (int) $post->ID ) ) {
+			return Error::make( 'WP_OBJECT_NOT_FOUND', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+
+		return $post;
+	}
+
+	/**
+	 * Publish capability resolved from the target post type.
+	 *
+	 * Articles map to publish_posts, pages to publish_pages; unknown post types
+	 * fall back to publish_posts. Kept separate from delete_capability so a site
+	 * can grant publishing without granting deletion.
+	 *
+	 * @param object|null $post_type Post type object.
+	 * @return string
+	 */
+	private function publish_capability( $post_type ) {
+		if ( null === $post_type ) {
+			return 'publish_posts';
+		}
+
+		$capabilities = Capabilities::post_type_capabilities( $post_type );
+		$capability   = isset( $capabilities['publish'] ) ? (string) $capabilities['publish'] : '';
+
+		return '' === $capability ? 'publish_posts' : $capability;
+	}
+
+	/**
+	 * Delete capability resolved from the target post type.
+	 *
+	 * Articles map to delete_post, pages to delete_page; unknown post types fall
+	 * back to delete_post.
+	 *
+	 * @param object|null $post_type Post type object.
+	 * @return string
+	 */
+	private function delete_capability( $post_type ) {
+		if ( null === $post_type ) {
+			return 'delete_post';
+		}
+
+		$capabilities = Capabilities::post_type_capabilities( $post_type );
+		$capability   = isset( $capabilities['delete'] ) ? (string) $capabilities['delete'] : '';
+
+		return '' === $capability ? 'delete_post' : $capability;
+	}
+
+	/**
+	 * Decode an optional JSON object body (an empty body is treated as {}).
+	 *
+	 * @param Request_Context $context Request context.
+	 * @return array|\WP_Error
+	 */
+	private function optional_json_object( Request_Context $context ) {
+		if ( '' === trim( $context->body() ) ) {
+			return array();
+		}
+
+		return $context->json_object();
+	}
+
+	/**
+	 * Validate and normalise the publish payload.
+	 *
+	 * @param Request_Context $context Request context.
+	 * @param array           $payload Decoded request body.
+	 * @return array|\WP_Error
+	 */
+	private function validate_publish_payload( Request_Context $context, array $payload ) {
+		if ( ! array_key_exists( 'status', $payload ) ) {
+			return $this->invalid_param( $context, 'status' );
+		}
+
+		if ( ! is_string( $payload['status'] ) || ! in_array( $payload['status'], self::PUBLISH_STATUSES, true ) ) {
+			return $this->invalid_param( $context, 'status' );
+		}
+		$status = $payload['status'];
+
+		$raw_date = array_key_exists( 'date_gmt', $payload ) ? $payload['date_gmt'] : null;
+
+		if ( 'publish' === $status ) {
+			// date_gmt only applies to scheduled posts; null is the documented no-op.
+			if ( null !== $raw_date ) {
+				return $this->invalid_param( $context, 'date_gmt' );
+			}
+
+			return array(
+				'status'        => 'publish',
+				'post_date_gmt' => null,
+			);
+		}
+
+		if ( ! is_string( $raw_date ) || '' === $raw_date ) {
+			return $this->invalid_param( $context, 'date_gmt' );
+		}
+
+		$timestamp = self::parse_utc_iso( $raw_date );
+		if ( null === $timestamp ) {
+			return $this->invalid_param( $context, 'date_gmt' );
+		}
+
+		// Never silently fix a bad schedule: reject anything less than 60s ahead.
+		if ( $timestamp < time() + self::SCHEDULE_MIN_LEAD_SECONDS ) {
+			return $this->invalid_param( $context, 'date_gmt' );
+		}
+
+		return array(
+			'status'        => 'future',
+			'post_date_gmt' => gmdate( 'Y-m-d H:i:s', $timestamp ),
+		);
+	}
+
+	/**
+	 * Parse a strict ISO-8601 UTC timestamp ending in "Z".
+	 *
+	 * @param string $value Raw value.
+	 * @return int|null Unix timestamp, or null when the value is not valid.
+	 */
+	private static function parse_utc_iso( $value ) {
+		if ( ! is_string( $value ) || 1 !== preg_match( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/', $value ) ) {
+			return null;
+		}
+
+		$datetime = \DateTimeImmutable::createFromFormat( 'Y-m-d\TH:i:s\Z', $value, new \DateTimeZone( 'UTC' ) );
+		if ( ! $datetime instanceof \DateTimeImmutable ) {
+			return null;
+		}
+
+		$errors = \DateTimeImmutable::getLastErrors();
+		if ( is_array( $errors ) && ( $errors['warning_count'] > 0 || $errors['error_count'] > 0 ) ) {
+			return null;
+		}
+
+		return $datetime->getTimestamp();
+	}
+
+	/**
+	 * Validate the optional force_delete flag. V1 only supports trash.
+	 *
+	 * @param Request_Context $context Request context.
+	 * @param array           $payload Decoded request body.
+	 * @return \WP_Error|null
+	 */
+	private function validate_force_delete( Request_Context $context, array $payload ) {
+		if ( ! array_key_exists( 'force_delete', $payload ) ) {
+			return null;
+		}
+
+		if ( ! is_bool( $payload['force_delete'] ) ) {
+			return $this->invalid_param( $context, 'force_delete' );
+		}
+
+		if ( true === $payload['force_delete'] ) {
+			return Error::make( 'WP_NOT_SUPPORTED', $context->request_id(), array( 'field' => 'force_delete' ) );
+		}
+
+		return null;
 	}
 
 	/**

@@ -72,6 +72,16 @@ type fakeWP struct {
 
 	lastListParams wpclient.ListPostsParams
 	lastPostID     int64
+
+	publish        wpclient.Post
+	publishErr     error
+	lastPublishID  int64
+	lastPublishReq wpclient.PublishRequest
+	lastIdeaKey    string
+
+	trash       wpclient.TrashResult
+	trashErr    error
+	lastTrashID int64
 }
 
 func (f *fakeWP) Health(context.Context) (wpclient.Health, error) {
@@ -99,6 +109,25 @@ func (f *fakeWP) GetPost(_ context.Context, id int64) (wpclient.Post, error) {
 	f.calls++
 	f.lastPostID = id
 	return f.post, f.postErr
+}
+
+func (f *fakeWP) PublishPost(
+	_ context.Context, id int64, req wpclient.PublishRequest, idempotencyKey string,
+) (wpclient.Post, error) {
+	f.calls++
+	f.lastPublishID = id
+	f.lastPublishReq = req
+	f.lastIdeaKey = idempotencyKey
+	return f.publish, f.publishErr
+}
+
+func (f *fakeWP) TrashPost(
+	_ context.Context, id int64, _ bool, idempotencyKey string,
+) (wpclient.TrashResult, error) {
+	f.calls++
+	f.lastTrashID = id
+	f.lastIdeaKey = idempotencyKey
+	return f.trash, f.trashErr
 }
 
 type fixture struct {
@@ -224,8 +253,8 @@ func TestProcessHelpAndUnknownCommand(t *testing.T) {
 		t.Fatalf("unknown reply = %+v", unknown)
 	}
 
-	blocked := f.processor.Handle(context.Background(), f.inbound("m3", "发布文章"))
-	if blocked.ErrorCode != "" || !strings.Contains(strings.Join(blocked.Segments, ""), "Phase 3") {
+	blocked := f.processor.Handle(context.Background(), f.inbound("m3", "批准评论"))
+	if blocked.ErrorCode != "" || !strings.Contains(strings.Join(blocked.Segments, ""), "尚未开放") {
 		t.Fatalf("blocked reply = %+v", blocked)
 	}
 	if f.fake.calls != 0 {
@@ -409,13 +438,36 @@ func TestParseCommand(t *testing.T) {
 		{"文章 42", cmdPost, 42},
 		{"post #7", cmdPost, 7},
 		{"文章abc", cmdUnknown, 0},
-		{"发布", cmdWriteBlocked, 0},
+		{"发布", cmdUnknown, 0},
+		{"批准评论", cmdWriteBlocked, 0},
 		{"随便", cmdUnknown, 0},
 	}
 	for _, tc := range tests {
 		got := parseCommand(tc.text)
 		if got.kind != tc.kind || got.postID != tc.id {
 			t.Fatalf("parseCommand(%q) = %+v, want kind=%v id=%d", tc.text, got, tc.kind, tc.id)
+		}
+	}
+
+	writeCases := []struct {
+		text    string
+		kind    commandKind
+		postID  int64
+		code    string
+		hasCode bool
+	}{
+		{"发布 11", cmdPublish, 11, "", false},
+		{"删除 #12", cmdTrash, 12, "", false},
+		{"确认", cmdConfirm, 0, "", false},
+		{"确认 482913", cmdConfirm, 0, "482913", true},
+		{"取消 482913", cmdCancel, 0, "482913", true},
+		{"确认收货", cmdUnknown, 0, "", false},
+	}
+	for _, tc := range writeCases {
+		got := parseCommand(tc.text)
+		if got.kind != tc.kind || got.postID != tc.postID || got.code != tc.code || got.hasCode != tc.hasCode {
+			t.Fatalf("parseCommand(%q) = %+v, want kind=%v id=%d code=%q hasCode=%t",
+				tc.text, got, tc.kind, tc.postID, tc.code, tc.hasCode)
 		}
 	}
 }

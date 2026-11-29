@@ -352,6 +352,115 @@ func auditAdmin(
 	}
 }
 
+// --- task -------------------------------------------------------------------
+
+func runTask(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, "用法：wpbot-relay task list|show ...\n")
+		return exitUsage
+	}
+	switch args[0] {
+	case "list":
+		return runTaskList(args[1:], stdout, stderr)
+	case "show":
+		return runTaskShow(args[1:], stdout, stderr)
+	default:
+		fmt.Fprintf(stderr, "task: 未知子命令 %q（支持 list、show）\n", args[0])
+		return exitUsage
+	}
+}
+
+func runTaskList(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("task list", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	statusFilter := fs.String("status", "", "按状态过滤：queued/running/retry_wait/succeeded/failed/needs_reconciliation/cancelled")
+	limit := fs.Int("limit", 20, "返回条数（1–200）")
+	siteID := fs.Int64("site-id", 0, "按站点过滤")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+
+	_, st, logger, code := openAdmin(stdout)
+	if st == nil {
+		return code
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), adminTimeout)
+	defer cancel()
+
+	tasks, err := st.ListTasks(ctx, store.TaskFilter{Status: *statusFilter, SiteID: *siteID, Limit: *limit})
+	if err != nil {
+		logger.Error("list tasks failed", "event", "admin.task_list_failed",
+			"error_code", codeInternal, "error", err)
+		return exitFailure
+	}
+	if len(tasks) == 0 {
+		fmt.Fprintln(stdout, "（没有匹配的任务）")
+		return 0
+	}
+	for _, t := range tasks {
+		errorCode := ""
+		if t.LastErrorCode != nil {
+			errorCode = *t.LastErrorCode
+		}
+		nextRun := ""
+		if t.NextRunAt != nil {
+			nextRun = " next_run=" + *t.NextRunAt
+		}
+		fmt.Fprintf(stdout, "task_id=%d status=%s action=%s site_id=%d attempts=%d/%d error=%s%s\n",
+			t.ID, t.Status, t.Action, t.SiteID, t.AttemptCount, t.MaxAttempts, errorCode, nextRun)
+	}
+	return 0
+}
+
+func runTaskShow(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("task show", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	id := fs.Int64("id", 0, "任务 ID（必填）")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	if *id <= 0 {
+		fmt.Fprint(stderr, "task show: --id 必填\n")
+		return exitUsage
+	}
+
+	_, st, logger, code := openAdmin(stdout)
+	if st == nil {
+		return code
+	}
+	defer func() { _ = st.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), adminTimeout)
+	defer cancel()
+
+	t, err := st.GetTask(ctx, *id)
+	if err != nil {
+		logger.Error("get task failed", "event", "admin.task_show_failed",
+			"error_code", codeInternal, "error", err)
+		return exitFailure
+	}
+	fmt.Fprintf(stdout, "task_id=%d\nstatus=%s\naction=%s\nsite_id=%d\nuser_id=%d\nattempts=%d/%d\n",
+		t.ID, t.Status, t.Action, t.SiteID, t.UserID, t.AttemptCount, t.MaxAttempts)
+	if t.LastErrorCode != nil {
+		fmt.Fprintf(stdout, "last_error=%s\n", *t.LastErrorCode)
+	}
+	if t.StartedAt != nil {
+		fmt.Fprintf(stdout, "started_at=%s\n", *t.StartedAt)
+	}
+	if t.FinishedAt != nil {
+		fmt.Fprintf(stdout, "finished_at=%s\n", *t.FinishedAt)
+	}
+	if t.PayloadJSON != "" {
+		fmt.Fprintf(stdout, "payload=%s\n", t.PayloadJSON)
+	}
+	if t.ResultJSON != nil {
+		fmt.Fprintf(stdout, "result=%s\n", *t.ResultJSON)
+	}
+	return 0
+}
+
 // --- 联调适配 ---------------------------------------------------------------
 
 // inboundAdapter 把 httpapi 的请求结构适配到 relay.Processor。

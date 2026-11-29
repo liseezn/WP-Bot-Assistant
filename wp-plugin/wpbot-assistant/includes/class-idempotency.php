@@ -26,6 +26,16 @@ final class Idempotency {
 	public const SCOPE_POSTS_CREATE = 'posts.create';
 
 	/**
+	 * Scope for POST /posts/{id}/publish.
+	 */
+	public const SCOPE_POSTS_PUBLISH = 'posts.publish';
+
+	/**
+	 * Scope for POST /posts/{id}/trash.
+	 */
+	public const SCOPE_POSTS_TRASH = 'posts.trash';
+
+	/**
 	 * Maximum accepted key length.
 	 */
 	private const KEY_MAX_LENGTH = 128;

@@ -1,0 +1,11 @@
+-- 迁移 0002：确认记录增加 payload_json。
+--
+-- 背景：确认流程要求「参数变化即失效」，所以持久化规范化参数摘要是必须的；
+-- 但消费确认后要创建任务，需要原始参数体（Post ID、目标状态、计划时间等），
+-- 仅靠摘要无法重建。0001 的 confirmations 只有 canonical_payload_hash，
+-- 因此这里补一列保存规范化 JSON（不含凭据与正文，只放执行所需的最小参数）。
+--
+-- 兼容性：新增列带常量默认值，旧行读出来是 '{}'；只加列、不改已有列，属向前迁移。
+-- 对应文档：docs/database-schema.md 的 confirmations 说明、
+--           docs/confirmation-flow.md 的「确认记录」一节。
+ALTER TABLE confirmations ADD COLUMN payload_json TEXT NOT NULL DEFAULT '{}';

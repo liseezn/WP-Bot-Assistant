@@ -229,7 +229,17 @@
 | admin.user_create_failed | CLI 创建用户失败 | error | error_code | 否 |
 | admin.bind_failed | CLI 绑定身份失败 | error | error_code、user_id | 是 |
 
-共 46 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
+| task.started | Worker 领取任务并开始执行 | info | task_id、action、attempt、site_id | 否 |
+| task.worker_error | Worker 单次迭代或启动恢复失败 | error | error_code、error | 否 |
+| task.recovery_failed | 启动时回收超时 running 任务失败 | error | error_code | 否 |
+| task.executor_panic | 执行器 panic 已被隔离 | error | task_id、action | 否 |
+| confirmation.consume_failed | 消费确认失败（过期、已用或参数不一致） | warn | confirmation_id、error_code、request_id | 是 |
+| confirmation.expire_failed | 过期确认清理失败 | error | error_code | 否 |
+| confirmation.cancelled | 用户取消待确认操作 | info | confirmation_id、principal_id | 是 |
+| admin.task_list_failed | CLI 列出任务失败 | error | error_code | 否 |
+| admin.task_show_failed | CLI 查看任务失败 | error | error_code | 否 |
+
+共 55 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
 
 ### 4.3 等级与审计判定
 

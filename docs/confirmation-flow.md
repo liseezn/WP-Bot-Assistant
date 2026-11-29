@@ -25,7 +25,7 @@ PENDING_CONFIRMATION 也可转为 CANCELLED、EXPIRED 或 INVALIDATED。执行�
 
 ## 确认记录
 
-至少包含 confirmation_id、principal_id、relay_user_id、site_id、action_type、target_type、target_id、canonical_payload_hash、摘要、created_at、expires_at、status、consumed_at 和 idempotency_key。
+至少包含 confirmation_id、principal_id、relay_user_id、site_id、action_type、target_type、target_id、canonical_payload_hash、payload_json（执行所需的最小参数体，不含凭据与正文）、摘要、created_at、expires_at、status、consumed_at 和 idempotency_key。
 
 确认必须绑定完整参数摘要。任何参数变化都使原确认失效。
 

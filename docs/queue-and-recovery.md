@@ -6,6 +6,17 @@
 
 初期使用 SQLite 任务表和单进程 Worker，不引入 Redis 或 Kafka。该方案适合低并发单机部署，不代表支持多实例并发扩展。
 
+## 动作词表
+
+`tasks.action` 使用固定词表，新增动作必须先登记到本表与 [AI 工具契约](ai-tools.md)：
+
+| 动作 | 含义 | 对应插件端点 | 需要确认 |
+|---|---|---|---|
+| `post.publish` | 发布或定时发布文章 | `POST /posts/{id}/publish` | 是 |
+| `post.trash` | 把文章移入回收站 | `POST /posts/{id}/trash` | 是 |
+
+任务的 `payload_json` 只保存执行所需最小参数（如 `post_id`、`status`、`date_gmt`），不含凭据与正文。
+
 ## 任务状态
 
 QUEUED → RUNNING → SUCCEEDED；可恢复错误进入 RETRY_WAIT 后重新排队；永久错误进入 FAILED。执行中断但无法判断远端结果时进入 NEEDS_RECONCILIATION。
