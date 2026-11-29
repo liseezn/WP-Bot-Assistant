@@ -74,6 +74,18 @@ iLink 凭据、WordPress Application Password 和模型 API Key 不得提交到 
 - 真实 WordPress 多版本、真实 iLink 账号、真实模型均未验收；iLink 会话语义（重启补偿、群聊）未验证。
 - 许可证仍未确定（[ADR-0008](adr/0008-license-proposal.md)），对外分发前必须完成决策。
 
+## WordPress 配对（方案 A）
+
+插件粘贴一次性字符串后回调 Relay `/pair` 完成注册，安全约束：
+
+- 配对码 5-5 分组、约 50 bit、只存 SHA-256、10 分钟有效、单次使用；生成新码会撤销旧码。
+- 先原子消费再注册站点：注册失败不可重试，必须回管理台重新生成（fail closed）。
+- `/pair` 按来源 IP 限流（10 次/5 分钟），不信任 `X-Forwarded-For`；请求体限制 32 KiB、拒绝未知字段。
+- 站点必须 HTTPS，沿用 SSRF 校验；注册时真实访问 `/health` 与 `/site`，失败不入库。
+- 凭据用 `ENCRYPTION_KEY` 加密入库；响应只返回 `site_id`，不回显 Application Password；错误信息不泄露内部细节。
+- 插件侧：仅 `manage_options` 可操作、nonce 校验、Relay 必须 HTTPS；连接失败会撤销刚创建的应用密码，不把密码写入页面/日志/选项。
+- 部署：/pair 需要 WordPress 能访问 Relay（建议 1Panel 反向代理只暴露 `/pair`，管理接口继续走登录态与访问控制）。
+
 ## 发布门槛
 
 明文凭据、绕过服务端授权、确认可重放或严重 SSRF 风险未解决时，不得发布 V1.0。

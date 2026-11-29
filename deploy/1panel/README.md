@@ -43,6 +43,7 @@ docker compose -f deploy/docker-compose.yml up -d --build
 | 需求 | 做法 |
 |---|---|
 | 对外访问 | 用 1Panel 网站反向代理到 `127.0.0.1:18080`，开启 HTTPS 与访问密码；不要直接把管理端口暴露公网 |
+| 插件配对 | 让 WordPress 能访问 `https://<relay域名>/pair`；1Panel 反向代理可只放行 `/pair`，管理接口继续走登录态/访问控制 |
 | 微信通道 | `.env` 设 `ILINK_SDK=lib-x/ilink@v0.2.0`、`ILINK_CREDENTIAL_REF=/data/ilink/token.json`，向导/CLI 扫码后重启容器 |
 | AI 编排 | `.env` 设 `AI_ENABLED=true` 及 `AI_PROVIDER/AI_API_KEY/AI_MODEL`（模型 ID 先用官方文档核实） |
 | 私网站点 | `SSRF_ALLOW_PRIVATE_NETWORKS=true` 并留评审依据；默认拒绝私网 |

@@ -101,6 +101,17 @@ docker compose -f deploy/docker-compose.yml up -d
 - 若日志出现 `session.credential_expired`（上游 errcode=-14），进程会按失败退出：重新执行 `channel login` 换取新 `bot_token`，再启动服务即可。不要复用已失效凭据。
 - 群聊消息在 V1.0 不处理；媒体只透传引用，不做上传/下载。
 
+## 4.2 插件配对（方案 A，推荐）
+
+1. 登录 `/admin` → 「WordPress 配对」→ 生成一次性字符串（`wpbot1:...`，10 分钟、单次有效）。
+2. WordPress 后台 → 设置 → WP Bot Assistant → 「连接 Relay」→ 粘贴字符串 → 连接。
+3. 插件会为当前管理员创建专用 Application Password，并回调 `{Relay}/pair`；Relay 验证 `/health`、`/site` 后创建站点与成员关系，密码加密入库。
+4. 成功后无需再手工 `site add`；失败时插件会撤销刚创建的应用密码，可重新生成字符串重试。
+
+对网络的要求：WordPress 必须能访问 Relay 的 HTTPS 地址，且反向代理需把 `/pair` 转发到 Relay（可只暴露该路径）；管理接口继续只经登录态/访问控制暴露。
+
+> 私网站点仍受 `SSRF_ALLOW_PRIVATE_NETWORKS` 约束；默认拒绝。
+
 ## 5. 健康检查与就绪
 
 | 端点/命令 | 用途 | 失败含义 |

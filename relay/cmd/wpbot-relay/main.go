@@ -33,6 +33,7 @@ import (
 	"github.com/liseezn/wp-bot-assistant/relay/internal/channel"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/httpapi"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/pairing"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/relay"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/settings"
@@ -72,7 +73,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "0.0.1"
+	version   = "0.0.2"
 	commit    = ""
 	buildTime = ""
 )
@@ -401,9 +402,23 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		return exitFailure
 	}
 	adminRoutes := adminHandler.Handler()
+	pairingHandler, err := pairing.New(pairing.Options{
+		Store:         st,
+		Cipher:        cipher,
+		Config:        *cfg,
+		ClientFactory: runtimeFactory,
+		Runtime:       settingsManager.Runtime,
+		Logger:        logger,
+	})
+	if err != nil {
+		logger.Error("build pairing handler failed",
+			"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
+		return exitFailure
+	}
 	extraRoutes := []httpapi.Route{
 		{Pattern: "/admin", Handler: adminRoutes},
 		{Pattern: "/admin/", Handler: adminRoutes},
+		{Pattern: "/pair", Handler: pairingHandler.Handler()},
 	}
 
 	if users, err := countUsers(st); err == nil && users == 0 {

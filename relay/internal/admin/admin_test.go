@@ -3,6 +3,7 @@ package admin
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -313,5 +314,48 @@ func TestIlinkLoginAPI(t *testing.T) {
 			t.Fatalf("poll timeout: %v", payload)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestPairingCodeAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	csrf, _ := loginPayload["csrf"].(string)
+
+	if response, _ := f.request(t, http.MethodPost, "/admin/api/pairing-code", map[string]any{}, cookie, ""); response.StatusCode != http.StatusForbidden {
+		t.Fatalf("pairing without csrf = %d, want 403", response.StatusCode)
+	}
+	response, payload := f.request(t, http.MethodPost, "/admin/api/pairing-code",
+		map[string]any{"ttl_seconds": 600}, cookie, csrf)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("pairing = %d %v", response.StatusCode, payload)
+	}
+	code, _ := payload["pairing_code"].(string)
+	if len(code) != 11 || code[5] != '-' {
+		t.Fatalf("code = %q", code)
+	}
+	encoded, _ := payload["pairing_string"].(string)
+	if !strings.HasPrefix(encoded, "wpbot1:") {
+		t.Fatalf("pairing string = %q", encoded)
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(encoded, "wpbot1:"))
+	if err != nil {
+		t.Fatalf("decode pairing string: %v", err)
+	}
+	var parsed map[string]string
+	if err := json.Unmarshal(decoded, &parsed); err != nil {
+		t.Fatalf("unmarshal pairing string: %v", err)
+	}
+	if parsed["c"] != code || !strings.HasPrefix(parsed["u"], "http://127.0.0.1:") {
+		t.Fatalf("parsed = %v", parsed)
+	}
+	if exists, err := f.store.SettingExists(context.Background(), "pairing.code"); err != nil || exists {
+		// 仅仅是确认没有把配对码写进 app_settings。
+		t.Fatalf("unexpected setting: %v %v", exists, err)
 	}
 }

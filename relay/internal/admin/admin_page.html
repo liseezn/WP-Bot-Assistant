@@ -58,6 +58,14 @@
     <div class="hint">扫码成功后凭据保存到 <code>/data/ilink/token.json</code>（0600）。启用通道还需在 <code>.env</code> 设置 <code>ILINK_SDK=lib-x/ilink@v0.2.0</code> 并重启 Relay。</div>
   </section>
 
+  <section id="pairingSection" class="hidden">
+    <h2>WordPress 配对</h2>
+    <p class="hint">生成一次性字符串，粘贴到 WordPress 后台「WP Bot Assistant → 连接 Relay」。字符串包含 Relay 地址与配对码，10 分钟内有效、只能使用一次；重新生成会使旧字符串失效。</p>
+    <button onclick="createPairing()">生成配对字符串</button>
+    <textarea id="pairingString" readonly rows="4" placeholder="生成后显示在这里"></textarea>
+    <div class="hint" id="pairingHint">配对成功后站点会出现在站点列表，无需再手工填 Application Password。</div>
+  </section>
+
   <section id="settingsSection" class="hidden">
     <h2>运行配置（保存后即时生效）</h2>
     <div class="hint" id="overridden"></div>
@@ -133,6 +141,7 @@ async function refresh() {
     document.getElementById('sessionSection').classList.toggle('hidden', !s.authenticated);
     document.getElementById('settingsSection').classList.toggle('hidden', !s.authenticated);
     document.getElementById('ilinkSection').classList.toggle('hidden', !s.authenticated);
+    document.getElementById('pairingSection').classList.toggle('hidden', !s.authenticated);
     if (s.authenticated) {
       csrf = s.csrf;
       document.getElementById('welcome').textContent = '已登录：' + s.user.name;
@@ -158,6 +167,17 @@ async function login() {
     refresh();
   } catch (e) { log('登录失败：' + e.message, true); refresh(); }
 }
+async function createPairing() {
+  try {
+    const payload = await api('/admin/api/pairing-code', { ttl_seconds: 600 });
+    document.getElementById('pairingString').value = payload.pairing_string;
+    document.getElementById('pairingString').select();
+    document.getElementById('pairingHint').textContent =
+      '有效期至 ' + payload.expires_at + '；请粘贴到插件「连接 Relay」页面。';
+    log('已生成配对字符串（一次有效，10 分钟内使用）');
+  } catch (e) { log('生成配对字符串失败：' + e.message, true); }
+}
+
 async function loadIlinkStatus() {
   try {
     const s = await api('/admin/api/ilink/status');
