@@ -109,14 +109,23 @@ func (p *Processor) process(
 		return p.fail(requestID, code, friendlyError(code))
 	}
 
+	// 固定命令优先：确认、取消、帮助与各查询命令绝不交给模型，避免“模型决定是否确认”。
+	// AI 只接管固定命令识别不了的文本；AI_ENABLED=false 时保持原有确定性行为。
 	cmd := parseCommand(text)
 	switch cmd.kind {
 	case cmdHelp:
+		if p.assistant != nil {
+			return Reply{RequestID: requestID, Segments: splitSegments(helpTextWithAI())}
+		}
 		return Reply{RequestID: requestID, Segments: splitSegments(helpText())}
 	case cmdWriteBlocked:
-		return Reply{RequestID: requestID, Segments: splitSegments(writeBlockedText())}
+		if p.assistant == nil {
+			return Reply{RequestID: requestID, Segments: splitSegments(writeBlockedText())}
+		}
 	case cmdUnknown:
-		return Reply{RequestID: requestID, Segments: splitSegments("未识别该命令。\n\n" + helpText())}
+		if p.assistant == nil {
+			return Reply{RequestID: requestID, Segments: splitSegments("未识别该命令。\n\n" + helpText())}
+		}
 	}
 
 	if !p.limiter.allow(principal.ID, p.now()) {
@@ -152,6 +161,14 @@ func (p *Processor) process(
 		siteNote = fmt.Sprintf(
 			"\n\n（当前账号关联 %d 个站点，本版默认使用：%s；多站点切换为 P1）",
 			len(sites), siteLine(site.Name))
+	}
+
+	if p.assistant != nil && (cmd.kind == cmdUnknown || cmd.kind == cmdWriteBlocked) {
+		reply := p.handleNaturalLanguage(ctx, in, site, principal, requestID)
+		if siteNote != "" && len(reply.Segments) > 0 {
+			reply.Segments[len(reply.Segments)-1] += siteNote
+		}
+		return reply
 	}
 
 	username, appPassword, err := p.credentials(site)

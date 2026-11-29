@@ -100,7 +100,7 @@ wp-bot-assistant/
 | 路径 | 用途 | 状态 |
 |---|---|---|
 | `relay/cmd/wpbot-relay` | Relay 进程入口，只做装配与启动，不写业务规则 | 已创建 |
-| `relay/internal/*` | 按职责划分的内部包；`internal` 保证不被外部模块引用 | config/store/httpapi/relay/confirm/task/secret/wpclient 已创建；channel/ai/tool/audit/auth 计划中 |
+| `relay/internal/*` | 按职责划分的内部包；`internal` 保证不被外部模块引用 | config/store/httpapi/relay/confirm/task/secret/wpclient/ai/tool 已创建；channel/audit/auth 计划中 |
 | `relay/migrations` | 只向前的版本化迁移；启动时检查并执行 | 已创建（权威 DDL） |
 | `relay/testdata` | 合成夹具，禁止真实数据 | 计划中 |
 | `wp-plugin/wpbot-assistant` | 受控 REST API、WordPress 原生权限检查、安装与升级 | 已创建（Phase 1 骨架） |
@@ -350,7 +350,7 @@ cd relay && go run ./cmd/wpbot-relay events list --limit 20
 | 目标 | 命令 | 状态 |
 |---|---|---|
 | 构建 Relay | `cd relay && go build -o bin/wpbot-relay ./cmd/wpbot-relay` | 可运行 |
-| Go 单元测试 | `cd relay && go test ./...` | 可运行（192 个顶层测试） |
+| Go 单元测试 | `cd relay && go test ./...` | 可运行（228 个顶层测试） |
 | Go 格式检查 | `cd relay && test -z "$(gofmt -l .)"` | 可运行（CI 同款） |
 | Go 静态检查 | `cd relay && go vet ./...` | 可运行 |
 | 集成测试 | `cd relay && go test -tags=integration ./...` | 计划中 |

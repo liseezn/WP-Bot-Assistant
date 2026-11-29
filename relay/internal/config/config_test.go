@@ -58,6 +58,8 @@ func TestLoadMinimalValidSet(t *testing.T) {
 		TaskMaxAttempts:          5,
 		TaskBackoffBaseMS:        2000,
 		SiteEventPollSeconds:     60,
+		AITimeoutMS:              30000,
+		AIMaxOutputTokens:        1024,
 	}
 	if *cfg != want {
 		t.Fatalf("Load() = %+v, want %+v", *cfg, want)
@@ -262,4 +264,117 @@ func TestValidateAcceptsLoadedConfig(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate() error = %v, want nil", err)
 	}
+}
+
+func TestLoadAIOrchestration(t *testing.T) {
+	aiEnv := func(overrides map[string]string) map[string]string {
+		env := cloneEnv(baseEnv(), map[string]string{
+			"AI_ENABLED":  "true",
+			"AI_PROVIDER": AIProviderOpenAI,
+			"AI_API_KEY":  "sk-test-config-value",
+			"AI_MODEL":    "test-model",
+		})
+		return cloneEnv(env, overrides)
+	}
+
+	t.Run("openai defaults resolved base url", func(t *testing.T) {
+		cfg, err := Load(envOf(aiEnv(nil)))
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if !cfg.AIEnabled || cfg.AITimeoutMS != 30000 || cfg.AIMaxOutputTokens != 1024 {
+			t.Fatalf("cfg = %+v", cfg)
+		}
+		if got := cfg.ResolvedAIBaseURL(); got != "https://api.openai.com/v1" {
+			t.Fatalf("ResolvedAIBaseURL() = %q", got)
+		}
+	})
+
+	t.Run("deepseek default and explicit https base", func(t *testing.T) {
+		cfg, err := Load(envOf(aiEnv(map[string]string{"AI_PROVIDER": AIProviderDeepSeek})))
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if got := cfg.ResolvedAIBaseURL(); got != "https://api.deepseek.com/v1" {
+			t.Fatalf("ResolvedAIBaseURL() = %q", got)
+		}
+		cfg, err = Load(envOf(aiEnv(map[string]string{
+			"AI_PROVIDER": AIProviderCompatible,
+			"AI_BASE_URL": "https://gateway.example.com/openai/v1/",
+		})))
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if got := cfg.ResolvedAIBaseURL(); got != "https://gateway.example.com/openai/v1/" {
+			t.Fatalf("ResolvedAIBaseURL() = %q", got)
+		}
+	})
+
+	invalid := []struct {
+		name    string
+		env     map[string]string
+		wantVar string
+	}{
+		{name: "missing api key", env: aiEnv(map[string]string{"AI_API_KEY": ""}), wantVar: "AI_API_KEY"},
+		{name: "missing model", env: aiEnv(map[string]string{"AI_MODEL": ""}), wantVar: "AI_MODEL"},
+		{name: "unknown provider", env: aiEnv(map[string]string{"AI_PROVIDER": "acme"}), wantVar: "AI_PROVIDER"},
+		{name: "missing provider", env: aiEnv(map[string]string{"AI_PROVIDER": ""}), wantVar: "AI_PROVIDER"},
+		{name: "model with whitespace", env: aiEnv(map[string]string{"AI_MODEL": "two words"}), wantVar: "AI_MODEL"},
+		{
+			name:    "plain http base",
+			env:     aiEnv(map[string]string{"AI_BASE_URL": "http://gateway.example.com/v1"}),
+			wantVar: "AI_BASE_URL",
+		},
+		{
+			name:    "base with credentials",
+			env:     aiEnv(map[string]string{"AI_BASE_URL": "https://user:pass@gateway.example.com/v1/"}),
+			wantVar: "AI_BASE_URL",
+		},
+		{
+			name:    "base with query",
+			env:     aiEnv(map[string]string{"AI_BASE_URL": "https://gateway.example.com/v1?key=1"}),
+			wantVar: "AI_BASE_URL",
+		},
+		{
+			name:    "compatible requires base",
+			env:     aiEnv(map[string]string{"AI_PROVIDER": AIProviderCompatible}),
+			wantVar: "AI_BASE_URL",
+		},
+		{name: "timeout out of range", env: aiEnv(map[string]string{"AI_TIMEOUT_MS": "10"}), wantVar: "AI_TIMEOUT_MS"},
+		{
+			name:    "output tokens out of range",
+			env:     aiEnv(map[string]string{"AI_MAX_OUTPUT_TOKENS": "1"}),
+			wantVar: "AI_MAX_OUTPUT_TOKENS",
+		},
+		{name: "invalid bool", env: aiEnv(map[string]string{"AI_ENABLED": "yes"}), wantVar: "AI_ENABLED"},
+	}
+	for _, testCase := range invalid {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, err := Load(envOf(testCase.env))
+			if err == nil {
+				t.Fatal("Load() error = nil")
+			}
+			if !strings.Contains(err.Error(), testCase.wantVar) {
+				t.Fatalf("error = %v, want mention of %s", err, testCase.wantVar)
+			}
+			if strings.Contains(err.Error(), "sk-test-config-value") {
+				t.Fatalf("error leaks API key: %v", err)
+			}
+		})
+	}
+
+	t.Run("disabled ignores model settings", func(t *testing.T) {
+		cfg, err := Load(envOf(cloneEnv(baseEnv(), map[string]string{
+			"AI_ENABLED":  "false",
+			"AI_PROVIDER": "acme",
+			"AI_BASE_URL": "http://plain.example.com",
+			"AI_MODEL":    "two words",
+		})))
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if cfg.AIEnabled {
+			t.Fatal("AIEnabled = true, want false")
+		}
+	})
 }

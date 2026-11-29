@@ -31,6 +31,12 @@ func helpText() string {
 	}, "\n")
 }
 
+// helpTextWithAI 在固定命令之上补充自然语言用法；只有 AI 编排启用时才展示。
+func helpTextWithAI() string {
+	return helpText() + "\n\n也可以直接用一句话描述需求（例如「有哪些待审评论」）；" +
+		"\n高风险动作（发布、删除、评论审核）仍然只有回复确认码才会执行。"
+}
+
 func writeBlockedText() string {
 	return "「更新/修改」类写操作尚未开放。\n当前可用的写操作：发布 <ID>、删除 <ID>（文章移入回收站）、批准 <ID>、垃圾 <ID>、删除评论 <ID>。"
 }
@@ -180,6 +186,58 @@ func renderPost(name string, post wpclient.Post) string {
 	return strings.Join(lines, "\n")
 }
 
+// renderToolPostList 渲染 AI 工具返回的文章列表（任意状态，不限于草稿）。
+func renderToolPostList(name string, list wpclient.PostList) string {
+	if len(list.Items) == 0 {
+		return fmt.Sprintf("%s没有符合条件的文章。", siteLine(name))
+	}
+	lines := []string{fmt.Sprintf("%s文章（共 %d 篇）：", siteLine(name), list.Pagination.Total)}
+	for i, item := range list.Items {
+		lines = append(lines, fmt.Sprintf("%d. %s（ID %d，%s，修改于 %s）",
+			i+1, truncateRunes(item.Title, 60), item.ID,
+			statusLabel(item.Status), displayTime(item.ModifiedGMT)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// renderToolPostDetail 渲染文章详情；includeContent 为真时附带正文（最多 4000 字符）。
+func renderToolPostDetail(name string, post wpclient.Post, includeContent bool) string {
+	text := renderPost(name, post)
+	if includeContent && post.Content != "" {
+		text += "\n正文：" + truncateRunes(post.Content, 4000)
+	}
+	return text
+}
+
+// renderToolCommentList 渲染 AI 工具返回的评论列表（状态可自定义）。
+func renderToolCommentList(name string, list wpclient.CommentList) string {
+	if len(list.Items) == 0 {
+		return fmt.Sprintf("%s没有符合条件的评论。", siteLine(name))
+	}
+	lines := []string{fmt.Sprintf("%s评论（共 %d 条）：", siteLine(name), list.Pagination.Total)}
+	for i, item := range list.Items {
+		lines = append(lines, fmt.Sprintf("%d. #%d %s（%s）：%s（《%s》）",
+			i+1, item.ID, truncateRunes(item.AuthorName, 20), commentStatusLabel(item.Status),
+			truncateRunes(item.Content, 60), truncateRunes(item.PostTitle, 30)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// renderCreatedDraft 渲染草稿创建结果，必须给出后台编辑入口。
+func renderCreatedDraft(name string, post wpclient.Post) string {
+	lines := []string{
+		fmt.Sprintf("草稿已创建：《%s》", truncateRunes(post.Title, 60)),
+		fmt.Sprintf("ID：%d", post.ID),
+		fmt.Sprintf("站点：%s", siteLine(name)),
+	}
+	if post.EditLink != "" {
+		lines = append(lines, "编辑："+post.EditLink)
+	} else if post.Link != "" {
+		lines = append(lines, "链接："+post.Link)
+	}
+	return strings.Join(lines, "\n")
+}
+
 func renderCapabilities(name string, caps wpclient.Capabilities) string {
 	roles := "无"
 	if len(caps.User.Roles) > 0 {
@@ -283,6 +341,22 @@ func friendlyError(code string) string {
 		return "操作结果不确定，已标记人工核对，请勿重复执行。"
 	case "RATE_LIMITED":
 		return "操作过于频繁，请稍后再试。"
+	case "AI_DISABLED":
+		return "智能处理未启用，请使用固定命令（发送「帮助」查看）。"
+	case "AI_TIMEOUT":
+		return "智能处理超时，请稍后重试，或使用固定命令（发送「帮助」）。"
+	case "AI_RATE_LIMITED":
+		return "智能处理请求过于频繁，请稍后再试。"
+	case "AI_PROVIDER_ERROR":
+		return "智能处理服务暂时不可用，请稍后重试，或使用固定命令（发送「帮助」）。"
+	case "AI_INVALID_OUTPUT":
+		return "智能处理返回的结果不符合要求，请换一种说法或使用固定命令重试。"
+	case "AI_TOOL_CALL_INVALID", "AI_CONTEXT_TOO_LARGE":
+		return "无法执行该请求，请换一种说法或使用固定命令。"
+	case "PERM_TOOL_NOT_ALLOWED":
+		return "不支持该操作，可发送「帮助」查看可用范围。"
+	case "INPUT_INVALID_TYPE", "INPUT_OUT_OF_RANGE", "INPUT_TOO_LONG", "INPUT_UNSAFE_CONTENT":
+		return "请求内容不合法，请调整后重试。"
 	case "INPUT_MISSING_FIELD":
 		return "消息内容为空。"
 	default:

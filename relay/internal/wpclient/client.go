@@ -234,6 +234,66 @@ func (c *Client) ListPosts(ctx context.Context, p ListPostsParams) (PostList, er
 	return out, nil
 }
 
+// CreatePostRequest 对应 POST /posts 的请求体（docs/api-reference.md 4.5）。
+//
+// Status 只应取 draft 或 pending：创建即发布必须走 /publish，避免绕过确认；
+// 本客户端不预判其余业务规则，交由插件返回稳定错误码。
+type CreatePostRequest struct {
+	Type          string  `json:"type,omitempty"`
+	Title         string  `json:"title"`
+	Content       string  `json:"content"`
+	Excerpt       string  `json:"excerpt,omitempty"`
+	Slug          string  `json:"slug,omitempty"`
+	Status        string  `json:"status,omitempty"`
+	ContentFormat string  `json:"content_format,omitempty"`
+	Categories    []int64 `json:"categories,omitempty"`
+	Tags          []int64 `json:"tags,omitempty"`
+}
+
+// CreatePost 调用 POST /wp-json/wpbot/v1/posts 创建草稿（docs/api-reference.md 4.5）。
+//
+// idempotencyKey 必填，作为 Idempotency-Key 头发送；为空时直接返回 WP_INVALID_PARAM，
+// 不发请求。2xx 响应按 Post 解析并校验最小必填字段。
+func (c *Client) CreatePost(ctx context.Context, req CreatePostRequest, idempotencyKey string) (Post, error) {
+	if idempotencyKey == "" {
+		return Post{}, invalidParamError("Idempotency-Key 不能为空")
+	}
+	payload, err := json.Marshal(req)
+	if err != nil {
+		// CreatePostRequest 只含字符串、字符串切片与整数切片，编码不会失败；留作防御。
+		return Post{}, &Error{
+			Code:      CodeSiteResponseInvalid,
+			Message:   "无法编码创建请求体",
+			Retryable: false,
+			Cause:     err,
+		}
+	}
+
+	u := c.endpoint("posts")
+	var out Post
+	status, err := c.postJSON(ctx, u, payload, idempotencyKey, &out)
+	if err != nil {
+		return Post{}, err
+	}
+	if verr := validateCreatedPost(out); verr != nil {
+		verr.StatusCode = status
+		return Post{}, verr
+	}
+	return out, nil
+}
+
+// validateCreatedPost 校验创建响应：必须有合法 id 与非空状态。
+// 草稿没有公开链接，因此不要求 link。
+func validateCreatedPost(p Post) *Error {
+	switch {
+	case p.ID <= 0:
+		return responseInvalidError("站点创建响应缺少合法的 id")
+	case p.Status == "":
+		return responseInvalidError("站点创建响应缺少 status")
+	}
+	return nil
+}
+
 // GetPost 调用 GET /wp-json/wpbot/v1/posts/{id}（docs/api-reference.md 4.6）。
 func (c *Client) GetPost(ctx context.Context, id int64) (Post, error) {
 	var out Post

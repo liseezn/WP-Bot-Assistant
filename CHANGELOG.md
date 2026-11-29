@@ -4,6 +4,16 @@
 
 ## 未发布（Unreleased）
 
+### Added — AI 编排层（2026-11-29）
+
+- [relay/internal/ai](relay/internal/ai/)：OpenAI 兼容 Chat Completions 客户端（`temperature=0`、响应体积上限、429/5xx/鉴权/超时映射为 `AI_RATE_LIMITED`/`AI_PROVIDER_ERROR`/`AI_TIMEOUT`，错误信息不回显响应正文与 API Key）与可编程 `Fake` Provider。
+- [relay/internal/tool](relay/internal/tool/)：11 个工具注册表（风险等级、确认要求、端点、动作词表）与 JSON Schema 子集校验（未知字段、注入字段 `site_id`/`principal_id`/凭据、类型、枚举、长度、数值范围、控制字符、整数数组、规范化 JSON 哈希）；`wp_update_post` 先登记为不可用，等待插件 PATCH 端点。
+- [relay/internal/relay/assistant.go](relay/internal/relay/assistant.go)：单轮自然语言编排——固定命令优先（确认/取消不经过模型），严格 JSON 解析，读工具经 `wpclient` 执行并渲染确定性结果，写工具（发布/回收站/评论审核）只创建待确认记录，`wp_create_draft` 就地创建并派生幂等键。
+- 审计新增 `tool.proposed` / `tool.executed` / `tool.denied` / `tool.failed` 与 `ai.request_failed`；日志使用已登记的 `ai.request_started`、`ai.tool_proposed`、`tool.validation_failed`。
+- 配置新增 `AI_ENABLED`（默认 `false`）并接通 `AI_PROVIDER` / `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` / `AI_TIMEOUT_MS` / `AI_MAX_OUTPUT_TOKENS`；`AI_ENABLED=true` 时缺必填项拒绝启动，非法 Base URL（非 HTTPS、内嵌凭据、带查询串）拒绝启动。
+- `wpclient` 新增 `CreatePost`（POST /posts，创建草稿，幂等键必填）。
+- 文档同步：AI 工具契约标记实现状态与落地细节，配置参考补 `AI_ENABLED` 与必填条件，路线图/README 更新阶段状态，新增 56 个 Go 测试（合计 228 个顶层测试）。
+
 ### Added — 评论审核与站点事件（2026-11-29）
 
 - 插件 0.3.0：新增 `GET /comments`、`GET /comments/{id}`、`POST /comments/{id}/approve|spam|trash` 与 `GET /events`（派生 `comment.pending`、`post.updated`，`event_id` 稳定可重算）；契约测试 50 个。

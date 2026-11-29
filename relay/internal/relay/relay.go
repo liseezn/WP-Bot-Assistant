@@ -13,10 +13,12 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/liseezn/wp-bot-assistant/relay/internal/ai"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/confirm"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/tool"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
 )
 
@@ -51,6 +53,7 @@ type WPClient interface {
 	Capabilities(ctx context.Context) (wpclient.Capabilities, error)
 	ListPosts(ctx context.Context, p wpclient.ListPostsParams) (wpclient.PostList, error)
 	GetPost(ctx context.Context, id int64) (wpclient.Post, error)
+	CreatePost(ctx context.Context, req wpclient.CreatePostRequest, idempotencyKey string) (wpclient.Post, error)
 	PublishPost(ctx context.Context, id int64, req wpclient.PublishRequest, idempotencyKey string) (wpclient.Post, error)
 	TrashPost(ctx context.Context, id int64, forceDelete bool, idempotencyKey string) (wpclient.TrashResult, error)
 
@@ -72,6 +75,11 @@ type Options struct {
 	Config        config.Config
 	Logger        *slog.Logger
 	ClientFactory ClientFactory
+	// AIProvider 是模型服务客户端；Config.AIEnabled 为 true 时必须提供，
+	// 否则启动失败（不允许“配置开了但静默不生效”）。
+	AIProvider ai.Provider
+	// AITools 可注入自定义工具注册表（测试用）；为空时使用 tool.Default()。
+	AITools *tool.Registry
 	// Confirmer 可注入自定义确认服务（测试用）；为空时按配置 TTL 创建。
 	Confirmer *confirm.Service
 	// Now 可注入时钟，测试用；为空时使用 time.Now。
@@ -88,6 +96,7 @@ type Processor struct {
 	now       func() time.Time
 	limiter   *rateLimiter
 	confirmer *confirm.Service
+	assistant *assistant
 }
 
 // NewProcessor 校验依赖并返回处理器。
@@ -107,6 +116,10 @@ func NewProcessor(opts Options) (*Processor, error) {
 	if opts.ClientFactory == nil {
 		opts.ClientFactory = defaultClientFactory(opts.Config)
 	}
+	assist, err := buildAssistant(opts)
+	if err != nil {
+		return nil, err
+	}
 	confirmer := opts.Confirmer
 	if confirmer == nil {
 		ttl := time.Duration(opts.Config.ConfirmationTTLSeconds) * time.Second
@@ -121,7 +134,23 @@ func NewProcessor(opts Options) (*Processor, error) {
 		now:       opts.Now,
 		limiter:   newRateLimiter(opts.Config.RateLimitPerMinute, time.Minute),
 		confirmer: confirmer,
+		assistant: assist,
 	}, nil
+}
+
+// buildAssistant 根据配置装配 AI 编排；AI_ENABLED=false 时返回 nil（只走固定命令）。
+func buildAssistant(opts Options) (*assistant, error) {
+	if !opts.Config.AIEnabled {
+		return nil, nil
+	}
+	if opts.AIProvider == nil {
+		return nil, errors.New("relay: AI_ENABLED requires a provider")
+	}
+	registry := opts.AITools
+	if registry == nil {
+		registry = tool.Default()
+	}
+	return &assistant{provider: opts.AIProvider, tools: registry}, nil
 }
 
 // defaultClientFactory 用配置构造真实客户端：站点 URL 先过 SSRF 校验，再做安全拨号。

@@ -27,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/liseezn/wp-bot-assistant/relay/internal/ai"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/httpapi"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/relay"
@@ -271,11 +272,20 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 			"details", err.Error())
 		return exitFailure
 	}
+	aiProvider, err := buildAIProvider(cfg)
+	if err != nil {
+		logger.Error("build ai provider failed",
+			"event", eventStartFailed,
+			"error_code", codeConfigInvalid,
+			"details", err.Error())
+		return exitFailure
+	}
 	processor, err := relay.NewProcessor(relay.Options{
-		Store:  st,
-		Cipher: cipher,
-		Config: *cfg,
-		Logger: logger,
+		Store:      st,
+		Cipher:     cipher,
+		Config:     *cfg,
+		Logger:     logger,
+		AIProvider: aiProvider,
 	})
 	if err != nil {
 		logger.Error("build message processor failed",
@@ -396,6 +406,23 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 //
 // 三种情况都拒绝启动：已应用版本无法校验（文件缺失或被改）、仍有待应用版本、
 // 已应用版本高于二进制期望（旧二进制配新库）。
+// buildAIProvider 按配置构造模型客户端。
+//
+// AI_ENABLED=false 时返回 nil：处理器只走确定性命令，不发起任何外网请求。
+// 端点与密钥已在 config.Validate 阶段校验过格式，这里只做构造。
+func buildAIProvider(cfg *config.Config) (ai.Provider, error) {
+	if !cfg.AIEnabled {
+		return nil, nil
+	}
+	return ai.New(ai.Config{
+		BaseURL:         cfg.ResolvedAIBaseURL(),
+		APIKey:          cfg.AIAPIKey,
+		Model:           cfg.AIModel,
+		Timeout:         time.Duration(cfg.AITimeoutMS) * time.Millisecond,
+		MaxOutputTokens: cfg.AIMaxOutputTokens,
+	})
+}
+
 func migrationsCurrent(status *store.Status) error {
 	for _, applied := range status.Applied {
 		if !applied.ChecksumOK {
