@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/confirm"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
@@ -50,6 +51,8 @@ type WPClient interface {
 	Capabilities(ctx context.Context) (wpclient.Capabilities, error)
 	ListPosts(ctx context.Context, p wpclient.ListPostsParams) (wpclient.PostList, error)
 	GetPost(ctx context.Context, id int64) (wpclient.Post, error)
+	PublishPost(ctx context.Context, id int64, req wpclient.PublishRequest, idempotencyKey string) (wpclient.Post, error)
+	TrashPost(ctx context.Context, id int64, forceDelete bool, idempotencyKey string) (wpclient.TrashResult, error)
 }
 
 // ClientFactory 根据站点与凭据创建客户端；生产实现会做 SSRF 校验与安全拨号。
@@ -62,19 +65,22 @@ type Options struct {
 	Config        config.Config
 	Logger        *slog.Logger
 	ClientFactory ClientFactory
+	// Confirmer 可注入自定义确认服务（测试用）；为空时按配置 TTL 创建。
+	Confirmer *confirm.Service
 	// Now 可注入时钟，测试用；为空时使用 time.Now。
 	Now func() time.Time
 }
 
 // Processor 处理入站消息。
 type Processor struct {
-	store   *store.Store
-	cipher  *secret.Cipher
-	cfg     config.Config
-	logger  *slog.Logger
-	factory ClientFactory
-	now     func() time.Time
-	limiter *rateLimiter
+	store     *store.Store
+	cipher    *secret.Cipher
+	cfg       config.Config
+	logger    *slog.Logger
+	factory   ClientFactory
+	now       func() time.Time
+	limiter   *rateLimiter
+	confirmer *confirm.Service
 }
 
 // NewProcessor 校验依赖并返回处理器。
@@ -94,14 +100,20 @@ func NewProcessor(opts Options) (*Processor, error) {
 	if opts.ClientFactory == nil {
 		opts.ClientFactory = defaultClientFactory(opts.Config)
 	}
+	confirmer := opts.Confirmer
+	if confirmer == nil {
+		ttl := time.Duration(opts.Config.ConfirmationTTLSeconds) * time.Second
+		confirmer = confirm.NewService(opts.Store, ttl)
+	}
 	return &Processor{
-		store:   opts.Store,
-		cipher:  opts.Cipher,
-		cfg:     opts.Config,
-		logger:  opts.Logger,
-		factory: opts.ClientFactory,
-		now:     opts.Now,
-		limiter: newRateLimiter(opts.Config.RateLimitPerMinute, time.Minute),
+		store:     opts.Store,
+		cipher:    opts.Cipher,
+		cfg:       opts.Config,
+		logger:    opts.Logger,
+		factory:   opts.ClientFactory,
+		now:       opts.Now,
+		limiter:   newRateLimiter(opts.Config.RateLimitPerMinute, time.Minute),
+		confirmer: confirmer,
 	}, nil
 }
 
@@ -125,10 +137,15 @@ func defaultClientFactory(cfg config.Config) ClientFactory {
 
 // credentials 从站点记录的密文里解出 WordPress 用户名与 Application Password。
 func (p *Processor) credentials(site store.Site) (string, string, error) {
+	return openCredential(p.cipher, site)
+}
+
+// openCredential 解密站点凭据；Processor 与任务执行器共用同一套格式（用户名\n密码）。
+func openCredential(cipher *secret.Cipher, site store.Site) (string, string, error) {
 	if site.CredentialRef == "" {
 		return "", "", fmt.Errorf("site %d has no credential reference", site.ID)
 	}
-	plain, err := p.cipher.Open(site.CredentialRef)
+	plain, err := cipher.Open(site.CredentialRef)
 	if err != nil {
 		return "", "", fmt.Errorf("decrypt credential for site %d: %w", site.ID, err)
 	}

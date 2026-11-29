@@ -4,6 +4,18 @@
 
 ## 未发布（Unreleased）
 
+### Added — 确认与写路径（2026-11-29）
+
+- 插件新增 `POST /posts/{id}/publish` 与 `POST /posts/{id}/trash`：幂等、能力检查（文章/页面分别解析 `publish_posts`/`publish_pages`、`delete_post`/`delete_page`）、写后复核、`force_delete` 与 `EMPTY_TRASH_DAYS=0` 的硬删除防护；插件版本 0.2.0，契约测试 43 个。
+- [relay/internal/confirm](relay/internal/confirm/)：确认码（crypto/rand 6 位）、参数摘要、一次性消费、过期与取消；消费与任务创建在同一事务内。
+- [relay/internal/task](relay/internal/task/)：单进程 Worker、指数退避 + 抖动、遵守 Retry-After、执行超时进入 `needs_reconciliation`、启动时回收超时 running 任务、panic 隔离。
+- [relay/internal/store](relay/internal/store/)：任务与确认仓储（`repo_tasks.go`、`repo_confirmations.go`），幂等键与唯一约束兜底。
+- [relay/internal/relay](relay/internal/relay/)：`发布 <ID>` / `删除 <ID>` 提案确认、`确认 <码>` / `取消 <码>`、任务执行器（发布/回收站）；写命令只经确认创建任务。
+- [relay/migrations/0002_confirmation_payload.sql](relay/migrations/0002_confirmation_payload.sql)：确认记录增加 `payload_json`（执行所需最小参数，不含凭据与正文）。
+- CLI：`task list` / `task show`；`serve` 同时启动任务 Worker。
+- `wpclient` 新增 `PublishPost`/`TrashPost`（写请求复用错误信封、体量上限与幂等头）。
+- 文档同步：API 参考补发布/删除端点细节，确认流程与数据库设计补 `payload_json`，队列文档补动作词表，可观测性登记 9 个新事件。
+
 ### Added — Relay 业务层（2026-11-29）
 
 - [relay/internal/store](relay/internal/store/)：仓储层（用户、通道账号与绑定、站点与成员、入站去重、审计），幂等与唯一约束由数据库保证。

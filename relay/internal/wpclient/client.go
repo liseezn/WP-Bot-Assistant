@@ -15,6 +15,7 @@
 package wpclient
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -243,6 +244,175 @@ func (c *Client) GetPost(ctx context.Context, id int64) (Post, error) {
 	return out, nil
 }
 
+// PublishRequest 对应 POST /posts/{id}/publish 的请求体（docs/api-reference.md 4.8）。
+type PublishRequest struct {
+	// Status 取 publish 或 future；非法值由插件返回 WP_INVALID_PARAM，客户端不预判。
+	Status string `json:"status"`
+	// DateGMT 是 ISO 8601 UTC 时间，status=future 时必填；为 nil 时整个字段省略，
+	// 与插件契约里 date_gmt 可缺省的语义一致。
+	DateGMT *string `json:"date_gmt,omitempty"`
+}
+
+// TrashResult 对应 POST /posts/{id}/trash 的成功响应（docs/api-reference.md 4.9）。
+type TrashResult struct {
+	ID          int64  `json:"id"`
+	Status      string `json:"status"`
+	Changed     bool   `json:"changed"`
+	ModifiedGMT string `json:"modified_gmt"`
+}
+
+// trashRequest 是 POST /posts/{id}/trash 的请求体（docs/api-reference.md 4.9）；
+// V1.0 不支持物理删除，force_delete 固定为 false。
+type trashRequest struct {
+	ForceDelete bool `json:"force_delete"`
+}
+
+// 本地判定的插件业务层错误码（docs/error-codes.md 8.2）。
+//
+// 只登记这两个：它们可以在发请求前由客户端确定（空幂等键、不支持的 force_delete），
+// 提前失败能避免无谓的站点往返；其它 WP_* 码仍由插件错误信封原样带回。
+const (
+	codeWPInvalidParam = "WP_INVALID_PARAM"
+	codeWPNotSupported = "WP_NOT_SUPPORTED"
+)
+
+// PublishPost 调用 POST /wp-json/wpbot/v1/posts/{id}/publish（docs/api-reference.md 4.8）。
+//
+// idempotencyKey 必填（docs/api-reference.md 1.3、1.6），作为 Idempotency-Key 头发送；
+// 为空时直接返回 WP_INVALID_PARAM，不发请求。id 必须为正整数。
+//
+// 2xx 响应按 Post 解析并校验必填字段；幂等重放（响应头 Idempotent-Replayed: true）
+// 不是错误，照常返回首次结果。
+func (c *Client) PublishPost(ctx context.Context, id int64, req PublishRequest, idempotencyKey string) (Post, error) {
+	if id <= 0 {
+		return Post{}, invalidParamError("文章 ID 必须为正整数")
+	}
+	if idempotencyKey == "" {
+		return Post{}, invalidParamError("Idempotency-Key 不能为空")
+	}
+	payload, err := json.Marshal(req)
+	if err != nil {
+		// PublishRequest 只含 string 与 *string，编码不会失败；留作防御。
+		return Post{}, &Error{
+			Code:      CodeSiteResponseInvalid,
+			Message:   "无法编码发布请求体",
+			Retryable: false,
+			Cause:     err,
+		}
+	}
+
+	u := c.endpoint("posts", strconv.FormatInt(id, 10), "publish")
+	var out Post
+	status, err := c.postJSON(ctx, u, payload, idempotencyKey, &out)
+	if err != nil {
+		return Post{}, err
+	}
+	if verr := validatePublishedPost(out); verr != nil {
+		verr.StatusCode = status
+		return Post{}, verr
+	}
+	return out, nil
+}
+
+// TrashPost 调用 POST /wp-json/wpbot/v1/posts/{id}/trash（docs/api-reference.md 4.9）。
+//
+// forceDelete 当前只允许 false：V1.0 不提供物理删除，为 true 时不发请求，
+// 直接返回 WP_NOT_SUPPORTED。idempotencyKey 规则与 PublishPost 相同。
+//
+// 已经是 trash 状态的响应（changed=false）仍按成功解析（4.9）。
+func (c *Client) TrashPost(ctx context.Context, id int64, forceDelete bool, idempotencyKey string) (TrashResult, error) {
+	if id <= 0 {
+		return TrashResult{}, invalidParamError("文章 ID 必须为正整数")
+	}
+	if forceDelete {
+		return TrashResult{}, &Error{
+			Code:      codeWPNotSupported,
+			Message:   "V1.0 不支持物理删除文章（force_delete=true）",
+			Retryable: false,
+		}
+	}
+	if idempotencyKey == "" {
+		return TrashResult{}, invalidParamError("Idempotency-Key 不能为空")
+	}
+	payload, err := json.Marshal(trashRequest{ForceDelete: false})
+	if err != nil {
+		// trashRequest 只含 bool，编码不会失败；留作防御。
+		return TrashResult{}, &Error{
+			Code:      CodeSiteResponseInvalid,
+			Message:   "无法编码回收站请求体",
+			Retryable: false,
+			Cause:     err,
+		}
+	}
+
+	u := c.endpoint("posts", strconv.FormatInt(id, 10), "trash")
+	var out TrashResult
+	status, err := c.postJSON(ctx, u, payload, idempotencyKey, &out)
+	if err != nil {
+		return TrashResult{}, err
+	}
+	if verr := validateTrashResult(out); verr != nil {
+		verr.StatusCode = status
+		return TrashResult{}, verr
+	}
+	return out, nil
+}
+
+// validatePublishedPost 校验发布响应的必填字段（docs/api-reference.md 3.1、4.8）。
+// 2xx 但缺 id/status/link 或 *_gmt 不是合法时间，都视为响应不符合契约。
+func validatePublishedPost(p Post) *Error {
+	switch {
+	case p.ID <= 0:
+		return responseInvalidError("站点发布响应缺少合法的 id")
+	case p.Status == "":
+		return responseInvalidError("站点发布响应缺少 status")
+	case p.Link == "":
+		return responseInvalidError("站点发布响应缺少 link")
+	}
+	if err := checkGMT("date_gmt", p.DateGMT); err != nil {
+		return err
+	}
+	return checkGMT("modified_gmt", p.ModifiedGMT)
+}
+
+// validateTrashResult 校验回收站响应的必填字段（docs/api-reference.md 4.9）。
+func validateTrashResult(r TrashResult) *Error {
+	switch {
+	case r.ID <= 0:
+		return responseInvalidError("站点回收站响应缺少合法的 id")
+	case r.Status == "":
+		return responseInvalidError("站点回收站响应缺少 status")
+	}
+	return checkGMT("modified_gmt", r.ModifiedGMT)
+}
+
+// checkGMT 校验 *_gmt 字段是否为 ISO 8601 时间（docs/api-reference.md 1.7）；
+// 字段缺失时放行（由各响应自己的必填校验决定），存在但格式非法时判为响应无效。
+func checkGMT(field, value string) *Error {
+	if value == "" {
+		return nil
+	}
+	if _, err := time.Parse(time.RFC3339, value); err != nil {
+		return &Error{
+			Code:      CodeSiteResponseInvalid,
+			Message:   "站点响应字段 " + field + " 不是合法的 ISO 8601 时间",
+			Retryable: false,
+			Cause:     err,
+		}
+	}
+	return nil
+}
+
+// responseInvalidError 构造响应不符合契约的错误；HTTP 状态由调用方补充。
+func responseInvalidError(message string) *Error {
+	return &Error{Code: CodeSiteResponseInvalid, Message: message, Retryable: false}
+}
+
+// invalidParamError 构造本地判定的 WP_INVALID_PARAM 错误（不发请求）。
+func invalidParamError(message string) *Error {
+	return &Error{Code: codeWPInvalidParam, Message: message, Retryable: false}
+}
+
 // endpoint 返回基地址拼接固定 API 前缀后的 URL；路径拼接交给 url.URL，避免手写字符串。
 func (c *Client) endpoint(elem ...string) *url.URL {
 	parts := make([]string, 0, 1+len(elem))
@@ -266,47 +436,79 @@ func (c *Client) getJSON(ctx context.Context, u *url.URL, out any) error {
 	req.Header.Set("User-Agent", c.userAgent)
 	req.SetBasicAuth(c.username, c.appPassword)
 
+	_, err = c.doJSON(req, out)
+	return err
+}
+
+// postJSON 发起带 Idempotency-Key 的 JSON POST 请求（docs/api-reference.md 1.3、1.6），
+// 返回实际 HTTP 状态码（无响应时为 0），便于调用方在 2xx 字段校验失败时补齐 StatusCode。
+func (c *Client) postJSON(ctx context.Context, u *url.URL, payload []byte, idempotencyKey string, out any) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(payload))
+	if err != nil {
+		return 0, &Error{
+			Code:      CodeSiteSSRFBlocked,
+			Message:   "无法构造站点请求 URL",
+			Retryable: false,
+			Cause:     err,
+		}
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", c.userAgent)
+	req.Header.Set("Idempotency-Key", idempotencyKey)
+	req.SetBasicAuth(c.username, c.appPassword)
+
+	return c.doJSON(req, out)
+}
+
+// doJSON 发送已构造的请求，把 2xx 响应解码到 out，并返回实际状态码。
+//
+// 超时、TLS、SSRF 拨号、响应体上限、Content-Type 规则与错误信封映射都在这里统一处理，
+// GET 与写操作共用同一套规则。幂等重放（响应头 Idempotent-Replayed: true）不是错误：
+// 2xx 且 body 为首次结果，照常解析。
+func (c *Client) doJSON(req *http.Request, out any) (int, error) {
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return mapTransportError(err)
+		return 0, mapTransportError(err)
 	}
 	defer resp.Body.Close()
+	status := resp.StatusCode
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, c.maxBodyBytes+1))
 	if err != nil {
-		return mapTransportError(err)
+		return status, mapTransportError(err)
 	}
 	if int64(len(body)) > c.maxBodyBytes {
-		return &Error{
+		return status, &Error{
 			Code:       CodeSiteResponseInvalid,
 			Message:    fmt.Sprintf("站点响应体超过上限 %d 字节", c.maxBodyBytes),
-			StatusCode: resp.StatusCode,
+			StatusCode: status,
 			Retryable:  false,
 		}
 	}
 
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return c.statusError(resp, body)
+	if status < 200 || status > 299 {
+		return status, c.statusError(resp, body)
 	}
 
 	if !isJSONContentType(resp.Header.Get("Content-Type")) {
-		return &Error{
+		return status, &Error{
 			Code:       CodeSiteResponseInvalid,
 			Message:    "站点响应的 Content-Type 不是 JSON",
-			StatusCode: resp.StatusCode,
+			StatusCode: status,
 			Retryable:  false,
 		}
 	}
 	if err := json.Unmarshal(body, out); err != nil {
-		return &Error{
+		return status, &Error{
 			Code:       CodeSiteResponseInvalid,
 			Message:    "站点响应不是合法 JSON 或字段类型不符",
-			StatusCode: resp.StatusCode,
+			StatusCode: status,
 			Retryable:  false,
 			Cause:      err,
 		}
 	}
-	return nil
+	return status, nil
 }
 
 // errorEnvelope 是插件错误信封（docs/api-reference.md 1.5、docs/error-codes.md 1.2）。

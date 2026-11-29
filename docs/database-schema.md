@@ -16,7 +16,7 @@
 - inbound_messages：通道账号、外部消息 ID、principal、接收时间和处理状态；通道账号 + 消息 ID 唯一。
 - conversations：principal、可选 site_id 和会话状态。
 - tasks：site_id、user_id、动作、参数 JSON、参数摘要、状态、幂等键、重试次数和错误码。
-- confirmations：任务、principal、site_id、动作、目标、参数摘要、状态、过期和消费时间。
+- confirmations：任务、principal、site_id、动作、目标、参数摘要、参数体（`payload_json`，迁移 0002 新增，只放执行所需最小参数）、状态、过期和消费时间。
 - schema_migrations：迁移元数据（version、name、checksum、applied_at、execution_ms），由迁移器维护，业务代码只读；checksum 不一致时拒绝启动。
 - audit_events：操作者、principal、site_id、任务、目标对象（target_type/target_id）、事件类型、结果、安全元数据和时间。
 
@@ -31,3 +31,5 @@
 ## 迁移
 
 使用版本化迁移脚本。启动时只执行向前迁移；迁移失败则停止服务并保留原库。迁移前备份，并分别测试空库安装与上一版本升级。
+
+现有迁移：`0001_init.sql`（初始 schema）、`0002_confirmation_payload.sql`（确认记录增加 `payload_json`，带常量默认值，旧行读出为 `{}`）。迁移文件以 `relay/migrations/` 为权威版本，`docs/sql/` 是初始 DDL 的文档镜像，由 `scripts/check-docs.py` 比对。

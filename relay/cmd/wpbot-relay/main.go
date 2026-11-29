@@ -31,6 +31,7 @@ import (
 	"github.com/liseezn/wp-bot-assistant/relay/internal/httpapi"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/relay"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/task"
 )
 
 const (
@@ -84,6 +85,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runSite(args[1:], stdout, stderr)
 	case "bind":
 		return runBind(args[1:], stdout, stderr)
+	case "task":
+		return runTask(args[1:], stdout, stderr)
 	case "version":
 		return runVersion(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
@@ -112,6 +115,10 @@ func usage(w io.Writer) {
                                 列出用户可用站点
   wpbot-relay bind --external-user-id <通道用户 ID> --user-id <ID>
                                 绑定通道身份到 Relay 用户
+  wpbot-relay task list [--status <状态>] [--limit 20]
+                                列出任务（默认最近 20 条）
+  wpbot-relay task show --id <任务 ID>
+                                查看任务状态与执行结果
   wpbot-relay version           打印版本与构建信息
 
 配置全部来自环境变量，启动即校验，非法或缺失即退出（fail closed）。
@@ -279,6 +286,16 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		inbound = inboundAdapter{processor: processor}
 	}
 	handler := httpapi.NewWithInbound(st, *cfg, logger, buildInfo(), inbound)
+
+	executor := relay.NewExecutor(st, cipher, *cfg, logger, nil)
+	worker := &task.Worker{
+		Store:                 st,
+		Executor:              executor,
+		Logger:                logger,
+		MaxAttempts:           cfg.TaskMaxAttempts,
+		BackoffBase:           time.Duration(cfg.TaskBackoffBaseMS) * time.Millisecond,
+		ConfirmExpireInterval: time.Minute,
+	}
 	server := &http.Server{
 		Addr:              cfg.HTTPListenAddr,
 		Handler:           handler,
@@ -308,6 +325,24 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	workerCtx, stopWorker := context.WithCancel(context.Background())
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		if err := worker.Run(workerCtx); err != nil {
+			logger.Error("task worker stopped with error",
+				"event", "task.worker_error", "error", err)
+		}
+	}()
+	defer func() {
+		stopWorker()
+		select {
+		case <-workerDone:
+		case <-time.After(5 * time.Second):
+			logger.Warn("task worker shutdown timeout", "event", eventStopFailed, "outcome", "timeout")
+		}
+	}()
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()

@@ -18,12 +18,16 @@ func helpText() string {
 		"草稿 — 列出最近 5 篇草稿",
 		"文章 <ID> — 查看文章摘要",
 		"能力 — 查看当前账号权限",
+		"发布 <ID> — 发起发布确认（高风险动作）",
+		"删除 <ID> — 发起移入回收站确认（高风险动作）",
+		"确认 <确认码> — 执行待确认操作",
+		"取消 <确认码> — 放弃待确认操作",
 		"帮助 — 显示本说明",
 	}, "\n")
 }
 
 func writeBlockedText() string {
-	return "发布、删除、审核等写操作需要服务端确认，将在 Phase 3 开放。\n当前仅支持只读命令，发送「帮助」查看可用命令。"
+	return "评论审核等写操作尚未开放（需要确认状态机与插件端点继续补齐）。\n当前可用的写操作只有「发布 <ID>」与「删除 <ID>」。"
 }
 
 func emptyText() string {
@@ -32,6 +36,46 @@ func emptyText() string {
 
 func duplicateText() string {
 	return "重复消息，已忽略。"
+}
+
+// confirmationProposalText 是高风险操作的确认提示：站点、目标、动作、有效期与确认码必须完整展示，
+// 避免用户在不清楚影响的情况下确认（docs/confirmation-flow.md 第 4 节）。
+func confirmationProposalText(summary, code string, ttlSeconds int) string {
+	return summary + fmt.Sprintf(
+		"\n\n确认码：%s（%d 分钟内有效）\n回复「确认 %s」执行，回复「取消 %s」放弃。",
+		code, ttlSeconds/60, code, code)
+}
+
+// confirmationAcceptedText 在确认消费、任务入队后回复用户。
+func confirmationAcceptedText(taskID int64, action string) string {
+	return fmt.Sprintf("已受理（%s），任务编号 #%d。\n执行结果稍后发布；也可以用 `wpbot-relay task show --id %d` 查看状态。",
+		actionLabel(action), taskID, taskID)
+}
+
+func actionLabel(action string) string {
+	switch action {
+	case "post.publish":
+		return "发布文章"
+	case "post.trash":
+		return "移入回收站"
+	default:
+		return action
+	}
+}
+
+func noPendingConfirmationText() string {
+	return "当前没有待确认的操作。发送「帮助」查看可用命令。"
+}
+
+func ambiguousConfirmationText(pending int) string {
+	return fmt.Sprintf("当前有 %d 个待确认操作，请带上确认码，例如「确认 482913」。", pending)
+}
+
+func confirmationCancelledText(pending int) string {
+	if pending <= 1 {
+		return "已取消待确认操作。"
+	}
+	return fmt.Sprintf("已取消待确认操作；仍有 %d 个待确认，请用确认码区分。", pending-1)
 }
 
 // siteLine 返回「《站点名》」形式的展示名，避免在回复中暴露完整 URL 与凭据。
@@ -165,6 +209,24 @@ func friendlyError(code string) string {
 		return "没有找到对应的文章，请确认 ID 是否正确。"
 	case "WP_INVALID_PARAM":
 		return "请求参数不合法，请检查后重试。"
+	case "CONFIRM_NOT_FOUND":
+		return "没有找到待确认的操作。"
+	case "CONFIRM_CODE_INVALID":
+		return "确认码不正确。"
+	case "CONFIRM_EXPIRED":
+		return "确认已过期，请重新发起。"
+	case "CONFIRM_ALREADY_CONSUMED":
+		return "该操作已执行过，不能重复确认。"
+	case "CONFIRM_PAYLOAD_MISMATCH":
+		return "操作内容与发起时不一致，请重新发起。"
+	case "CONFIRM_INVALIDATED":
+		return "该确认已失效，请重新发起。"
+	case "TASK_CONFLICT":
+		return "检测到冲突的重复请求，已拒绝本次操作。"
+	case "TASK_FAILED", "TASK_RETRY_EXHAUSTED":
+		return "任务执行失败，请稍后重试或联系管理员。"
+	case "TASK_NEEDS_RECONCILIATION":
+		return "操作结果不确定，已标记人工核对，请勿重复执行。"
 	case "RATE_LIMITED":
 		return "操作过于频繁，请稍后再试。"
 	case "INPUT_MISSING_FIELD":

@@ -303,6 +303,38 @@ function wpbot_call_detail( $post_id, array $query = array() ) {
 }
 
 /**
+ * Dispatch a publish request.
+ *
+ * @param int        $post_id Post id.
+ * @param array|null $body    JSON body (null keeps the body empty).
+ * @param array      $headers Extra headers.
+ * @return array{0:WP_REST_Request,1:mixed}
+ */
+function wpbot_call_publish( $post_id, $body = null, array $headers = array() ) {
+	$request = wpbot_request( 'POST', '/wpbot/v1/posts/' . (int) $post_id . '/publish', array(), $headers, is_array( $body ) ? $body : null );
+	$request->set_url_params( array( 'id' => (string) $post_id ) );
+	$result = wpbot_dispatch( new Posts_Controller(), 'permission_publish_posts', 'publish_post', $request );
+
+	return array( $request, $result );
+}
+
+/**
+ * Dispatch a trash request.
+ *
+ * @param int        $post_id Post id.
+ * @param array|null $body    JSON body (null keeps the body empty).
+ * @param array      $headers Extra headers.
+ * @return array{0:WP_REST_Request,1:mixed}
+ */
+function wpbot_call_trash( $post_id, $body = null, array $headers = array() ) {
+	$request = wpbot_request( 'POST', '/wpbot/v1/posts/' . (int) $post_id . '/trash', array(), $headers, is_array( $body ) ? $body : null );
+	$request->set_url_params( array( 'id' => (string) $post_id ) );
+	$result = wpbot_dispatch( new Posts_Controller(), 'permission_trash_post', 'trash_post', $request );
+
+	return array( $request, $result );
+}
+
+/**
  * Dispatch a discovery GET request.
  *
  * @param string $route    Route.
@@ -1037,7 +1069,7 @@ wpbot_test(
 		WPBot\Assistant\Plugin::instance()->register_routes();
 
 		$state = &wpbot_test_state();
-		wpbot_assert_same( 6, count( $state['routes'] ), 'six routes registered' );
+		wpbot_assert_same( 8, count( $state['routes'] ), 'eight routes registered' );
 
 		$paths = array();
 		foreach ( $state['routes'] as $route ) {
@@ -1053,6 +1085,8 @@ wpbot_test(
 			'/posts GET',
 			'/posts POST',
 			'/posts/(?P<id>\d+) GET',
+			'/posts/(?P<id>\d+)/publish POST',
+			'/posts/(?P<id>\d+)/trash POST',
 		);
 
 		wpbot_assert_same( $expected, $paths, 'registered routes' );
@@ -1249,6 +1283,406 @@ wpbot_test(
 		);
 		list( , $data ) = wpbot_assert_success( $result, $request, 201 );
 		wpbot_assert_same( '标题', $data['title'], 'control characters stripped' );
+	}
+);
+
+wpbot_test(
+	'T31 POST /posts/{id}/publish publishes a draft and returns the full Post object',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post(
+			array(
+				'post_status' => 'draft',
+				'post_title'  => '待发布文章',
+			)
+		);
+
+		list( $request, $result ) = wpbot_call_publish(
+			$post_id,
+			array( 'status' => 'publish' ),
+			array( 'Idempotency-Key' => 't31-publish' )
+		);
+		list( $response, $data ) = wpbot_assert_success( $result, $request, 200 );
+
+		$state = &wpbot_test_state();
+		wpbot_assert_same( 1, count( $state['update_calls'] ), 'wp_update_post called once' );
+		wpbot_assert_same( 'publish', $state['update_calls'][0]['post_status'], 'wp_update_post post_status' );
+		wpbot_assert_same( $post_id, $state['update_calls'][0]['ID'], 'wp_update_post ID' );
+		wpbot_assert_no_key( $state['update_calls'][0], 'post_date_gmt', 'publish must not pass a scheduled date' );
+
+		wpbot_assert_same( $post_id, $data['id'], 'published id' );
+		wpbot_assert_same( 'publish', $data['status'], 'response status' );
+		foreach ( array( 'type', 'title', 'slug', 'excerpt', 'link', 'edit_link', 'author', 'date_gmt', 'modified_gmt', 'site_timezone', 'content_format', 'content', 'content_truncated', 'categories', 'tags' ) as $key ) {
+			wpbot_assert_key( $data, $key, 'publish Post field ' . $key );
+		}
+		wpbot_assert_same( 'html', $data['content_format'], 'content_format' );
+		wpbot_assert_same( '<p>正文 ' . $post_id . '</p>', $data['content'], 'content returned' );
+		wpbot_assert_same( false, $data['content_truncated'], 'content_truncated' );
+		wpbot_assert_same( 'Asia/Shanghai', $data['site_timezone'], 'site_timezone' );
+		wpbot_assert_same( 36, strlen( (string) wpbot_header( $response, 'X-Request-Id' ) ), 'X-Request-Id header' );
+
+		// The publish body must match GET /posts/{id} byte for byte.
+		list( $detail_request, $detail_result ) = wpbot_call_detail( $post_id );
+		list( , $detail ) = wpbot_assert_success( $detail_result, $detail_request, 200 );
+		wpbot_assert_same( wp_json_encode( $detail ), wp_json_encode( $data ), 'publish body equals the detail body' );
+	}
+);
+
+wpbot_test(
+	'T32 publish schedules via post_date_gmt and rejects missing/expired dates',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id   = wpbot_test_add_post( array( 'post_status' => 'draft' ) );
+		$timestamp = time() + 3600;
+		$date_gmt  = gmdate( 'Y-m-d\TH:i:s\Z', $timestamp );
+
+		list( $request, $result ) = wpbot_call_publish(
+			$post_id,
+			array(
+				'status'   => 'future',
+				'date_gmt' => $date_gmt,
+			),
+			array( 'Idempotency-Key' => 't32-schedule' )
+		);
+		list( , $data ) = wpbot_assert_success( $result, $request, 200 );
+
+		$state = &wpbot_test_state();
+		wpbot_assert_same( 'future', $state['update_calls'][0]['post_status'], 'scheduled status passed to wp_update_post' );
+		wpbot_assert_same( gmdate( 'Y-m-d H:i:s', $timestamp ), $state['update_calls'][0]['post_date_gmt'], 'UTC date passed as post_date_gmt' );
+
+		$expected_local = ( new DateTimeImmutable( $state['update_calls'][0]['post_date_gmt'], new DateTimeZone( 'UTC' ) ) )
+			->setTimezone( new DateTimeZone( 'Asia/Shanghai' ) )
+			->format( 'Y-m-d H:i:s' );
+		wpbot_assert_same( $expected_local, $state['update_calls'][0]['post_date'], 'local post_date derived from post_date_gmt' );
+
+		wpbot_assert_same( 'future', $data['status'], 'scheduled response status' );
+		wpbot_assert_same( $date_gmt, $data['date_gmt'], 'scheduled date_gmt comes from storage' );
+
+		$second_id = wpbot_test_add_post();
+
+		list( $request, $result ) = wpbot_call_publish( $second_id, array( 'status' => 'future' ), array( 'Idempotency-Key' => 't32-missing-date' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+		wpbot_assert_same( 'date_gmt', $error['details']['field'], 'missing date_gmt field' );
+
+		$invalid_dates = array(
+			'too-close' => gmdate( 'Y-m-d\TH:i:s\Z', time() + 30 ),
+			'expired'   => gmdate( 'Y-m-d\TH:i:s\Z', time() - 120 ),
+			'bad-day'   => '2030-02-31T00:00:00Z',
+			'bad-zone'  => '2030-01-01T10:00:00+08:00',
+		);
+		foreach ( $invalid_dates as $label => $value ) {
+			list( $request, $result ) = wpbot_call_publish(
+				$second_id,
+				array(
+					'status'   => 'future',
+					'date_gmt' => $value,
+				),
+				array( 'Idempotency-Key' => 't32-invalid-' . $label )
+			);
+			list( , $error ) = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+			wpbot_assert_same( 'date_gmt', $error['details']['field'], 'invalid date_gmt field (' . $label . ')' );
+		}
+
+		wpbot_assert_same( 1, count( $state['update_calls'] ), 'invalid schedules must never reach wp_update_post' );
+	}
+);
+
+wpbot_test(
+	'T33 publish requires a valid Idempotency-Key',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post();
+
+		list( $request, $result ) = wpbot_call_publish( $post_id, array( 'status' => 'publish' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+		wpbot_assert_same( 'Idempotency-Key', $error['details']['field'], 'missing key field' );
+
+		list( $request, $result ) = wpbot_call_publish( $post_id, array( 'status' => 'publish' ), array( 'Idempotency-Key' => 'bad key!' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+		wpbot_assert_same( 'Idempotency-Key', $error['details']['field'], 'invalid key field' );
+
+		$state = &wpbot_test_state();
+		wpbot_assert_same( 0, count( $state['update_calls'] ), 'publish must not run without a valid key' );
+	}
+);
+
+wpbot_test(
+	'T34 publish replays the first response and conflicts on a different body',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post();
+		$body    = array( 'status' => 'publish' );
+
+		list( $request1, $result1 ) = wpbot_call_publish( $post_id, $body, array( 'Idempotency-Key' => 't34-replay' ) );
+		list( $response1, $data1 )  = wpbot_assert_success( $result1, $request1, 200 );
+		wpbot_assert_true( null === wpbot_header( $response1, 'Idempotent-Replayed' ), 'first publish is not a replay' );
+
+		list( $request2, $result2 ) = wpbot_call_publish( $post_id, $body, array( 'Idempotency-Key' => 't34-replay' ) );
+		list( $response2, $data2 )  = wpbot_assert_success( $result2, $request2, 200 );
+		wpbot_assert_same( wp_json_encode( $data1 ), wp_json_encode( $data2 ), 'replayed body must equal the first body' );
+		wpbot_assert_same( 'true', wpbot_header( $response2, 'Idempotent-Replayed' ), 'replay header' );
+
+		$state = &wpbot_test_state();
+		wpbot_assert_same( 1, count( $state['update_calls'] ), 'publish executes exactly once' );
+
+		list( $request3, $result3 ) = wpbot_call_publish(
+			$post_id,
+			array(
+				'status'   => 'future',
+				'date_gmt' => gmdate( 'Y-m-d\TH:i:s\Z', time() + 3600 ),
+			),
+			array( 'Idempotency-Key' => 't34-replay' )
+		);
+		wpbot_assert_error( $result3, $request3, 'WP_IDEMPOTENCY_CONFLICT', 409 );
+		wpbot_assert_same( 1, count( $state['update_calls'] ), 'conflicting request must not execute' );
+	}
+);
+
+wpbot_test(
+	'T35 publish requires authentication and publish_posts',
+	static function () {
+		wpbot_test_reset();
+		wpbot_test_set_user( wpbot_test_subscriber_caps(), array( 'subscriber' ), 'Subscriber' );
+
+		$post_id = wpbot_test_add_post();
+
+		list( $request, $result ) = wpbot_call_publish( $post_id, array( 'status' => 'publish' ), array( 'Idempotency-Key' => 't35-denied' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_CAPABILITY_DENIED', 403 );
+		wpbot_assert_same( 'publish_posts', $error['details']['capability'], 'denied capability' );
+
+		wpbot_test_logout();
+
+		list( $request, $result ) = wpbot_call_publish( $post_id, array( 'status' => 'publish' ), array( 'Idempotency-Key' => 't35-anonymous' ) );
+		wpbot_assert_error( $result, $request, 'WP_AUTH_FAILED', 401 );
+
+		$state = &wpbot_test_state();
+		wpbot_assert_same( 0, count( $state['update_calls'] ), 'denied requests must never publish' );
+		wpbot_assert_same( 'draft', $state['posts'][ $post_id ]->post_status, 'post stays a draft' );
+	}
+);
+
+wpbot_test(
+	'T36 publish rejects trashed, locked and invisible posts',
+	static function () {
+		wpbot_editor_session();
+
+		$trashed_id = wpbot_test_add_post( array( 'post_status' => 'trash' ) );
+
+		list( $request, $result ) = wpbot_call_publish( $trashed_id, array( 'status' => 'publish' ), array( 'Idempotency-Key' => 't36-trashed' ) );
+		wpbot_assert_error( $result, $request, 'WP_INVALID_STATUS_TRANSITION', 409 );
+
+		$locked_id = wpbot_test_add_post();
+		$state     = &wpbot_test_state();
+
+		$state['post_locks'][ $locked_id ] = 99;
+
+		list( $request, $result ) = wpbot_call_publish( $locked_id, array( 'status' => 'publish' ), array( 'Idempotency-Key' => 't36-locked' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_POST_LOCKED', 409 );
+		wpbot_assert_same( true, $error['retryable'], 'post lock is retryable' );
+
+		list( $request, $result ) = wpbot_call_publish( 9999, array( 'status' => 'publish' ), array( 'Idempotency-Key' => 't36-missing' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_OBJECT_NOT_FOUND', 404 );
+		wpbot_assert_same( 9999, $error['details']['post_id'], 'missing post_id' );
+
+		wpbot_test_set_user(
+			array(
+				'edit_posts'     => true,
+				'publish_posts'  => true,
+			),
+			array( 'author' ),
+			'Author Publisher'
+		);
+		$foreign_id = wpbot_test_add_post( array( 'post_author' => 99 ) );
+		list( $request, $result ) = wpbot_call_publish( $foreign_id, array( 'status' => 'publish' ), array( 'Idempotency-Key' => 't36-foreign' ) );
+		wpbot_assert_error( $result, $request, 'WP_OBJECT_NOT_FOUND', 404 );
+
+		wpbot_assert_same( 0, count( $state['update_calls'] ), 'rejected publishes must not run wp_update_post' );
+	}
+);
+
+wpbot_test(
+	'T37 publish surfaces upstream and verification failures as 502',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id              = wpbot_test_add_post();
+		$state                = &wpbot_test_state();
+		$state['update_fail'] = true;
+
+		list( $request, $result ) = wpbot_call_publish( $post_id, array( 'status' => 'publish' ), array( 'Idempotency-Key' => 't37-update-error' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_UPSTREAM_ERROR', 502 );
+		wpbot_assert_same( true, $error['retryable'], 'upstream error is retryable' );
+
+		// A wp_update_post that silently does nothing must not be reported as success.
+		wpbot_editor_session();
+		$post_id              = wpbot_test_add_post();
+		$state                = &wpbot_test_state();
+		$state['update_noop'] = true;
+
+		list( $request, $result ) = wpbot_call_publish( $post_id, array( 'status' => 'publish' ), array( 'Idempotency-Key' => 't37-verify' ) );
+		wpbot_assert_error( $result, $request, 'WP_UPSTREAM_ERROR', 502 );
+		wpbot_assert_same( 'draft', $state['posts'][ $post_id ]->post_status, 'post really stayed a draft' );
+		wpbot_assert_same( 1, count( $state['update_calls'] ), 'verification failure reported after one attempt' );
+
+		// Failed writes are not persisted: the same key may be retried.
+		$state['update_noop'] = false;
+		list( $request, $result ) = wpbot_call_publish( $post_id, array( 'status' => 'publish' ), array( 'Idempotency-Key' => 't37-verify' ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 'publish', $data['status'], 'retry with the same key succeeds after a failed attempt' );
+	}
+);
+
+wpbot_test(
+	'T38 POST /posts/{id}/trash trashes once and reports changed=false afterwards',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post( array( 'post_status' => 'publish' ) );
+
+		list( $request, $result ) = wpbot_call_trash( $post_id, null, array( 'Idempotency-Key' => 't38-trash' ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+
+		wpbot_assert_same( $post_id, $data['id'], 'trash id' );
+		wpbot_assert_same( 'trash', $data['status'], 'trash status' );
+		wpbot_assert_same( true, $data['changed'], 'changed=true on the first call' );
+		wpbot_assert_true( 1 === preg_match( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $data['modified_gmt'] ), 'modified_gmt is ISO-8601 UTC' );
+
+		$state = &wpbot_test_state();
+		wpbot_assert_same( array( $post_id ), $state['trash_calls'], 'wp_trash_post called once' );
+		wpbot_assert_same( 'trash', $state['posts'][ $post_id ]->post_status, 'stored status is trash' );
+
+		list( $request, $result ) = wpbot_call_trash( $post_id, null, array( 'Idempotency-Key' => 't38-trash-again' ) );
+		list( , $data2 )          = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( $post_id, $data2['id'], 'second call id' );
+		wpbot_assert_same( 'trash', $data2['status'], 'second call status' );
+		wpbot_assert_same( false, $data2['changed'], 'already-trashed post reports changed=false' );
+		wpbot_assert_same( 1, count( $state['trash_calls'] ), 'wp_trash_post must not run twice' );
+	}
+);
+
+wpbot_test(
+	'T39 trash validates force_delete, unknown fields, the idempotency key and the target',
+	static function () {
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post();
+
+		list( $request, $result ) = wpbot_call_trash( $post_id, array( 'force_delete' => true ), array( 'Idempotency-Key' => 't39-force' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_NOT_SUPPORTED', 501 );
+		wpbot_assert_same( 'force_delete', $error['details']['field'], 'force_delete field' );
+
+		list( $request, $result ) = wpbot_call_trash( $post_id, array( 'bogus' => 1 ), array( 'Idempotency-Key' => 't39-unknown' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_UNKNOWN_FIELD', 400 );
+		wpbot_assert_same( 'bogus', $error['details']['field'], 'unknown body field' );
+
+		list( $request, $result ) = wpbot_call_trash( $post_id );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
+		wpbot_assert_same( 'Idempotency-Key', $error['details']['field'], 'missing idempotency key' );
+
+		list( $request, $result ) = wpbot_call_trash( 9999, null, array( 'Idempotency-Key' => 't39-missing' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_OBJECT_NOT_FOUND', 404 );
+		wpbot_assert_same( 9999, $error['details']['post_id'], 'missing post_id' );
+
+		$state = &wpbot_test_state();
+		wpbot_assert_same( array(), $state['trash_calls'], 'invalid trash requests must never run wp_trash_post' );
+		wpbot_assert_same( 'draft', $state['posts'][ $post_id ]->post_status, 'post is untouched' );
+	}
+);
+
+wpbot_test(
+	'T40 trash resolves delete_post/delete_page per post type and requires authentication',
+	static function () {
+		wpbot_editor_session();
+
+		// Editor caps in this suite include edit_pages but not delete_pages.
+		$page_id = wpbot_test_add_post( array( 'post_type' => 'page' ) );
+		list( $request, $result ) = wpbot_call_trash( $page_id, null, array( 'Idempotency-Key' => 't40-page-denied' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_CAPABILITY_DENIED', 403 );
+		wpbot_assert_same( 'delete_page', $error['details']['capability'], 'pages resolve delete_page' );
+
+		wpbot_test_set_user(
+			array(
+				'edit_pages'         => true,
+				'edit_others_pages'  => true,
+				'delete_pages'       => true,
+			),
+			array( 'editor' ),
+			'Page Editor'
+		);
+		list( $request, $result ) = wpbot_call_trash( $page_id, null, array( 'Idempotency-Key' => 't40-page' ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 'trash', $data['status'], 'page trashed' );
+
+		wpbot_test_set_user( wpbot_test_author_caps(), array( 'author' ), 'Author' );
+		$post_id = wpbot_test_add_post();
+		list( $request, $result ) = wpbot_call_trash( $post_id, null, array( 'Idempotency-Key' => 't40-post-denied' ) );		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_CAPABILITY_DENIED', 403 );
+		wpbot_assert_same( 'delete_post', $error['details']['capability'], 'articles resolve delete_post' );
+
+		wpbot_test_logout();
+		list( $request, $result ) = wpbot_call_trash( $post_id, null, array( 'Idempotency-Key' => 't40-anonymous' ) );
+		wpbot_assert_error( $result, $request, 'WP_AUTH_FAILED', 401 );
+	}
+);
+
+wpbot_test(
+	'T41 trash is refused when the site disables the trash (no hard delete)',
+	static function () {
+		// Declared in the last case: wp_trash_post() would hard-delete with a zero
+		// retention window, which the endpoint must never do.
+		if ( ! defined( 'EMPTY_TRASH_DAYS' ) ) {
+			define( 'EMPTY_TRASH_DAYS', 0 );
+		}
+
+		wpbot_editor_session();
+
+		$post_id = wpbot_test_add_post();
+
+		list( $request, $result ) = wpbot_call_trash( $post_id, null, array( 'Idempotency-Key' => 't41-trash-disabled' ) );
+		wpbot_assert_error( $result, $request, 'WP_NOT_SUPPORTED', 501 );
+
+		$state = &wpbot_test_state();
+		wpbot_assert_same( array(), $state['trash_calls'], 'wp_trash_post must not run when it would hard delete' );
+		wpbot_assert_same( 'draft', $state['posts'][ $post_id ]->post_status, 'post must stay untouched' );
+	}
+);
+
+wpbot_test(
+	'T42 publish resolves publish_posts/publish_pages per post type',
+	static function () {
+		// 只有 publish_posts 的账号不能发布页面。
+		wpbot_test_set_user(
+			array(
+				'edit_posts'    => true,
+				'edit_pages'    => true,
+				'publish_posts' => true,
+			),
+			array( 'editor' ),
+			'Post Publisher'
+		);
+		$page_id = wpbot_test_add_post( array( 'post_type' => 'page' ) );
+
+		list( $request, $result ) = wpbot_call_publish( $page_id, array( 'status' => 'publish' ), array( 'Idempotency-Key' => 't42-page-denied' ) );
+		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_CAPABILITY_DENIED', 403 );
+		wpbot_assert_same( 'publish_pages', $error['details']['capability'], 'pages resolve publish_pages' );
+
+		// 具备 edit_page 与 publish_pages 的账号可以发布页面。
+		wpbot_test_set_user(
+			array(
+				'edit_pages'    => true,
+				'edit_page'     => true,
+				'publish_pages' => true,
+			),
+			array( 'editor' ),
+			'Page Publisher'
+		);
+		list( $request, $result ) = wpbot_call_publish( $page_id, array( 'status' => 'publish' ), array( 'Idempotency-Key' => 't42-page' ) );
+		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 'page', $data['type'], 'page type in response' );
+		wpbot_assert_same( 'publish', $data['status'], 'page published' );
 	}
 );
 

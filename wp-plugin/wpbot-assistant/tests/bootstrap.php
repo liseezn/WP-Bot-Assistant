@@ -897,6 +897,12 @@ function wpbot_test_state_defaults() {
 		'activation_hooks' => array(),
 		'insert_calls'     => 0,
 		'insert_fail'      => false,
+		'update_calls'     => array(),
+		'update_fail'      => false,
+		'update_noop'      => false,
+		'post_locks'       => array(),
+		'trash_calls'      => array(),
+		'trash_fail'       => false,
 		'db_down'          => false,
 		'dbdelta'          => array(),
 		'last_query_args'  => null,
@@ -1215,6 +1221,23 @@ function wp_timezone() {
 }
 
 /**
+ * Mirrors get_date_from_gmt(): UTC mysql date => site-local mysql date.
+ *
+ * @param string $gmt_time UTC date in mysql format.
+ * @param string $format   Output format.
+ * @return string
+ */
+function get_date_from_gmt( $gmt_time, $format = 'Y-m-d H:i:s' ) {
+	try {
+		$datetime = new DateTimeImmutable( (string) $gmt_time, new DateTimeZone( 'UTC' ) );
+	} catch ( Exception $exception ) {
+		return gmdate( $format, 0 );
+	}
+
+	return $datetime->setTimezone( wp_timezone() )->format( $format );
+}
+
+/**
  * @return int
  */
 function get_current_user_id() {
@@ -1368,6 +1391,99 @@ function wp_insert_post( $postarr, $wp_error = false, $fire_after_hooks = true )
 	$state['posts'][ $id ] = $post;
 
 	return $id;
+}
+
+/**
+ * @param array $postarr      Post data (must contain ID).
+ * @param bool  $wp_error     Return WP_Error on failure.
+ * @param bool  $fire_after_hooks Unused.
+ * @return int|WP_Error
+ */
+function wp_update_post( $postarr = array(), $wp_error = false, $fire_after_hooks = true ) {
+	$state = &wpbot_test_state();
+
+	$state['update_calls'][] = (array) $postarr;
+
+	if ( ! empty( $state['update_fail'] ) ) {
+		$error = new WP_Error( 'db_update_error', '模拟数据库更新失败' );
+
+		return $wp_error ? $error : 0;
+	}
+
+	$post_id = isset( $postarr['ID'] ) ? (int) $postarr['ID'] : 0;
+	if ( $post_id < 1 || ! isset( $state['posts'][ $post_id ] ) ) {
+		$error = new WP_Error( 'invalid_post', '文章不存在' );
+
+		return $wp_error ? $error : 0;
+	}
+
+	if ( ! empty( $state['update_noop'] ) ) {
+		return $post_id;
+	}
+
+	$post = $state['posts'][ $post_id ];
+
+	foreach ( array( 'post_title', 'post_content', 'post_excerpt', 'post_status', 'post_name', 'post_author' ) as $field ) {
+		if ( array_key_exists( $field, $postarr ) ) {
+			$post->$field = $postarr[ $field ];
+		}
+	}
+
+	$now     = date( 'Y-m-d H:i:s' );
+	$now_gmt = gmdate( 'Y-m-d H:i:s' );
+
+	if ( 'future' === $post->post_status && ! empty( $postarr['post_date_gmt'] ) ) {
+		$post->post_date_gmt = (string) $postarr['post_date_gmt'];
+		if ( ! empty( $postarr['post_date'] ) ) {
+			$post->post_date = (string) $postarr['post_date'];
+		} else {
+			$date            = new DateTimeImmutable( $post->post_date_gmt, new DateTimeZone( 'UTC' ) );
+			$post->post_date = $date->setTimezone( wp_timezone() )->format( 'Y-m-d H:i:s' );
+		}
+	} elseif ( in_array( $post->post_status, array( 'publish', 'future' ), true ) ) {
+		$post->post_date_gmt = $now_gmt;
+		$post->post_date     = $now;
+	}
+
+	$post->post_modified     = $now;
+	$post->post_modified_gmt = $now_gmt;
+
+	return $post_id;
+}
+
+/**
+ * @param int $post_id Post id.
+ * @return int|false User id of the editor holding the lock, false otherwise.
+ */
+function wp_check_post_lock( $post_id ) {
+	$state   = &wpbot_test_state();
+	$post_id = (int) $post_id;
+
+	return isset( $state['post_locks'][ $post_id ] ) ? (int) $state['post_locks'][ $post_id ] : false;
+}
+
+/**
+ * @param int $post_id Post id.
+ * @return WP_Post|false
+ */
+function wp_trash_post( $post_id = 0 ) {
+	$state = &wpbot_test_state();
+	$state['trash_calls'][] = (int) $post_id;
+
+	if ( ! empty( $state['trash_fail'] ) ) {
+		return false;
+	}
+
+	$post = get_post( $post_id );
+	if ( ! is_object( $post ) || 'trash' === $post->post_status ) {
+		return false;
+	}
+
+	$post->post_status       = 'trash';
+	$post->post_modified     = date( 'Y-m-d H:i:s' );
+	$post->post_modified_gmt = gmdate( 'Y-m-d H:i:s' );
+
+	return $post;
 }
 
 /**

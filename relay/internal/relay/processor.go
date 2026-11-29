@@ -135,6 +135,16 @@ func (p *Processor) process(
 	// V1.0 只支持单站点自动路由；多站点切换属于 P1。取最小 site_id 保证行为确定，
 	// 并在回复里明确告知用户当前使用的站点，避免误操作。
 	site := sites[0]
+
+	// 写路径：发布/删除先提案确认，确认与取消不访问 WordPress。
+	switch cmd.kind {
+	case cmdPublish, cmdTrash:
+		return p.handlePropose(ctx, cmd, site, principal, requestID)
+	case cmdConfirm:
+		return p.handleConfirm(ctx, cmd, site, principal, requestID)
+	case cmdCancel:
+		return p.handleCancel(ctx, cmd, site, principal, requestID)
+	}
 	siteNote := ""
 	if len(sites) > 1 {
 		siteNote = fmt.Sprintf(

@@ -43,6 +43,9 @@ const (
 	defaultWPPerPageMax        = 50
 	defaultDedupRetentionHours = 72
 	defaultRateLimitPerMinute  = 30
+	defaultConfirmationTTL     = 300
+	defaultTaskMaxAttempts     = 5
+	defaultTaskBackoffBaseMS   = 2000
 
 	// MinDBBusyTimeoutMS / MaxDBBusyTimeoutMS 是 DB_BUSY_TIMEOUT_MS 的合法闭区间。
 	MinDBBusyTimeoutMS = 1
@@ -59,6 +62,12 @@ const (
 	MaxDedupRetentionHours = 8760
 	MinRateLimitPerMinute  = 1
 	MaxRateLimitPerMinute  = 6000
+	MinConfirmationTTL     = 60
+	MaxConfirmationTTL     = 900
+	MinTaskMaxAttempts     = 1
+	MaxTaskMaxAttempts     = 20
+	MinTaskBackoffBaseMS   = 100
+	MaxTaskBackoffBaseMS   = 600000
 
 	// encryptionKeyBytes 是 AES-256 密钥的字节长度。
 	encryptionKeyBytes = 32
@@ -83,6 +92,9 @@ const (
 	envSSRFAllowPrivate   = "SSRF_ALLOW_PRIVATE_NETWORKS"
 	envDedupRetention     = "DEDUP_RETENTION_HOURS"
 	envRateLimitPerMinute = "RATE_LIMIT_PER_MINUTE"
+	envConfirmationTTL    = "CONFIRMATION_TTL_SECONDS"
+	envTaskMaxAttempts    = "TASK_MAX_ATTEMPTS"
+	envTaskBackoffBaseMS  = "TASK_BACKOFF_BASE_MS"
 )
 
 // ErrInvalid 是配置非法的哨兵错误，调用方可用 errors.Is 判定。
@@ -115,6 +127,10 @@ type Config struct {
 
 	DedupRetentionHours int
 	RateLimitPerMinute  int
+
+	ConfirmationTTLSeconds int
+	TaskMaxAttempts        int
+	TaskBackoffBaseMS      int
 }
 
 // Problem 描述一个配置校验失败项：只有变量名与失败原因，不含变量值。
@@ -182,6 +198,9 @@ func Load(getenv func(string) string) (*Config, error) {
 	cfg.SSRFAllowPrivateNetworks = parseBoolSetting(envSSRFAllowPrivate, getenv(envSSRFAllowPrivate), false, &found)
 	cfg.DedupRetentionHours = parseIntSetting(envDedupRetention, getenv(envDedupRetention), defaultDedupRetentionHours, &found)
 	cfg.RateLimitPerMinute = parseIntSetting(envRateLimitPerMinute, getenv(envRateLimitPerMinute), defaultRateLimitPerMinute, &found)
+	cfg.ConfirmationTTLSeconds = parseIntSetting(envConfirmationTTL, getenv(envConfirmationTTL), defaultConfirmationTTL, &found)
+	cfg.TaskMaxAttempts = parseIntSetting(envTaskMaxAttempts, getenv(envTaskMaxAttempts), defaultTaskMaxAttempts, &found)
+	cfg.TaskBackoffBaseMS = parseIntSetting(envTaskBackoffBaseMS, getenv(envTaskBackoffBaseMS), defaultTaskBackoffBaseMS, &found)
 
 	if err := cfg.Validate(); err != nil {
 		var invalid *ValidationError
@@ -226,6 +245,9 @@ func (c *Config) Validate() error {
 	checkRange(&found, envWPPerPageMax, c.WPPerPageMax, MinWPPerPageMax, MaxWPPerPageMax)
 	checkRange(&found, envDedupRetention, c.DedupRetentionHours, MinDedupRetentionHours, MaxDedupRetentionHours)
 	checkRange(&found, envRateLimitPerMinute, c.RateLimitPerMinute, MinRateLimitPerMinute, MaxRateLimitPerMinute)
+	checkRange(&found, envConfirmationTTL, c.ConfirmationTTLSeconds, MinConfirmationTTL, MaxConfirmationTTL)
+	checkRange(&found, envTaskMaxAttempts, c.TaskMaxAttempts, MinTaskMaxAttempts, MaxTaskMaxAttempts)
+	checkRange(&found, envTaskBackoffBaseMS, c.TaskBackoffBaseMS, MinTaskBackoffBaseMS, MaxTaskBackoffBaseMS)
 
 	checkEncryptionKey(&found, c.EncryptionKey, c.EncryptionKeyFile)
 
