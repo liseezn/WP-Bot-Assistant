@@ -19,23 +19,26 @@ import (
 	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/adminauth"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/settings"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
 )
 
 // Options 是管理台的依赖。
 type Options struct {
-	Store  *store.Store
-	Auth   *adminauth.Service
-	Logger *slog.Logger
-	Now    func() time.Time
+	Store   *store.Store
+	Auth    *adminauth.Service
+	Manager *settings.Manager
+	Logger  *slog.Logger
+	Now     func() time.Time
 }
 
 // Handler 是 /admin 的处理器集合。
 type Handler struct {
-	store  *store.Store
-	auth   *adminauth.Service
-	logger *slog.Logger
-	now    func() time.Time
+	store   *store.Store
+	auth    *adminauth.Service
+	manager *settings.Manager
+	logger  *slog.Logger
+	now     func() time.Time
 }
 
 // New 校验依赖并返回管理台处理器。
@@ -49,7 +52,10 @@ func New(opts Options) (*Handler, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &Handler{store: opts.Store, auth: opts.Auth, logger: opts.Logger, now: opts.Now}, nil
+	return &Handler{
+		store: opts.Store, auth: opts.Auth, manager: opts.Manager,
+		logger: opts.Logger, now: opts.Now,
+	}, nil
 }
 
 //go:embed admin_page.html
@@ -62,6 +68,8 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/api/session", h.handleSession)
 	mux.HandleFunc("POST /admin/api/login", h.handleLogin)
 	mux.HandleFunc("POST /admin/api/logout", h.handleLogout)
+	mux.HandleFunc("GET /admin/api/settings", h.handleSettings)
+	mux.HandleFunc("PUT /admin/api/settings", h.handleUpdateSettings)
 	return mux
 }
 
@@ -146,6 +154,57 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"user":       map[string]any{"id": session.UserID, "name": session.DisplayName},
 		"csrf":       session.CSRF,
 		"expires_at": session.ExpiresAt,
+	})
+}
+
+// handleSettings 返回当前有效配置（敏感值只返回是否已配置）。
+func (h *Handler) handleSettings(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAuth(w, r); !ok {
+		return
+	}
+	if h.manager == nil {
+		writeError(w, http.StatusServiceUnavailable, "INTERNAL_ERROR", "热更新配置未初始化")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"values":     h.manager.Values(),
+		"overridden": h.manager.OverriddenKeys(),
+	})
+}
+
+// handleUpdateSettings 校验并保存运行配置；只接受白名单键。
+func (h *Handler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	if h.manager == nil {
+		writeError(w, http.StatusServiceUnavailable, "INTERNAL_ERROR", "热更新配置未初始化")
+		return
+	}
+	var body struct {
+		Values map[string]json.RawMessage `json:"values"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "请求体不是合法 JSON")
+		return
+	}
+	if len(body.Values) == 0 {
+		writeError(w, http.StatusBadRequest, "INPUT_MISSING_FIELD", "values 不能为空")
+		return
+	}
+	updated, err := h.manager.Update(r.Context(), session.UserID, body.Values)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INPUT_OUT_OF_RANGE", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"updated":    updated,
+		"values":     h.manager.Values(),
+		"overridden": h.manager.OverriddenKeys(),
 	})
 }
 

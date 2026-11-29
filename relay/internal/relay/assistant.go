@@ -53,7 +53,7 @@ func (p *Processor) handleNaturalLanguage(
 	requestID string,
 ) Reply {
 	start := p.now()
-	timeout := time.Duration(p.cfg.AITimeoutMS) * time.Millisecond
+	timeout := time.Duration(p.rt().AITimeoutMS) * time.Millisecond
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
@@ -69,10 +69,14 @@ func (p *Processor) handleNaturalLanguage(
 		"attempt", 1,
 	)
 
-	response, err := p.assistant.provider.Complete(callCtx, ai.Request{
-		System:          assistantSystemPrompt(site.Name, p.assistant.tools.Prompt()),
+	engine := p.aiAssistant()
+	if engine == nil {
+		return p.fail(requestID, "AI_DISABLED", friendlyError("AI_DISABLED"))
+	}
+	response, err := engine.provider.Complete(callCtx, ai.Request{
+		System:          assistantSystemPrompt(site.Name, engine.tools.Prompt()),
 		User:            userText,
-		MaxOutputTokens: p.cfg.AIMaxOutputTokens,
+		MaxOutputTokens: p.rt().AIMaxOutputTokens,
 	})
 	if err != nil {
 		code := ai.CodeOf(err)
@@ -131,7 +135,11 @@ func (p *Processor) runToolCall(
 		"tool_name", name,
 	)
 
-	def, registered := p.assistant.tools.Get(name)
+	engine := p.aiAssistant()
+	if engine == nil {
+		return p.fail(requestID, "AI_DISABLED", friendlyError("AI_DISABLED"))
+	}
+	def, registered := engine.tools.Get(name)
 	if !registered || !def.Available {
 		p.logger.Warn("tool rejected",
 			"event", "tool.validation_failed",
@@ -231,7 +239,7 @@ func (p *Processor) executeTool(
 	principal store.Principal,
 	requestID string,
 ) Reply {
-	callCtx, cancel := context.WithTimeout(ctx, 3*time.Duration(p.cfg.WPHTTPTimeoutMS)*time.Millisecond)
+	callCtx, cancel := context.WithTimeout(ctx, 3*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
 	defer cancel()
 
 	var (
@@ -401,7 +409,7 @@ func (p *Processor) proposeToolAction(
 	principal store.Principal,
 	requestID string,
 ) Reply {
-	readCtx, cancel := context.WithTimeout(ctx, 2*time.Duration(p.cfg.WPHTTPTimeoutMS)*time.Millisecond)
+	readCtx, cancel := context.WithTimeout(ctx, 2*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
 	defer cancel()
 
 	proposal, code := p.buildWriteProposal(readCtx, def, args, client, site)
@@ -453,7 +461,7 @@ func (p *Processor) proposeToolAction(
 		&proposal.targetType, &proposal.targetID,
 		fmt.Sprintf(`{"action":%q,"confirmation_id":%d}`, proposal.action, confirmation.ID))
 
-	ttl := int(p.confirmer.TTL / time.Second)
+	ttl := int(p.confirmer.TTLValue() / time.Second)
 	if ttl <= 0 {
 		ttl = int(confirm.DefaultTTL / time.Second)
 	}

@@ -1,6 +1,6 @@
 # 配置与密钥参考
 
-**版本：1.1.0｜文档修订：2026-11-29｜状态：大部分已实现；未实现项见第 9 节**
+**版本：1.1.0｜文档修订：2026-11-29｜状态：大部分已实现；未实现项见第 10 节**
 
 ## 1. 文档目的与范围
 
@@ -306,7 +306,7 @@ openssl rand -base64 32
 
 启动时必须逐项通过，任一失败即退出：
 
-1. 必填项已设置：`APP_ENV`、`DATABASE_PATH`、`ENCRYPTION_KEY` 或 `ENCRYPTION_KEY_FILE`；`AI_PROVIDER`、`AI_API_KEY`、`AI_MODEL` 仅在 `AI_ENABLED=true` 时必填；`ILINK_*` 在通道适配器接入后启用（当前不校验，见第 9 节）。
+1. 必填项已设置：`APP_ENV`、`DATABASE_PATH`、`ENCRYPTION_KEY` 或 `ENCRYPTION_KEY_FILE`；`AI_PROVIDER`、`AI_API_KEY`、`AI_MODEL` 仅在 `AI_ENABLED=true` 时必填；`ILINK_*` 在通道适配器接入后启用（当前不校验，见第 10 节）。
 2. 枚举命中白名单：`APP_ENV`、`LOG_LEVEL`、`LOG_FORMAT`、`AI_PROVIDER`、`ILINK_SDK`。
 3. 数值在范围内：确认有效期、重试次数、退避基数、去重与保留期、分页上限、限流阈值均为正整数且在建议区间内。
 4. 路径可用：`DATABASE_PATH` 父目录存在且可写；`ILINK_SESSION_FILE` 父目录存在；`ENCRYPTION_KEY_FILE` 可读、非空、权限不宽于 `0600`。
@@ -405,7 +405,23 @@ RATE_LIMIT_PER_MINUTE=30
 METRICS_ENABLED=false
 ```
 
-## 9. 实现状态（文档项与代码对照）
+## 9. 管理台热更新（/admin）
+
+已登录管理员可在 `/admin` 的「运行配置」面板修改下表项，保存后新请求立即生效；敏感值用 `ENCRYPTION_KEY` 加密存库，接口只回显是否已配置。
+
+| 管理台键 | 对应环境变量 | 生效方式 |
+|---|---|---|
+| `ai.enabled` / `ai.provider` / `ai.base_url` / `ai.api_key` / `ai.model` / `ai.timeout_ms` / `ai.max_output_tokens` | `AI_*` | 保存后重建模型客户端并替换编排器 |
+| `rate_limit.per_minute` | `RATE_LIMIT_PER_MINUTE` | 下一次消息处理生效 |
+| `confirmation.ttl_seconds` | `CONFIRMATION_TTL_SECONDS` | 新的确认提案生效（已存在确认保持原过期时间） |
+| `dedup.retention_hours` | `DEDUP_RETENTION_HOURS` | 新入站消息生效 |
+| `wp.http_timeout_ms` / `wp.per_page_max` | `WP_HTTP_TIMEOUT_MS` / `WP_PER_PAGE_MAX` | 下次站点调用生效 |
+| `ssrf.allow_private_networks` | `SSRF_ALLOW_PRIVATE_NETWORKS` | 下次站点客户端创建生效（高风险，需评审依据） |
+| `site_events.poll_seconds` | `SITE_EVENTS_POLL_SECONDS` | 下一次轮询等待生效 |
+
+以下仍只能通过环境变量 + 重启修改（不在热更新范围）：`APP_ENV`、`HTTP_LISTEN_ADDR`、`DATABASE_PATH`、`LOG_*`、`ENCRYPTION_KEY`/`ENCRYPTION_KEY_FILE`、`ILINK_*`（适配器启停需重启）、`TASK_*`（Worker 启动参数）。
+
+## 10. 实现状态（文档项与代码对照）
 
 以下变量已在本文定义，但**当前代码尚未读取**；不要据此配置生产环境，也不要认为它们会生效：
 

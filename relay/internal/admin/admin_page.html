@@ -46,13 +46,48 @@
     <div class="hint" id="noCredentialHint" class="hidden"></div>
   </section>
 
-  <section id="pendingSection" class="hidden">
-    <h2>配置面板</h2>
-    <p class="hint">登录已启用。配置热更新、iLink 扫码、WordPress 配对将在后续版本接入本页（需要先通过安装向导或 CLI 设置管理口令）。</p>
-    <ul class="hint">
-      <li>设置管理口令：安装向导（/setup）或 <code>wpbot-relay admin set-password --user-id 1</code></li>
-      <li>配置编辑、iLink 二维码、WP 配对字符串：开发中</li>
-    </ul>
+  <section id="settingsSection" class="hidden">
+    <h2>运行配置（保存后即时生效）</h2>
+    <div class="hint" id="overridden"></div>
+
+    <h3>AI 编排</h3>
+    <label><input id="aiEnabled" type="checkbox" style="width:auto"> 启用 AI 编排</label>
+    <div class="row">
+      <div><label for="aiProvider">Provider</label>
+        <select id="aiProvider">
+          <option value="openai">openai</option>
+          <option value="deepseek">deepseek</option>
+          <option value="openai_compatible">openai_compatible</option>
+        </select>
+      </div>
+      <div><label for="aiModel">模型 ID</label><input id="aiModel" placeholder="官方文档核实的模型 ID"></div>
+    </div>
+    <label for="aiBaseURL">Base URL（openai_compatible 必填，必须 HTTPS）</label>
+    <input id="aiBaseURL" placeholder="https://api.openai.com/v1">
+    <label for="aiAPIKey">API Key（留空表示不修改）</label>
+    <input id="aiAPIKey" type="password" autocomplete="new-password" placeholder="已配置则留空">
+    <div class="row">
+      <div><label for="aiTimeout">超时（毫秒）</label><input id="aiTimeout" type="number" min="1000" max="120000"></div>
+      <div><label for="aiTokens">最大输出 tokens</label><input id="aiTokens" type="number" min="128" max="8192"></div>
+    </div>
+
+    <h3>限流、确认与去重</h3>
+    <div class="row">
+      <div><label for="rateLimit">每分钟限流</label><input id="rateLimit" type="number" min="1" max="6000"></div>
+      <div><label for="confirmationTTL">确认有效期（秒）</label><input id="confirmationTTL" type="number" min="60" max="900"></div>
+      <div><label for="dedupHours">消息去重保留（小时）</label><input id="dedupHours" type="number" min="1" max="8760"></div>
+    </div>
+
+    <h3>WordPress 与安全</h3>
+    <div class="row">
+      <div><label for="wpTimeout">WP 请求超时（毫秒）</label><input id="wpTimeout" type="number" min="1000" max="120000"></div>
+      <div><label for="wpPerPage">分页上限</label><input id="wpPerPage" type="number" min="1" max="100"></div>
+      <div><label for="pollSeconds">站点事件轮询（秒）</label><input id="pollSeconds" type="number" min="10" max="3600"></div>
+    </div>
+    <label><input id="ssrfPrivate" type="checkbox" style="width:auto"> 允许访问私网/环回站点（高风险，需评审依据）</label>
+
+    <button onclick="saveSettings()">保存配置</button>
+    <div class="hint">敏感值保存后不会回显；保存后新请求立即使用新配置（监听地址、密钥等系统项仍需重启）。</div>
   </section>
 
   <section>
@@ -84,11 +119,12 @@ async function refresh() {
     const s = await api('/admin/api/session');
     document.getElementById('loginSection').classList.toggle('hidden', s.authenticated);
     document.getElementById('sessionSection').classList.toggle('hidden', !s.authenticated);
-    document.getElementById('pendingSection').classList.toggle('hidden', !s.authenticated);
+    document.getElementById('settingsSection').classList.toggle('hidden', !s.authenticated);
     if (s.authenticated) {
       csrf = s.csrf;
       document.getElementById('welcome').textContent = '已登录：' + s.user.name;
       document.getElementById('expires').textContent = s.expires_at;
+      loadSettings();
     } else if (!s.has_credential) {
       document.getElementById('loginHint').innerHTML = '尚未设置管理口令：请先用安装向导或 <code>wpbot-relay admin set-password --user-id 1</code> 设置。';
     }
@@ -108,6 +144,59 @@ async function login() {
     refresh();
   } catch (e) { log('登录失败：' + e.message, true); refresh(); }
 }
+async function loadSettings() {
+  try {
+    const payload = await api('/admin/api/settings');
+    const v = payload.values;
+    document.getElementById('aiEnabled').checked = !!v['ai.enabled'];
+    document.getElementById('aiProvider').value = v['ai.provider'] || 'openai';
+    document.getElementById('aiBaseURL').value = v['ai.base_url'] || '';
+    document.getElementById('aiModel').value = v['ai.model'] || '';
+    document.getElementById('aiAPIKey').value = '';
+    document.getElementById('aiTimeout').value = v['ai.timeout_ms'] || 30000;
+    document.getElementById('aiTokens').value = v['ai.max_output_tokens'] || 1024;
+    document.getElementById('rateLimit').value = v['rate_limit.per_minute'] || 30;
+    document.getElementById('confirmationTTL').value = v['confirmation.ttl_seconds'] || 300;
+    document.getElementById('dedupHours').value = v['dedup.retention_hours'] || 72;
+    document.getElementById('wpTimeout').value = v['wp.http_timeout_ms'] || 15000;
+    document.getElementById('wpPerPage').value = v['wp.per_page_max'] || 50;
+    document.getElementById('pollSeconds').value = v['site_events.poll_seconds'] || 60;
+    document.getElementById('ssrfPrivate').checked = !!v['ssrf.allow_private_networks'];
+    const overridden = payload.overridden || [];
+    document.getElementById('overridden').textContent = overridden.length
+      ? '已覆盖环境变量的键：' + overridden.join('、')
+      : '当前全部使用环境变量默认值。';
+  } catch (e) { log('读取配置失败：' + e.message, true); }
+}
+
+function intValue(id) { return Number(document.getElementById(id).value); }
+
+async function saveSettings() {
+  try {
+    const values = {
+      'ai.enabled': document.getElementById('aiEnabled').checked,
+      'ai.provider': document.getElementById('aiProvider').value,
+      'ai.base_url': document.getElementById('aiBaseURL').value.trim(),
+      'ai.model': document.getElementById('aiModel').value.trim(),
+      'ai.timeout_ms': intValue('aiTimeout'),
+      'ai.max_output_tokens': intValue('aiTokens'),
+      'rate_limit.per_minute': intValue('rateLimit'),
+      'confirmation.ttl_seconds': intValue('confirmationTTL'),
+      'dedup.retention_hours': intValue('dedupHours'),
+      'wp.http_timeout_ms': intValue('wpTimeout'),
+      'wp.per_page_max': intValue('wpPerPage'),
+      'site_events.poll_seconds': intValue('pollSeconds'),
+      'ssrf.allow_private_networks': document.getElementById('ssrfPrivate').checked
+    };
+    const apiKey = document.getElementById('aiAPIKey').value;
+    if (apiKey) values['ai.api_key'] = apiKey;
+    const payload = await api('/admin/api/settings', { values: values }, 'PUT');
+    document.getElementById('aiAPIKey').value = '';
+    log('配置已保存并生效：' + (payload.updated || []).join('、'));
+    loadSettings();
+  } catch (e) { log('保存失败：' + e.message, true); }
+}
+
 async function logout() {
   try { await api('/admin/api/logout', {}); csrf = ''; log('已退出'); refresh(); }
   catch (e) { log('退出失败：' + e.message, true); }

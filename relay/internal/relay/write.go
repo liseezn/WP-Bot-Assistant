@@ -48,7 +48,7 @@ func (p *Processor) handlePropose(
 		return p.fail(requestID, code, friendlyError(code))
 	}
 
-	readCtx, cancel := context.WithTimeout(ctx, 2*time.Duration(p.cfg.WPHTTPTimeoutMS)*time.Millisecond)
+	readCtx, cancel := context.WithTimeout(ctx, 2*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
 	defer cancel()
 	post, err := client.GetPost(readCtx, cmd.postID)
 	if err != nil {
@@ -94,7 +94,7 @@ func (p *Processor) handlePropose(
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.created", &targetType, &targetID,
 		fmt.Sprintf(`{"action":%q,"confirmation_id":%d}`, action, confirmation.ID))
 
-	ttl := int(p.confirmer.TTL / time.Second)
+	ttl := int(p.confirmer.TTLValue() / time.Second)
 	if ttl <= 0 {
 		ttl = int(confirm.DefaultTTL / time.Second)
 	}
@@ -152,7 +152,7 @@ func (p *Processor) handleCommentPropose(
 		return p.fail(requestID, code, friendlyError(code))
 	}
 
-	readCtx, cancel := context.WithTimeout(ctx, 2*time.Duration(p.cfg.WPHTTPTimeoutMS)*time.Millisecond)
+	readCtx, cancel := context.WithTimeout(ctx, 2*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
 	defer cancel()
 	comment, err := client.GetComment(readCtx, cmd.commentID)
 	if err != nil {
@@ -200,7 +200,7 @@ func (p *Processor) handleCommentPropose(
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.created", &targetType, &targetID,
 		fmt.Sprintf(`{"action":%q,"confirmation_id":%d}`, action, confirmation.ID))
 
-	ttl := int(p.confirmer.TTL / time.Second)
+	ttl := int(p.confirmer.TTLValue() / time.Second)
 	if ttl <= 0 {
 		ttl = int(confirm.DefaultTTL / time.Second)
 	}

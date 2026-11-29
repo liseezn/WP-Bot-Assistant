@@ -262,8 +262,11 @@
 | admin.logout | 管理台退出登录 | info | username、source_ip | 是 |
 | admin.csrf_rejected | 管理台写操作 CSRF 校验失败 | warn | username、source_ip、error_code | 是 |
 | admin.password_changed | 管理台口令设置/重置 | info | user_id | 是 |
+| settings.updated | 管理台保存运行配置 | info | keys（只记键名） | 是 |
+| settings.applied | 新运行配置已应用到处理器 | info | ai_enabled、rate_limit_per_minute、confirmation_ttl_seconds | 否 |
+| settings.apply_failed | 新配置应用失败（如 AI Provider 构造失败） | error | error_code | 否 |
 
-共 79 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
+共 82 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
 
 ### 4.3 等级与审计判定
 

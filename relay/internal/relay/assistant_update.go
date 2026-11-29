@@ -32,7 +32,7 @@ func (p *Processor) handleUpdateTool(
 ) Reply {
 	postID := args.Int("post_id")
 
-	readCtx, cancel := context.WithTimeout(ctx, 2*time.Duration(p.cfg.WPHTTPTimeoutMS)*time.Millisecond)
+	readCtx, cancel := context.WithTimeout(ctx, 2*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
 	defer cancel()
 	post, err := client.GetPost(readCtx, postID)
 	if err != nil {
@@ -73,7 +73,7 @@ func (p *Processor) handleUpdateTool(
 			site, principal, requestID)
 	}
 
-	callCtx, cancelCall := context.WithTimeout(ctx, 3*time.Duration(p.cfg.WPHTTPTimeoutMS)*time.Millisecond)
+	callCtx, cancelCall := context.WithTimeout(ctx, 3*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
 	defer cancelCall()
 	updated, err := client.UpdatePost(callCtx, postID, update, expected,
 		toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID))
@@ -157,7 +157,7 @@ func (p *Processor) proposeUpdateAction(
 		&targetType, &targetID,
 		fmt.Sprintf(`{"action":%q,"confirmation_id":%d}`, actionPostUpdate, confirmation.ID))
 
-	ttl := int(p.confirmer.TTL / time.Second)
+	ttl := int(p.confirmer.TTLValue() / time.Second)
 	if ttl <= 0 {
 		ttl = int(confirm.DefaultTTL / time.Second)
 	}

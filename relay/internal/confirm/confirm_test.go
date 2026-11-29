@@ -219,7 +219,7 @@ func TestConsumeCreatesTaskOnce(t *testing.T) {
 
 func TestConsumeExpired(t *testing.T) {
 	f := newFixture(t)
-	f.service.TTL = time.Second
+	f.service.SetTTL(time.Second)
 	confirmation := f.propose(t, `{"post_id":11,"status":"publish"}`)
 	input := f.consumeInput(t, confirmation)
 
@@ -271,7 +271,7 @@ func TestCancelAndExpire(t *testing.T) {
 	}
 
 	// 过期清理：把 TTL 调成 1s 后再创建第二条确认，随后把时钟拨后 2s。
-	f.service.TTL = time.Second
+	f.service.SetTTL(time.Second)
 	second := f.propose(t, `{"post_id":12}`)
 	f.service.Now = func() time.Time { return time.Now().Add(2 * time.Second) }
 	count, err := f.service.Expire(context.Background())

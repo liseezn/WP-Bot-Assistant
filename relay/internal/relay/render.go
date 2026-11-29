@@ -53,6 +53,16 @@ func (l *rateLimiter) allow(id int64, now time.Time) bool {
 	return true
 }
 
+// setLimit 热更新每分钟配额。
+func (l *rateLimiter) setLimit(limit int) {
+	if limit <= 0 {
+		limit = 1
+	}
+	l.mu.Lock()
+	l.limit = limit
+	l.mu.Unlock()
+}
+
 // gc 以低频方式清理过期窗口，避免长期运行时 map 无界增长。
 func (l *rateLimiter) gc(now time.Time) {
 	if now.Sub(l.lastGC) < l.period {
