@@ -4,6 +4,17 @@
 
 ## 未发布（Unreleased）
 
+### Added — 部署、备份恢复与运维命令（2026-11-29）
+
+- `deploy/Dockerfile`：多阶段构建（`golang:1.26-alpine` → `alpine:3.22`），`CGO_ENABLED=0`、非 root、只读根文件系统、内置 `HEALTHCHECK`（调用二进制 `healthcheck` 子命令，不依赖 curl）。
+- `deploy/docker-compose.yml`：单机 Compose（数据卷、端口仅发布到环回、`cap_drop: ALL`、`no-new-privileges`、tmpfs `/tmp`）。
+- `.dockerignore` 与 `.github/workflows/docker.yml`：镜像构建与 `version`/`healthcheck` 冒烟。
+- CLI 新增 `backup --to <绝对路径>`：基于 SQLite `VACUUM INTO` 的在线一致性快照，目标必须不存在、权限自动收紧为 `0600`。
+- CLI 新增 `healthcheck`：请求本机 `/healthz`，供容器健康检查使用。
+- 文档：[部署指南](docs/deployment.md) 重写（拓扑、构建、密钥、启动、健康检查、备份恢复演练、升级回滚、反向代理、发布门槛）；配置参考新增第 9 节「实现状态」，明确 `ILINK_*`、`DEBUG_LOG_MESSAGE_BODY`、保留期类变量尚未实现。
+- 可观测性登记 `db.backup_created`、`db.backup_failed`、`admin.healthcheck_ok`、`admin.healthcheck_failed`（共 70 个事件）。
+- 新增 4 个 Go 测试（合计 269）：备份一致性/权限/非法目标、健康检查成功与失败。
+
 ### Added — 通道适配器接口与本地联调通道（2026-11-29）
 
 - [relay/internal/channel](relay/internal/channel/)：统一事件信封（`schema_version` 主版本、必填字段、event_type 枚举、payload 上限、RFC3339 时间）与校验；出站 `Reply` 请求、三态结果（`sent`/`failed`/`unknown`）与通道域错误分类。

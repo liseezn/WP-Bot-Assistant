@@ -16,12 +16,12 @@
 
 | 工程产物 | 当前状态 |
 |---|---|
-| Go Relay 源码与 `go.mod` | 已创建（config、store 仓储、迁移、wpclient、relay 业务层、AI 编排、工具注册表、Channel Adapter 接口与 Bridge、确认状态机、任务队列与 Worker、评论审核、站点事件轮询、审计、CLI；265 个 Go 顶层测试） |
+| Go Relay 源码与 `go.mod` | 已创建（config、store 仓储、迁移、wpclient、relay 业务层、AI 编排、工具注册表、Channel Adapter 接口与 Bridge、确认状态机、任务队列与 Worker、评论审核、站点事件轮询、审计、CLI；269 个 Go 顶层测试） |
 | WordPress 插件源码与插件 header | 已创建（15 个端点 + 按用户限流，58 个契约测试；未在真实站点验收） |
-| `deploy/` 下 Docker Compose 与示例配置 | 未创建（计划中） |
+| `deploy/` 下 Dockerfile 与 Docker Compose | 已创建（单机 Compose + 健康检查；未在生产环境验收） |
 | `.env.example` | 已创建（纯占位符，未含真实值） |
 | `.gitignore`、`.gitattributes` | 已创建 |
-| 文档检查脚本与 CI | `scripts/check-docs.py` 与 `.github/workflows/{docs-check,go,php}.yml` 已创建 |
+| 文档检查脚本与 CI | `scripts/check-docs.py` 与 `.github/workflows/{docs-check,go,php,docker}.yml` 已创建 |
 | 数据库迁移脚本 | `relay/migrations/0001_init.sql`、`0002_confirmation_payload.sql`、`0003_site_events.sql`（权威版本），`docs/sql/` 为文档镜像，由检查脚本强制同步 |
 
 本文命令均可在本地运行；**真实通道、真实 WordPress 站点与真实模型尚未验收**，任何“可用”判断以验证证据为准。
@@ -55,7 +55,7 @@ wp-bot-assistant/
 ├── .env.example                  # 已创建：纯占位符模板
 ├── .gitignore                    # 已创建：忽略本地数据与凭据
 ├── .gitattributes                # 已创建：统一行尾
-├── .github/workflows/            # 已创建：docs-check、go、php
+├── .github/workflows/            # 已创建：docs-check、go、php、docker
 ├── go.work                       # 计划中：仅多模块时使用，见 2.3
 ├── relay/                        # 已创建（Go 骨架）
 │   ├── go.mod                    # module github.com/liseezn/wp-bot-assistant/relay
@@ -117,7 +117,7 @@ wp-bot-assistant/
 - Go 模块路径已定：`github.com/liseezn/wp-bot-assistant/relay`（[ADR-0007](adr/0007-engineering-baseline.md)）；`go` 指令为 `1.26.0`，由 `modernc.org/sqlite v1.63.0` 的最低要求决定，降级需固定旧版驱动。
 - 根目录 `go.work` 只在 Relay 需要拆成多个模块时才需要；单一模块阶段不引入工作区，避免版本漂移。
 - 插件 slug 与 text domain 已定为 `wpbot-assistant`，Requires PHP 8.1、Requires at least WordPress 6.5；真实站点版本上限仍需在 Phase 1 验收时确认。
-- 迁移工具已定为自研内嵌迁移器（[ADR-0007](adr/0007-engineering-baseline.md)）；镜像仓库与镜像命名待定，未定前不在文档中固定任何地址。CI 已有 `docs-check.yml`、`go.yml`、`php.yml` 三个工作流，容器构建与发布流水线待 Phase 4。
+- 迁移工具已定为自研内嵌迁移器（[ADR-0007](adr/0007-engineering-baseline.md)）；镜像仓库与镜像命名待定，未定前不在文档中固定任何地址。CI 已有 `docs-check.yml`、`go.yml`、`php.yml`、`docker.yml` 四个工作流；镜像发布（推送仓库、签名）待发布流程定稿。
 
 ## 3. 工具链要求
 
@@ -365,7 +365,7 @@ printf '%s\n' '{"event_id":"evt_1","schema_version":"1.0","event_type":"message.
 | 目标 | 命令 | 状态 |
 |---|---|---|
 | 构建 Relay | `cd relay && go build -o bin/wpbot-relay ./cmd/wpbot-relay` | 可运行 |
-| Go 单元测试 | `cd relay && go test ./...` | 可运行（265 个顶层测试） |
+| Go 单元测试 | `cd relay && go test ./...` | 可运行（269 个顶层测试） |
 | Go 格式检查 | `cd relay && test -z "$(gofmt -l .)"` | 可运行（CI 同款） |
 | Go 静态检查 | `cd relay && go vet ./...` | 可运行 |
 | 集成测试 | `cd relay && go test -tags=integration ./...` | 计划中 |
@@ -374,6 +374,8 @@ printf '%s\n' '{"event_id":"evt_1","schema_version":"1.0","event_type":"message.
 | 数据库迁移（up） | `cd relay && go run ./cmd/wpbot-relay migrate up` | 可运行 |
 | 迁移状态 | `cd relay && go run ./cmd/wpbot-relay migrate status` | 可运行 |
 | 启动服务 | `cd relay && go run ./cmd/wpbot-relay serve` | 可运行（需先迁移 + 密钥；同时启动任务 Worker） |
+| 数据库备份 | `cd relay && go run ./cmd/wpbot-relay backup --to /abs/path/backup.db` | 可运行（目标必须不存在） |
+| 健康检查 | `cd relay && go run ./cmd/wpbot-relay healthcheck` | 可运行（容器 HEALTHCHECK 同一命令） |
 | 任务列表 | `cd relay && go run ./cmd/wpbot-relay task list --limit 20` | 可运行 |
 | 任务详情 | `cd relay && go run ./cmd/wpbot-relay task show --id 1` | 可运行 |
 | 站点事件列表 | `cd relay && go run ./cmd/wpbot-relay events list --limit 20` | 可运行 |
@@ -383,8 +385,8 @@ printf '%s\n' '{"event_id":"evt_1","schema_version":"1.0","event_type":"message.
 | 绑定通道身份 | `cd relay && go run ./cmd/wpbot-relay bind --external-user-id wx_dev_1 --user-id 1` | 可运行 |
 | 本地消息联调 | `curl -sS -X POST .../dev/message -d '{...}'` | 可运行（仅 dev + 环回） |
 | 本地通道联调 | `printf '%s\n' '{"event_type":"message.text",...}' \| go run ./cmd/wpbot-relay channel stdio` | 可运行（stdio 适配器，非产品通道） |
-| 容器启动 | `docker compose -f deploy/docker-compose.yml up -d` | 计划中（Phase 4） |
-| 查看日志 | `docker compose -f deploy/docker-compose.yml logs -f relay` | 计划中（Phase 4） |
+| 容器启动 | `docker compose -f deploy/docker-compose.yml up -d` | 可运行（需 `deploy/.env`；未生产验收） |
+| 查看日志 | `docker compose -f deploy/docker-compose.yml logs -f relay` | 可运行 |
 | 文档检查 | `python3 scripts/check-docs.py` | 可运行 |
 
 ## 7. 调试与排障

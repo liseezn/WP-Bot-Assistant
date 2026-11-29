@@ -1,0 +1,49 @@
+name: docker
+
+# 校验生产镜像可以构建并在运行镜像里执行二进制命令。
+# 不推送镜像：发布流程另行管理标签与仓库凭据。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/**"
+      - "relay/**"
+      - ".github/workflows/docker.yml"
+  pull_request:
+    paths:
+      - "deploy/**"
+      - "relay/**"
+      - ".github/workflows/docker.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: |
+          docker build \
+            -f deploy/Dockerfile \
+            --build-arg VERSION=ci \
+            --build-arg COMMIT="${GITHUB_SHA::12}" \
+            -t wpbot-relay:ci .
+
+      - name: Smoke test version command
+        run: docker run --rm wpbot-relay:ci version
+
+      - name: Smoke test healthcheck fails without a running server
+        run: |
+          if docker run --rm -e APP_ENV=dev -e DATABASE_PATH=/tmp/x.db \
+              -e ENCRYPTION_KEY=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8= \
+              wpbot-relay:ci healthcheck; then
+            echo "healthcheck must fail when the server is not running" >&2
+            exit 1
+          fi

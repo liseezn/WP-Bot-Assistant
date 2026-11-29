@@ -56,6 +56,10 @@ const (
 	eventStopFailed       = "server.stop_failed"
 	eventMigrationApplied = "db.migration_applied"
 	eventMigrationFailed  = "db.migration_failed"
+	eventBackupCreated    = "db.backup_created"
+	eventBackupFailed     = "db.backup_failed"
+	eventHealthcheckOK    = "admin.healthcheck_ok"
+	eventHealthcheckFail  = "admin.healthcheck_failed"
 )
 
 // 日志时间格式：UTC ISO-8601、毫秒精度、Z 后缀（docs/observability.md 2.2）。
@@ -82,6 +86,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runServe(args[1:], stdout, stderr)
 	case "channel":
 		return runChannel(args[1:], stdout, stderr)
+	case "backup":
+		return runBackup(args[1:], stdout, stderr)
+	case "healthcheck":
+		return runHealthcheck(args[1:], stdout, stderr)
 	case "migrate":
 		return runMigrate(args[1:], stdout, stderr)
 	case "user":
@@ -112,6 +120,9 @@ func usage(w io.Writer) {
 用法：
   wpbot-relay serve             启动 HTTP 服务（要求数据库迁移已是最新）
   wpbot-relay channel stdio     启动本地联调通道（stdin 读事件、stdout 写回复）
+  wpbot-relay backup --to <绝对路径>
+                                生成数据库一致性快照（目标文件必须不存在）
+  wpbot-relay healthcheck       请求本机 /healthz（容器健康检查用，不依赖 curl）
   wpbot-relay migrate status    打印已应用与待应用的迁移
   wpbot-relay migrate up        应用所有未应用的迁移（只向前，不自动回滚）
   wpbot-relay user add --name <显示名>
