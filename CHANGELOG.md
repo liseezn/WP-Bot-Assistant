@@ -4,6 +4,14 @@
 
 ## 未发布（Unreleased）
 
+### Docs — 状态标签与实现清单校正（2026-11-29）
+
+- API 参考、配置参考、文档索引去掉「未实现/设计基线」表述，改为「已实现（未在真实环境验收）」并指向实现状态章节。
+- 开发者指南目录树与用途表更新：`channel`/`ai`/`tool`/`deploy` 已创建，移除重复与不存在的 `confirmation/` 项。
+- 任务动作词表补齐 `post.update` 与三个评论动作。
+- README 开发原则改为「先固定并验证通道契约」，Phase 4 状态更新为部署文件已就绪、外部验收未完成。
+- 路线图 Phase 4 增加当前状态说明。
+
 ### Added — 部署、备份恢复与运维命令（2026-11-29）
 
 - `deploy/Dockerfile`：多阶段构建（`golang:1.26-alpine` → `alpine:3.22`），`CGO_ENABLED=0`、非 root、只读根文件系统、内置 `HEALTHCHECK`（调用二进制 `healthcheck` 子命令，不依赖 curl）。

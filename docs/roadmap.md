@@ -38,6 +38,8 @@
 
 ## Phase 4：试运行与发布
 
+当前状态：Dockerfile、单机 Compose、`backup`/`healthcheck` 命令、镜像构建 CI 与[部署指南](deployment.md)已就绪；**真实 WordPress 站点验收、真实模型联调、iLink 验证报告、生产环境演练与许可证决策尚未完成**。
+
 完成 Docker Compose、健康检查、日志、备份恢复、升级回滚、安全测试、隐私核查和微信端人工验收。
 
 退出条件：P0 验收全部通过并形成发布记录。

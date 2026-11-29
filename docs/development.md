@@ -57,10 +57,10 @@ wp-bot-assistant/
 ├── .gitattributes                # 已创建：统一行尾
 ├── .github/workflows/            # 已创建：docs-check、go、php、docker
 ├── go.work                       # 计划中：仅多模块时使用，见 2.3
-├── relay/                        # 已创建（Go 骨架）
+├── relay/                        # 已创建（业务层、AI 编排、通道接口、任务队列）
 │   ├── go.mod                    # module github.com/liseezn/wp-bot-assistant/relay
 │   ├── cmd/
-│   │   └── wpbot-relay/          # 已创建：serve / migrate status / migrate up / version
+│   │   └── wpbot-relay/          # 已创建：serve / migrate / channel stdio / backup / healthcheck / version
 │   ├── internal/
 │   │   ├── config/               # 已创建：环境变量加载与 fail closed 校验
 │   │   ├── store/                # 已创建：SQLite 打开、PRAGMA、只向前迁移器
@@ -70,17 +70,15 @@ wp-bot-assistant/
 │   │   ├── task/                 # 已创建：任务 Worker、重试退避、崩溃恢复与人工核对
 │   │   ├── secret/               # 已创建：AES-256-GCM 凭据封装
 │   │   ├── wpclient/             # 已创建：wpbot/v1 客户端、错误映射、SSRF 校验与安全拨号
-│   │   ├── channel/              # 计划中：Channel Adapter 与 iLink 适配
-│   │   ├── ai/                   # 计划中：AI Provider 客户端与编排
-│   │   ├── tool/                 # 计划中：工具注册表与 schema 校验
-│   │   ├── confirmation/         # 计划中：确认状态机
-│   │   ├── task/                 # 计划中：任务队列、重试、恢复
-│   │   ├── audit/                # 计划中：审计事件
+│   │   ├── channel/              # 已创建：事件契约、Sender、Fake 与 stdio 适配器（真实 iLink 待 Phase 0）
+│   │   ├── ai/                   # 已创建：OpenAI 兼容 Provider 与可编程 Fake
+│   │   ├── tool/                 # 已创建：11 工具注册表与 JSON Schema 子集校验
+│   │   ├── audit/                # 计划中：审计事件（当前由 store + relay 写入）
 │   │   └── auth/                 # 计划中：身份绑定、站点作用域、角色
 │   ├── migrations/               # 已创建：权威 DDL（0001–0003）+ embed.go
 │   └── testdata/                 # 计划中：合成测试数据
 ├── wp-plugin/
-│   └── wpbot-assistant/          # 已创建（Phase 1 插件骨架）
+│   └── wpbot-assistant/          # 已创建（15 个端点 + 按用户限流）
 │       ├── includes/             # 已创建：控制器、错误信封、幂等、请求上下文
 │       ├── tests/                # 已创建：WP 函数桩 + 自写契约测试
 │       ├── readme.txt            # 已创建
@@ -89,7 +87,7 @@ wp-bot-assistant/
 │   ├── adr/                      # 已建立（ADR-0001…0008）
 │   ├── openapi/                  # 已建立：wpbot/v1 机器可读契约
 │   └── sql/                      # 已建立：DDL 文档镜像
-├── deploy/                       # 计划中：docker compose 与示例配置
+├── deploy/                       # 已创建：Dockerfile 与单机 docker-compose.yml
 └── scripts/                      # 已建立：check-docs.py
 ```
 
@@ -108,7 +106,7 @@ wp-bot-assistant/
 | `docs/adr` | 影响面大的技术决策留档，一决策一文件，见 [ADR 索引](adr/README.md) | 已建立（ADR-0001 至 0008） |
 | `docs/openapi` | `wpbot/v1` 的机器可读契约，与 [API 参考](api-reference.md) 对应 | 已建立（设计稿） |
 | `docs/sql` | DDL 文档镜像，权威版本在 `relay/migrations`，二者由检查脚本比对 | 已建立 |
-| `deploy` | docker compose、示例环境变量、反向代理与卷布局 | 计划中 |
+| `deploy` | Dockerfile、单机 docker-compose、卷与健康检查布局 | 已创建（未生产验收） |
 | `scripts` | 文档检查、契约校验等本地与 CI 脚本 | `check-docs.py` 已存在，其余计划中 |
 | `.env.example` | 只含占位符的配置样板；真实 `.env` 永不入库 | 已创建 |
 

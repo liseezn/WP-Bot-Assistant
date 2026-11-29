@@ -103,12 +103,12 @@ Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状�
 - **Phase 1（WordPress 插件）**：已实现 15 个端点（health、site、capabilities、posts 查询/详情/草稿创建/PATCH 更新/发布/回收站、comments 查询/详情/批准/垃圾/回收、events 轮询）与按用户限流，通过 `php -l` 与 58 个契约测试；**未在真实站点验收**，媒体上传未实现。
 - **Phase 2（Go Relay）**：业务层与写路径已落地，通过 269 个 Go 顶层测试：配置校验、SQLite 迁移（0001–0003）与仓储、凭据加密（AES-256-GCM）、WordPress 客户端（SSRF/安全拨号/错误映射）、消息去重、身份与站点解析、只读命令、服务端确认状态机、任务队列 + Worker、**评论审核（读 + 写，写经确认）**、**站点事件轮询（游标 + event_id 去重）**、审计、CLI 与 `/dev/message` 联调端点、**Channel Adapter 接口与 Bridge（含 Fake 与 stdio 本地联调通道）**。**未接入**：真实 iLink 适配器（等待 Phase 0 验证报告）。
 - **Phase 3（AI 工具）**：AI 编排层已落地（`internal/ai` OpenAI 兼容客户端 + `internal/tool` 11 工具注册表 + JSON Schema 子集校验 + 确认优先路由 + 草稿就地创建 + `wp_update_post` 按状态分流），默认关闭（`AI_ENABLED=false`），CI 用假 Provider 覆盖；**真实模型联调**未完成。
-- **Phase 4（部署发布）**：Docker 部署、备份恢复说明与真实站点验收未开始。
+- **Phase 4（部署发布）**：Dockerfile、单机 Compose、备份/健康检查命令与 CI 镜像构建已就绪；**真实 WordPress 站点验收、真实模型联调、iLink 报告与生产环境验收未完成**。
 - 文档与骨架代码均不代表功能已交付；任何能力声明必须附验证证据。
 
 ## 开发原则
 
-1. 先验证通道，再开发业务。
+1. 先固定并验证通道契约；真实适配器上线前不得宣称通道能力。
 2. 默认拒绝、最小权限、凭据不进入模型上下文。
 3. 所有写操作由 Relay 服务端再次授权。
 4. 高风险操作使用服务端一次性确认，不信任模型提供的确认标志。
