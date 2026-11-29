@@ -46,6 +46,7 @@ const (
 	defaultConfirmationTTL     = 300
 	defaultTaskMaxAttempts     = 5
 	defaultTaskBackoffBaseMS   = 2000
+	defaultSiteEventPollSEC    = 60
 
 	// MinDBBusyTimeoutMS / MaxDBBusyTimeoutMS 是 DB_BUSY_TIMEOUT_MS 的合法闭区间。
 	MinDBBusyTimeoutMS = 1
@@ -68,6 +69,8 @@ const (
 	MaxTaskMaxAttempts     = 20
 	MinTaskBackoffBaseMS   = 100
 	MaxTaskBackoffBaseMS   = 600000
+	MinSiteEventPollSEC    = 10
+	MaxSiteEventPollSEC    = 3600
 
 	// encryptionKeyBytes 是 AES-256 密钥的字节长度。
 	encryptionKeyBytes = 32
@@ -95,6 +98,7 @@ const (
 	envConfirmationTTL    = "CONFIRMATION_TTL_SECONDS"
 	envTaskMaxAttempts    = "TASK_MAX_ATTEMPTS"
 	envTaskBackoffBaseMS  = "TASK_BACKOFF_BASE_MS"
+	envSiteEventPollSEC   = "SITE_EVENTS_POLL_SECONDS"
 )
 
 // ErrInvalid 是配置非法的哨兵错误，调用方可用 errors.Is 判定。
@@ -131,6 +135,8 @@ type Config struct {
 	ConfirmationTTLSeconds int
 	TaskMaxAttempts        int
 	TaskBackoffBaseMS      int
+
+	SiteEventPollSeconds int
 }
 
 // Problem 描述一个配置校验失败项：只有变量名与失败原因，不含变量值。
@@ -201,6 +207,7 @@ func Load(getenv func(string) string) (*Config, error) {
 	cfg.ConfirmationTTLSeconds = parseIntSetting(envConfirmationTTL, getenv(envConfirmationTTL), defaultConfirmationTTL, &found)
 	cfg.TaskMaxAttempts = parseIntSetting(envTaskMaxAttempts, getenv(envTaskMaxAttempts), defaultTaskMaxAttempts, &found)
 	cfg.TaskBackoffBaseMS = parseIntSetting(envTaskBackoffBaseMS, getenv(envTaskBackoffBaseMS), defaultTaskBackoffBaseMS, &found)
+	cfg.SiteEventPollSeconds = parseIntSetting(envSiteEventPollSEC, getenv(envSiteEventPollSEC), defaultSiteEventPollSEC, &found)
 
 	if err := cfg.Validate(); err != nil {
 		var invalid *ValidationError
@@ -248,6 +255,7 @@ func (c *Config) Validate() error {
 	checkRange(&found, envConfirmationTTL, c.ConfirmationTTLSeconds, MinConfirmationTTL, MaxConfirmationTTL)
 	checkRange(&found, envTaskMaxAttempts, c.TaskMaxAttempts, MinTaskMaxAttempts, MaxTaskMaxAttempts)
 	checkRange(&found, envTaskBackoffBaseMS, c.TaskBackoffBaseMS, MinTaskBackoffBaseMS, MaxTaskBackoffBaseMS)
+	checkRange(&found, envSiteEventPollSEC, c.SiteEventPollSeconds, MinSiteEventPollSEC, MaxSiteEventPollSEC)
 
 	checkEncryptionKey(&found, c.EncryptionKey, c.EncryptionKeyFile)
 

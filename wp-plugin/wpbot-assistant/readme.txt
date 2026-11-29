@@ -3,15 +3,15 @@ Contributors: liseezn
 Tags: rest-api, application-passwords, automation, bot, drafts
 Requires at least: 6.5
 Requires PHP: 8.1
-Stable tag: 0.2.0
+Stable tag: 0.3.0
 
 Controlled WordPress REST API (wpbot/v1) used by the WP Bot Assistant Relay.
 
 == Description ==
 
 This plugin exposes a small, capability-checked REST API under `wpbot/v1` so an
-external relay can inspect a site, create drafts and publish or trash posts
-without receiving blanket administrator credentials.
+external relay can inspect a site, create drafts, publish or trash posts and
+moderate comments without receiving blanket administrator credentials.
 
 Phase 1 (this release) implements:
 
@@ -28,14 +28,26 @@ Phase 1 (this release) implements:
   (`status` `publish`/`future`), with a mandatory `Idempotency-Key` header.
 * `POST /wp-json/wpbot/v1/posts/{id}/trash` – move a post to the trash (no hard
   delete), with a mandatory `Idempotency-Key` header.
+* `GET /wp-json/wpbot/v1/comments` – comment listing by status/post, page and
+  per_page; author emails are always masked and comment content is capped at
+  500 characters.
+* `GET /wp-json/wpbot/v1/comments/{id}` – single comment object.
+* `POST /wp-json/wpbot/v1/comments/{id}/approve|spam|trash` – change a comment
+  status, with a mandatory `Idempotency-Key` header. Repeating the target
+  status returns `200` with `changed: false`.
+* `GET /wp-json/wpbot/v1/events` – outbound event polling for the Relay. V1.0
+  derives only `comment.pending` (comments held for moderation) and
+  `post.updated` (modified posts the current user may edit); the other
+  documented event types are not produced yet.
 
-Both write endpoints must only be called by the Relay after its server-side
+All write endpoints must only be called by the Relay after its server-side
 confirmation. The plugin performs only the final capability check and
-execution: `publish_posts` for publish, and the per-post-type delete capability
-(`delete_post` for articles, `delete_page` for pages) for trash.
+execution: `publish_posts` for publish, the per-post-type delete capability
+(`delete_post` for articles, `delete_page` for pages) for trash, and
+`moderate_comments` for every comment endpoint.
 
-Not implemented yet: post updates (PATCH), comments, events, media upload,
-force delete, rate limiting and audit storage. Those endpoints are
+Not implemented yet: post updates (PATCH), additional event types, media
+upload, force delete, rate limiting and audit storage. Those endpoints are
 intentionally absent in this release.
 
 Authentication uses WordPress Application Passwords over HTTPS (HTTP Basic).
@@ -71,6 +83,18 @@ Phase 1 is single-site focused. Multisite sites can activate it per site, but
 network-wide behaviour has not been validated.
 
 == Changelog ==
+
+= 0.3.0 =
+* Add `GET /comments` and `GET /comments/{id}` with masked author emails and
+  comment content truncated at 500 characters.
+* Add `POST /comments/{id}/approve`, `/spam` and `/trash`: idempotent moderation
+  actions scoped as `comments.approve`/`comments.spam`/`comments.trash`;
+  re-applying the current status returns `changed: false`.
+* Add `GET /events` outbound polling with a 24 hour lookback, a `types` filter,
+  stable `evt_` event ids and the `next_since` cursor. V1.0 only derives
+  `comment.pending` and `post.updated`; other documented event types are not
+  produced yet.
+* Bump plugin version to 0.3.0.
 
 = 0.2.0 =
 * Add `POST /posts/{id}/publish`: publish or schedule a post (idempotent,

@@ -23,22 +23,40 @@ var coreTables = []string{
 	"schema_migrations",
 }
 
+// embeddedMigrationCount 返回二进制内嵌的迁移总数，避免每新增一个迁移就改断言。
+func embeddedMigrationCount(t *testing.T, st *Store) int {
+	t.Helper()
+	status, err := st.MigrateStatus(context.Background())
+	if err != nil {
+		t.Fatalf("MigrateStatus() error = %v", err)
+	}
+	return len(status.Pending)
+}
+
 func TestMigrateUpFreshDatabase(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
+	migrations := embeddedMigrationCount(t, st)
+	if migrations < 3 {
+		t.Fatalf("embedded migrations = %d, want >= 3", migrations)
+	}
 
 	newlyApplied, err := st.MigrateUp(ctx)
 	if err != nil {
 		t.Fatalf("MigrateUp() error = %v", err)
 	}
-	if len(newlyApplied) != 2 {
-		t.Fatalf("MigrateUp() applied %d migrations, want 2", len(newlyApplied))
+	if len(newlyApplied) != migrations {
+		t.Fatalf("MigrateUp() applied %d migrations, want %d", len(newlyApplied), migrations)
 	}
 	if newlyApplied[0].VersionText != "0001" || newlyApplied[0].Name != "init" {
 		t.Fatalf("first migration = %+v, want version 0001 name init", newlyApplied[0])
 	}
 	if newlyApplied[1].VersionText != "0002" || newlyApplied[1].Name != "confirmation_payload" {
 		t.Fatalf("second migration = %+v, want version 0002 name confirmation_payload", newlyApplied[1])
+	}
+	last := newlyApplied[len(newlyApplied)-1]
+	if last.VersionText != "0003" || last.Name != "site_events" {
+		t.Fatalf("last migration = %+v, want version 0003 name site_events", last)
 	}
 	for _, migration := range newlyApplied {
 		if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(migration.Checksum) {
@@ -51,22 +69,23 @@ func TestMigrateUpFreshDatabase(t *testing.T) {
 			t.Fatalf("table %q does not exist after MigrateUp", table)
 		}
 	}
-	if count := migrationRecordCount(t, st); count != 2 {
-		t.Fatalf("schema_migrations rows = %d, want 2", count)
+	if count := migrationRecordCount(t, st); count != migrations {
+		t.Fatalf("schema_migrations rows = %d, want %d", count, migrations)
 	}
 
 	applied, expected, err := st.SchemaVersion(ctx)
 	if err != nil {
 		t.Fatalf("SchemaVersion() error = %v", err)
 	}
-	if applied != 2 || expected != 2 {
-		t.Fatalf("SchemaVersion() = (%d, %d), want (2, 2)", applied, expected)
+	if applied != migrations || expected != migrations {
+		t.Fatalf("SchemaVersion() = (%d, %d), want (%d, %d)", applied, expected, migrations, migrations)
 	}
 }
 
 func TestMigrateUpIsIdempotent(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
+	migrations := embeddedMigrationCount(t, st)
 
 	if _, err := st.MigrateUp(ctx); err != nil {
 		t.Fatalf("first MigrateUp() error = %v", err)
@@ -78,14 +97,15 @@ func TestMigrateUpIsIdempotent(t *testing.T) {
 	if len(newlyApplied) != 0 {
 		t.Fatalf("second MigrateUp() applied %d migrations, want 0", len(newlyApplied))
 	}
-	if count := migrationRecordCount(t, st); count != 2 {
-		t.Fatalf("schema_migrations rows after second MigrateUp = %d, want 2", count)
+	if count := migrationRecordCount(t, st); count != migrations {
+		t.Fatalf("schema_migrations rows after second MigrateUp = %d, want %d", count, migrations)
 	}
 }
 
 func TestMigrateUpRejectsTamperedChecksum(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
+	migrations := embeddedMigrationCount(t, st)
 
 	if _, err := st.MigrateUp(ctx); err != nil {
 		t.Fatalf("MigrateUp() error = %v", err)
@@ -115,8 +135,8 @@ func TestMigrateUpRejectsTamperedChecksum(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MigrateStatus() error = %v", err)
 	}
-	if len(status.Applied) != 2 || status.Applied[0].ChecksumOK {
-		t.Fatalf("MigrateStatus() applied = %+v, want two records with the first ChecksumOK=false", status.Applied)
+	if len(status.Applied) != migrations || status.Applied[0].ChecksumOK {
+		t.Fatalf("MigrateStatus() applied = %+v, want %d records with the first ChecksumOK=false", status.Applied, migrations)
 	}
 	if !status.Applied[1].ChecksumOK {
 		t.Fatalf("status.Applied[1].ChecksumOK = false, want true (only 0001 was tampered)")
@@ -126,6 +146,7 @@ func TestMigrateUpRejectsTamperedChecksum(t *testing.T) {
 func TestMigrateStatusOnEmptyDatabase(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
+	expected := embeddedMigrationCount(t, st)
 
 	status, err := st.MigrateStatus(ctx)
 	if err != nil {
@@ -134,21 +155,22 @@ func TestMigrateStatusOnEmptyDatabase(t *testing.T) {
 	if len(status.Applied) != 0 {
 		t.Fatalf("applied = %+v, want empty", status.Applied)
 	}
-	if len(status.Pending) != 2 || status.Pending[0].VersionText != "0001" || status.Pending[1].VersionText != "0002" {
-		t.Fatalf("pending = %+v, want migrations 0001 and 0002", status.Pending)
+	if len(status.Pending) != expected || status.Pending[0].VersionText != "0001" || status.Pending[1].VersionText != "0002" {
+		t.Fatalf("pending = %+v, want %d migrations starting with 0001 and 0002", status.Pending, expected)
 	}
-	if status.SchemaVersion != 0 || status.ExpectedVersion != 2 {
-		t.Fatalf("versions = (%d, %d), want (0, 2)", status.SchemaVersion, status.ExpectedVersion)
+	if status.SchemaVersion != 0 || status.ExpectedVersion != expected {
+		t.Fatalf("versions = (%d, %d), want (0, %d)", status.SchemaVersion, status.ExpectedVersion, expected)
 	}
 
-	if applied, expected, err := st.SchemaVersion(ctx); err != nil || applied != 0 || expected != 2 {
-		t.Fatalf("SchemaVersion() = (%d, %d), err=%v; want (0, 2)", applied, expected, err)
+	if applied, want, err := st.SchemaVersion(ctx); err != nil || applied != 0 || want != expected {
+		t.Fatalf("SchemaVersion() = (%d, %d), err=%v; want (0, %d)", applied, want, err, expected)
 	}
 }
 
 func TestMigrateStatusAfterUp(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
+	migrations := embeddedMigrationCount(t, st)
 	if _, err := st.MigrateUp(ctx); err != nil {
 		t.Fatalf("MigrateUp() error = %v", err)
 	}
@@ -157,8 +179,8 @@ func TestMigrateStatusAfterUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MigrateStatus() error = %v", err)
 	}
-	if len(status.Applied) != 2 {
-		t.Fatalf("applied = %+v, want two records", status.Applied)
+	if len(status.Applied) != migrations {
+		t.Fatalf("applied = %+v, want %d records", status.Applied, migrations)
 	}
 	if got := status.Applied[0]; got.VersionText != "0001" || got.Name != "init" || !got.ChecksumOK {
 		t.Fatalf("applied[0] = %+v, want 0001/init with matching checksum", got)

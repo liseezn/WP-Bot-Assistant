@@ -4,6 +4,19 @@
 
 ## 未发布（Unreleased）
 
+### Added — 评论审核与站点事件（2026-11-29）
+
+- 插件 0.3.0：新增 `GET /comments`、`GET /comments/{id}`、`POST /comments/{id}/approve|spam|trash` 与 `GET /events`（派生 `comment.pending`、`post.updated`，`event_id` 稳定可重算）；契约测试 50 个。
+- Relay 评论命令：`待审评论`、`评论 <ID>`（只读），`批准 <ID>`、`垃圾 <ID>`、`删除评论 <ID>`（写，经确认与任务执行）。
+- Relay 执行器支持 `comment.approve` / `comment.spam` / `comment.trash` 动作。
+- [relay/internal/relay/events.go](relay/internal/relay/events.go)：站点事件轮询器（按站点游标、`event_id` 去重落库、失败不推进游标、缺失 `next_since` 视为契约异常）。
+- [relay/migrations/0003_site_events.sql](relay/migrations/0003_site_events.sql)：`site_event_cursors` 与 `site_events` 表。
+- [relay/internal/store](relay/internal/store/)：事件与游标仓储、活动站点列表查询。
+- `wpclient` 新增评论（列表/详情/审核）与事件轮询方法。
+- 配置新增 `SITE_EVENTS_POLL_SECONDS`（默认 60s，10–3600）；`serve` 同时启动事件轮询器。
+- CLI 新增 `events list`。
+- 文档同步：API 参考补评论/事件细节与实现子集，数据库设计补两张事件表，可观测性登记 3 个新事件，开发指南补评论命令与事件排障。
+
 ### Added — 确认与写路径（2026-11-29）
 
 - 插件新增 `POST /posts/{id}/publish` 与 `POST /posts/{id}/trash`：幂等、能力检查（文章/页面分别解析 `publish_posts`/`publish_pages`、`delete_post`/`delete_page`）、写后复核、`force_delete` 与 `EMPTY_TRASH_DAYS=0` 的硬删除防护；插件版本 0.2.0，契约测试 43 个。

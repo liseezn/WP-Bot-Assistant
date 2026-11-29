@@ -20,14 +20,20 @@ const (
 	cmdTrash
 	cmdConfirm
 	cmdCancel
+	cmdComments
+	cmdComment
+	cmdApprove
+	cmdSpam
+	cmdCommentTrash
 	cmdWriteBlocked
 )
 
 type command struct {
-	kind    commandKind
-	postID  int64
-	code    string
-	hasCode bool
+	kind      commandKind
+	postID    int64
+	commentID int64
+	code      string
+	hasCode   bool
 }
 
 // parseCommand 解析固定命令。Phase 2 不接 AI（AI 编排属于 Phase 3），
@@ -63,7 +69,26 @@ func parseCommand(text string) command {
 		return command{kind: cmdCancel, code: code.value, hasCode: code.hasCode}
 	}
 
-	for _, prefix := range []string{"更新", "修改", "批准", "垃圾", "拒绝"} {
+	// 评论相关命令：先匹配更长的「删除评论」，避免被「删除 <ID>」抢先。
+	if id, ok := parseTrailingID(lower, "删除评论"); ok {
+		return command{kind: cmdCommentTrash, commentID: id}
+	}
+	if id, ok := parseTrailingID(lower, "批准", "approve"); ok {
+		return command{kind: cmdApprove, commentID: id}
+	}
+	if id, ok := parseTrailingID(lower, "垃圾", "spam"); ok {
+		return command{kind: cmdSpam, commentID: id}
+	}
+	if id, ok := parseTrailingID(lower, "评论", "comment"); ok {
+		return command{kind: cmdComment, commentID: id}
+	}
+	for _, name := range []string{"待审评论", "评论列表", "comments"} {
+		if lower == name {
+			return command{kind: cmdComments}
+		}
+	}
+
+	for _, prefix := range []string{"更新", "修改", "拒绝", "设置"} {
 		if strings.HasPrefix(lower, prefix) {
 			return command{kind: cmdWriteBlocked}
 		}

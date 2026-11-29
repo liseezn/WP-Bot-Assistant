@@ -36,6 +36,21 @@ final class Idempotency {
 	public const SCOPE_POSTS_TRASH = 'posts.trash';
 
 	/**
+	 * Scope for POST /comments/{id}/approve.
+	 */
+	public const SCOPE_COMMENTS_APPROVE = 'comments.approve';
+
+	/**
+	 * Scope for POST /comments/{id}/spam.
+	 */
+	public const SCOPE_COMMENTS_SPAM = 'comments.spam';
+
+	/**
+	 * Scope for POST /comments/{id}/trash.
+	 */
+	public const SCOPE_COMMENTS_TRASH = 'comments.trash';
+
+	/**
 	 * Maximum accepted key length.
 	 */
 	private const KEY_MAX_LENGTH = 128;

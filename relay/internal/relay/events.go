@@ -1,0 +1,173 @@
+package relay
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"time"
+
+	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
+)
+
+// 轮询参数：批量上限与默认回看窗口（docs/api-reference.md 4.15）。
+const (
+	eventBatchLimit      = 50
+	defaultEventLookback = 24 * time.Hour
+)
+
+// EventPoller 主动轮询各站点的 /events 端点：按 event_id 去重落库，成功后推进游标。
+//
+// 语义约束（docs/adr/0003-relay-outbound-polling.md）：
+//   - 事件不保证恰好一次：重复投递由 site_events 主键兜底；
+//   - 游标只在事件全部落库后前移，失败时保持原值，下次从同一位置继续；
+//   - 停机超过插件回溯窗口时无法补齐，只记录缺口告警（日志），不静默跳段。
+type EventPoller struct {
+	store    *store.Store
+	cipher   *secret.Cipher
+	cfg      config.Config
+	logger   *slog.Logger
+	factory  ClientFactory
+	interval time.Duration
+	lookback time.Duration
+	now      func() time.Time
+}
+
+// NewEventPoller 构造轮询器；interval<=0 时使用配置的 SITE_EVENTS_POLL_SECONDS（默认 60s）。
+func NewEventPoller(
+	st *store.Store,
+	cipher *secret.Cipher,
+	cfg config.Config,
+	logger *slog.Logger,
+	factory ClientFactory,
+) *EventPoller {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	if factory == nil {
+		factory = defaultClientFactory(cfg)
+	}
+	interval := time.Duration(cfg.SiteEventPollSeconds) * time.Second
+	if interval <= 0 {
+		interval = 60 * time.Second
+	}
+	return &EventPoller{
+		store:    st,
+		cipher:   cipher,
+		cfg:      cfg,
+		logger:   logger,
+		factory:  factory,
+		interval: interval,
+		lookback: defaultEventLookback,
+		now:      time.Now,
+	}
+}
+
+// Run 启动轮询循环：立即执行一次，之后按 interval 周期执行，ctx 取消后返回。
+func (p *EventPoller) Run(ctx context.Context) {
+	ticker := time.NewTicker(p.interval)
+	defer ticker.Stop()
+
+	for {
+		stored, err := p.PollOnce(ctx)
+		if err != nil {
+			p.logger.Warn("site events poll failed",
+				"event", "site.events_poll_failed", "error", err)
+		} else if stored > 0 {
+			p.logger.Info("site events stored",
+				"event", "site.events_polled", "count", stored, "interval_seconds", int(p.interval.Seconds()))
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// PollOnce 对所有 active 站点轮询一次，返回本次新落库的事件总数。
+func (p *EventPoller) PollOnce(ctx context.Context) (int, error) {
+	sites, err := p.store.ListActiveSites(ctx, 100)
+	if err != nil {
+		return 0, err
+	}
+	total := 0
+	var firstErr error
+	for _, site := range sites {
+		stored, err := p.pollSite(ctx, site)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("site %d: %w", site.ID, err)
+			}
+			p.logger.Warn("site events poll failed",
+				"event", "site.events_poll_failed", "site_id", site.ID, "error", err)
+			continue
+		}
+		total += stored
+	}
+	return total, firstErr
+}
+
+// pollSite 轮询单个站点：读取游标 → 拉取事件 → 去重落库 → 推进游标。
+func (p *EventPoller) pollSite(ctx context.Context, site store.Site) (int, error) {
+	username, appPassword, err := openCredential(p.cipher, site)
+	if err != nil {
+		return 0, err
+	}
+	client, err := p.factory(site.URL, username, appPassword)
+	if err != nil {
+		return 0, err
+	}
+
+	since, ok, err := p.store.GetSiteEventCursor(ctx, site.ID)
+	if err != nil {
+		return 0, err
+	}
+	if !ok || since == "" {
+		since = p.now().UTC().Add(-p.lookback).Format(timeFormat)
+	}
+
+	list, err := client.ListEvents(ctx, wpclient.ListEventsParams{Since: since, Limit: eventBatchLimit})
+	if err != nil {
+		return 0, err
+	}
+
+	inserted := 0
+	for _, event := range list.Items {
+		if event.EventID == "" || event.Type == "" {
+			p.logger.Warn("skip malformed site event",
+				"event", "site.events_poll_failed", "site_id", site.ID, "reason", "missing event_id or type")
+			continue
+		}
+		ok, err := p.store.InsertSiteEvent(ctx, store.InsertSiteEventInput{
+			EventID:    event.EventID,
+			SiteID:     site.ID,
+			EventType:  event.Type,
+			ObjectType: event.Object.Type,
+			ObjectID:   strconv.FormatInt(event.Object.ID, 10),
+			OccurredAt: event.OccurredAt,
+			Summary:    event.Summary,
+			ReceivedAt: p.now().UTC().Format(timeFormat),
+		})
+		if err != nil {
+			return inserted, err
+		}
+		if ok {
+			inserted++
+		}
+	}
+
+	next := list.NextSince
+	if next == "" {
+		// 插件未返回 next_since 属于契约异常；保持原游标并等待下一次，避免静默跳段。
+		return inserted, fmt.Errorf("missing next_since for site %d", site.ID)
+	}
+	if err := p.store.SaveSiteEventCursor(ctx, site.ID, next, p.now().UTC().Format(timeFormat)); err != nil {
+		return inserted, err
+	}
+	return inserted, nil
+}

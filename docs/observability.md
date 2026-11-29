@@ -238,8 +238,11 @@
 | confirmation.cancelled | 用户取消待确认操作 | info | confirmation_id、principal_id | 是 |
 | admin.task_list_failed | CLI 列出任务失败 | error | error_code | 否 |
 | admin.task_show_failed | CLI 查看任务失败 | error | error_code | 否 |
+| site.events_polled | 站点事件轮询有新事件落库 | info | count、interval_seconds | 否 |
+| site.events_poll_failed | 站点事件轮询或落库失败 | warn | site_id、error_code、error | 否 |
+| admin.events_list_failed | CLI 列出站点事件失败 | error | error_code | 否 |
 
-共 55 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
+共 58 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
 
 ### 4.3 等级与审计判定
 

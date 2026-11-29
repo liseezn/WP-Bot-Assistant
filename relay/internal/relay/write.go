@@ -14,10 +14,14 @@ import (
 
 // 写路径的动作名与目标类型（与 docs/ai-tools.md、tasks.action 同一词表）。
 const (
-	actionPostPublish = "post.publish"
-	actionPostTrash   = "post.trash"
+	actionPostPublish    = "post.publish"
+	actionPostTrash      = "post.trash"
+	actionCommentApprove = "comment.approve"
+	actionCommentSpam    = "comment.spam"
+	actionCommentTrash   = "comment.trash"
 
-	targetTypePost = "post"
+	targetTypePost    = "post"
+	targetTypeComment = "comment"
 )
 
 // handlePropose 处理「发布 <ID>」「删除 <ID>」：先读取真实状态生成摘要，再创建待确认记录。
@@ -120,6 +124,111 @@ func publishIntent(kind commandKind, post wpclient.Post) (action, targetAction, 
 		payloadJSON = fmt.Sprintf(`{"post_id":%d}`, post.ID)
 		if post.Status == "trash" {
 			precheck = "该文章已在回收站，无需再次删除。"
+		}
+	}
+	return action, targetAction, payloadJSON, precheck
+}
+
+// handleCommentPropose 处理「批准/垃圾/删除评论 <ID>」：先读评论生成摘要，再创建待确认记录。
+func (p *Processor) handleCommentPropose(
+	ctx context.Context,
+	cmd command,
+	site store.Site,
+	principal store.Principal,
+	requestID string,
+) Reply {
+	username, appPassword, err := p.credentials(site)
+	if err != nil {
+		p.logger.Error("site credential unavailable",
+			"event", "site.credential_unavailable", "request_id", requestID, "site_id", site.ID, "error", err)
+		return p.fail(requestID, "SITE_CREDENTIALS_INVALID", friendlyError("SITE_CREDENTIALS_INVALID"))
+	}
+	client, err := p.factory(site.URL, username, appPassword)
+	if err != nil {
+		code := errorCodeOf(err, "SITE_SSRF_BLOCKED")
+		p.logger.Warn("site client rejected", "event", "site.client_rejected",
+			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err)
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
+	readCtx, cancel := context.WithTimeout(ctx, 2*time.Duration(p.cfg.WPHTTPTimeoutMS)*time.Millisecond)
+	defer cancel()
+	comment, err := client.GetComment(readCtx, cmd.commentID)
+	if err != nil {
+		code := errorCodeOf(err, "SITE_UNREACHABLE")
+		p.logger.Warn("read target comment failed", "event", "wp.request_failed",
+			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err)
+		if isSecurityDenial(code) {
+			p.auditFailure(ctx, &principal.UserID, &site.ID, requestID, code, `{"stage":"propose_comment_read"}`)
+		}
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
+	action, targetAction, payloadJSON, precheck := commentIntent(cmd.kind, comment)
+	if precheck != "" {
+		return Reply{RequestID: requestID, Segments: splitSegments(precheck)}
+	}
+
+	payloadHash, err := confirm.HashPayload(action, targetTypeComment, strconv.FormatInt(comment.ID, 10), payloadJSON)
+	if err != nil {
+		return p.internalError(requestID, "hash payload", err)
+	}
+	idempotencyKey := confirm.TaskIdempotencyKey(principal.ID, site.ID, action, payloadHash)
+	summary := fmt.Sprintf(
+		"将要%s\n站点：%s\n评论：#%d（《%s》，作者：%s，当前状态：%s）\n内容摘要：%s",
+		targetAction, siteLine(site.Name), comment.ID,
+		truncateRunes(comment.PostTitle, 40), truncateRunes(comment.AuthorName, 20),
+		commentStatusLabel(comment.Status), truncateRunes(comment.Content, 60))
+
+	confirmation, err := p.confirmer.Propose(ctx, confirm.Proposal{
+		PrincipalID:    principal.ID,
+		RelayUserID:    principal.UserID,
+		SiteID:         site.ID,
+		ActionType:     action,
+		TargetType:     targetTypeComment,
+		TargetID:       strconv.FormatInt(comment.ID, 10),
+		PayloadJSON:    payloadJSON,
+		Summary:        summary,
+		IdempotencyKey: idempotencyKey,
+	})
+	if err != nil {
+		return p.internalError(requestID, "propose confirmation", err)
+	}
+
+	targetType, targetID := targetTypeComment, strconv.FormatInt(comment.ID, 10)
+	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.created", &targetType, &targetID,
+		fmt.Sprintf(`{"action":%q,"confirmation_id":%d}`, action, confirmation.ID))
+
+	ttl := int(p.confirmer.TTL / time.Second)
+	if ttl <= 0 {
+		ttl = int(confirm.DefaultTTL / time.Second)
+	}
+	return Reply{
+		RequestID: requestID,
+		Segments:  splitSegments(confirmationProposalText(summary, confirmation.ConfirmationCode, ttl)),
+	}
+}
+
+// commentIntent 生成评论动作、参数体与前置检查提示。
+func commentIntent(kind commandKind, comment wpclient.Comment) (action, targetAction, payloadJSON, precheck string) {
+	switch kind {
+	case cmdApprove:
+		action, targetAction = actionCommentApprove, "批准"
+		payloadJSON = fmt.Sprintf(`{"comment_id":%d,"action":"approve"}`, comment.ID)
+		if comment.Status == "approve" {
+			precheck = "该评论已经处于批准状态，无需重复操作。"
+		}
+	case cmdSpam:
+		action, targetAction = actionCommentSpam, "标记为垃圾评论"
+		payloadJSON = fmt.Sprintf(`{"comment_id":%d,"action":"spam"}`, comment.ID)
+		if comment.Status == "spam" {
+			precheck = "该评论已经标记为垃圾评论，无需重复操作。"
+		}
+	case cmdCommentTrash:
+		action, targetAction = actionCommentTrash, "删除（移入回收站）"
+		payloadJSON = fmt.Sprintf(`{"comment_id":%d,"action":"trash"}`, comment.ID)
+		if comment.Status == "trash" {
+			precheck = "该评论已在回收站，无需再次删除。"
 		}
 	}
 	return action, targetAction, payloadJSON, precheck

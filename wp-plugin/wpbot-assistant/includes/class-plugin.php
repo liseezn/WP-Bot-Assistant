@@ -44,6 +44,8 @@ final class Plugin {
 			new Rest\Site_Controller(),
 			new Rest\Capabilities_Controller(),
 			new Rest\Posts_Controller(),
+			new Rest\Comments_Controller(),
+			new Rest\Events_Controller(),
 		);
 	}
 

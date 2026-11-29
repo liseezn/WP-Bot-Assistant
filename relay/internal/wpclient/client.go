@@ -440,6 +440,25 @@ func (c *Client) getJSON(ctx context.Context, u *url.URL, out any) error {
 	return err
 }
 
+// getJSONWithStatus 与 getJSON 使用同一套请求构造与错误映射，区别是同时返回实际
+// HTTP 状态码：2xx 字段校验失败的调用方需要用它补齐 Error.StatusCode。
+func (c *Client) getJSONWithStatus(ctx context.Context, u *url.URL, out any) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return 0, &Error{
+			Code:      CodeSiteSSRFBlocked,
+			Message:   "无法构造站点请求 URL",
+			Retryable: false,
+			Cause:     err,
+		}
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", c.userAgent)
+	req.SetBasicAuth(c.username, c.appPassword)
+
+	return c.doJSON(req, out)
+}
+
 // postJSON 发起带 Idempotency-Key 的 JSON POST 请求（docs/api-reference.md 1.3、1.6），
 // 返回实际 HTTP 状态码（无响应时为 0），便于调用方在 2xx 字段校验失败时补齐 StatusCode。
 func (c *Client) postJSON(ctx context.Context, u *url.URL, payload []byte, idempotencyKey string, out any) (int, error) {
@@ -700,4 +719,127 @@ func (c *Client) resolveForDial(ctx context.Context, host string) ([]net.IP, err
 		}
 	}
 	return ips, nil
+}
+
+// ListComments 调用 GET /wp-json/wpbot/v1/comments（docs/api-reference.md 4.10）。
+//
+// 查询参数只发送非零值：Status 为空、Post=0、Page=0、PerPage=0 时省略，
+// 由插件使用默认值（status=hold、page=1、per_page=20）。
+func (c *Client) ListComments(ctx context.Context, p ListCommentsParams) (CommentList, error) {
+	u := c.endpoint("comments")
+
+	query := url.Values{}
+	if p.Status != "" {
+		query.Set("status", p.Status)
+	}
+	if p.Post > 0 {
+		query.Set("post", strconv.FormatInt(p.Post, 10))
+	}
+	if p.Page > 0 {
+		query.Set("page", strconv.Itoa(p.Page))
+	}
+	if p.PerPage > 0 {
+		query.Set("per_page", strconv.Itoa(p.PerPage))
+	}
+	u.RawQuery = query.Encode()
+
+	var out CommentList
+	if err := c.getJSON(ctx, u, &out); err != nil {
+		return CommentList{}, err
+	}
+	return out, nil
+}
+
+// GetComment 调用 GET /wp-json/wpbot/v1/comments/{id}（docs/api-reference.md 4.11）。
+//
+// id 必须为正整数；否则本地返回 WP_INVALID_PARAM，不发请求。
+func (c *Client) GetComment(ctx context.Context, id int64) (Comment, error) {
+	if id <= 0 {
+		return Comment{}, invalidParamError("评论 ID 必须为正整数")
+	}
+	var out Comment
+	u := c.endpoint("comments", strconv.FormatInt(id, 10))
+	if err := c.getJSON(ctx, u, &out); err != nil {
+		return Comment{}, err
+	}
+	return out, nil
+}
+
+// ModerateComment 调用 POST /wp-json/wpbot/v1/comments/{id}/{action}
+// （docs/api-reference.md 4.12–4.14）。
+//
+// action 只允许 approve/spam/trash，idempotencyKey 去空白后必须非空；任一不满足
+// 都在本地返回 WP_INVALID_PARAM，不发请求。请求体固定为 {}（插件不接受其他字段），
+// 响应按 CommentStatusResult 解析；已处于目标状态的响应 changed=false 仍按成功处理。
+func (c *Client) ModerateComment(
+	ctx context.Context,
+	id int64,
+	action CommentStatusAction,
+	idempotencyKey string,
+) (CommentStatusResult, error) {
+	if id <= 0 {
+		return CommentStatusResult{}, invalidParamError("评论 ID 必须为正整数")
+	}
+	switch action {
+	case CommentApprove, CommentSpam, CommentTrash:
+	default:
+		return CommentStatusResult{}, invalidParamError("不支持的评论审核动作：" + string(action))
+	}
+	if strings.TrimSpace(idempotencyKey) == "" {
+		return CommentStatusResult{}, invalidParamError("Idempotency-Key 不能为空")
+	}
+
+	u := c.endpoint("comments", strconv.FormatInt(id, 10), string(action))
+	var out CommentStatusResult
+	// 请求体是固定常量 {}，没有编码失败分支；postJSON 负责 Content-Type 与幂等键头。
+	if _, err := c.postJSON(ctx, u, []byte("{}"), idempotencyKey, &out); err != nil {
+		return CommentStatusResult{}, err
+	}
+	return out, nil
+}
+
+// ListEvents 调用 GET /wp-json/wpbot/v1/events（docs/api-reference.md 4.15）。
+//
+// Since 非空才发送；Limit>0 才发送；Types 非空时以逗号连接（如
+// "comment.pending,post.updated"）。2xx 响应要求 next_since 非空，
+// items 可以为空数组；缺失 next_since 或任一事件缺 event_id 视为 SITE_RESPONSE_INVALID。
+func (c *Client) ListEvents(ctx context.Context, p ListEventsParams) (EventList, error) {
+	u := c.endpoint("events")
+
+	query := url.Values{}
+	if p.Since != "" {
+		query.Set("since", p.Since)
+	}
+	if p.Limit > 0 {
+		query.Set("limit", strconv.Itoa(p.Limit))
+	}
+	if joined := strings.Join(p.Types, ","); joined != "" {
+		query.Set("types", joined)
+	}
+	u.RawQuery = query.Encode()
+
+	var out EventList
+	status, err := c.getJSONWithStatus(ctx, u, &out)
+	if err != nil {
+		return EventList{}, err
+	}
+	if verr := validateEventList(out); verr != nil {
+		verr.StatusCode = status
+		return EventList{}, verr
+	}
+	return out, nil
+}
+
+// validateEventList 校验事件响应的必填字段（docs/api-reference.md 4.15）。
+// next_since 是下次轮询游标，缺失会让 Relay 无法推进；event_id 是去重键，缺失则丢弃。
+func validateEventList(list EventList) *Error {
+	if strings.TrimSpace(list.NextSince) == "" {
+		return responseInvalidError("站点事件响应缺少 next_since")
+	}
+	for i, event := range list.Items {
+		if strings.TrimSpace(event.EventID) == "" {
+			return responseInvalidError(fmt.Sprintf("站点事件响应第 %d 条缺少 event_id", i+1))
+		}
+	}
+	return nil
 }

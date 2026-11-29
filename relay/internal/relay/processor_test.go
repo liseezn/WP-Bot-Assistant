@@ -82,6 +82,18 @@ type fakeWP struct {
 	trash       wpclient.TrashResult
 	trashErr    error
 	lastTrashID int64
+
+	comments           wpclient.CommentList
+	commentsErr        error
+	comment            wpclient.Comment
+	commentErr         error
+	moderate           wpclient.CommentStatusResult
+	moderateErr        error
+	lastModerateID     int64
+	lastModerateAction wpclient.CommentStatusAction
+	events             wpclient.EventList
+	eventsErr          error
+	lastEventsParams   wpclient.ListEventsParams
 }
 
 func (f *fakeWP) Health(context.Context) (wpclient.Health, error) {
@@ -119,6 +131,32 @@ func (f *fakeWP) PublishPost(
 	f.lastPublishReq = req
 	f.lastIdeaKey = idempotencyKey
 	return f.publish, f.publishErr
+}
+
+func (f *fakeWP) ListComments(_ context.Context, _ wpclient.ListCommentsParams) (wpclient.CommentList, error) {
+	f.calls++
+	return f.comments, f.commentsErr
+}
+
+func (f *fakeWP) GetComment(_ context.Context, id int64) (wpclient.Comment, error) {
+	f.calls++
+	return f.comment, f.commentErr
+}
+
+func (f *fakeWP) ModerateComment(
+	_ context.Context, id int64, action wpclient.CommentStatusAction, idempotencyKey string,
+) (wpclient.CommentStatusResult, error) {
+	f.calls++
+	f.lastModerateID = id
+	f.lastModerateAction = action
+	f.lastIdeaKey = idempotencyKey
+	return f.moderate, f.moderateErr
+}
+
+func (f *fakeWP) ListEvents(_ context.Context, p wpclient.ListEventsParams) (wpclient.EventList, error) {
+	f.calls++
+	f.lastEventsParams = p
+	return f.events, f.eventsErr
 }
 
 func (f *fakeWP) TrashPost(
@@ -253,7 +291,7 @@ func TestProcessHelpAndUnknownCommand(t *testing.T) {
 		t.Fatalf("unknown reply = %+v", unknown)
 	}
 
-	blocked := f.processor.Handle(context.Background(), f.inbound("m3", "批准评论"))
+	blocked := f.processor.Handle(context.Background(), f.inbound("m3", "修改文章标题"))
 	if blocked.ErrorCode != "" || !strings.Contains(strings.Join(blocked.Segments, ""), "尚未开放") {
 		t.Fatalf("blocked reply = %+v", blocked)
 	}
@@ -439,7 +477,7 @@ func TestParseCommand(t *testing.T) {
 		{"post #7", cmdPost, 7},
 		{"文章abc", cmdUnknown, 0},
 		{"发布", cmdUnknown, 0},
-		{"批准评论", cmdWriteBlocked, 0},
+		{"修改文章", cmdWriteBlocked, 0},
 		{"随便", cmdUnknown, 0},
 	}
 	for _, tc := range tests {
@@ -462,12 +500,34 @@ func TestParseCommand(t *testing.T) {
 		{"确认 482913", cmdConfirm, 0, "482913", true},
 		{"取消 482913", cmdCancel, 0, "482913", true},
 		{"确认收货", cmdUnknown, 0, "", false},
+		{"待审评论", cmdComments, 0, "", false},
+		{"评论 456", cmdComment, 0, "", false},
+		{"批准 456", cmdApprove, 0, "", false},
+		{"垃圾 456", cmdSpam, 0, "", false},
+		{"删除评论 456", cmdCommentTrash, 0, "", false},
 	}
 	for _, tc := range writeCases {
 		got := parseCommand(tc.text)
 		if got.kind != tc.kind || got.postID != tc.postID || got.code != tc.code || got.hasCode != tc.hasCode {
 			t.Fatalf("parseCommand(%q) = %+v, want kind=%v id=%d code=%q hasCode=%t",
 				tc.text, got, tc.kind, tc.postID, tc.code, tc.hasCode)
+		}
+	}
+
+	commentCases := []struct {
+		text string
+		kind commandKind
+		id   int64
+	}{
+		{"评论 456", cmdComment, 456},
+		{"批准 456", cmdApprove, 456},
+		{"垃圾 #7", cmdSpam, 7},
+		{"删除评论 9", cmdCommentTrash, 9},
+	}
+	for _, tc := range commentCases {
+		got := parseCommand(tc.text)
+		if got.kind != tc.kind || got.commentID != tc.id {
+			t.Fatalf("parseCommand(%q) = %+v, want kind=%v commentID=%d", tc.text, got, tc.kind, tc.id)
 		}
 	}
 }
