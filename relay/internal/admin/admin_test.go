@@ -449,3 +449,12 @@ func TestIlinkStartStopAPI(t *testing.T) {
 		t.Fatalf("start failure = %d, want 502", response.StatusCode)
 	}
 }
+
+func TestIlinkQRContentPrefersOfficialURL(t *testing.T) {
+	if got := ilinkQRContent("https://liteapp.weixin.qq.com/q/x", "raw"); got != "https://liteapp.weixin.qq.com/q/x" {
+		t.Fatalf("content = %q", got)
+	}
+	if got := ilinkQRContent("", "raw"); got != "raw" {
+		t.Fatalf("fallback = %q", got)
+	}
+}
