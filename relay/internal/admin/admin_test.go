@@ -315,6 +315,35 @@ func TestIlinkLoginAPI(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+
+	// 二维码由 Relay 本地渲染，不依赖微信网页能否当图片使用。
+	request, err := http.NewRequest(http.MethodGet, f.server.URL+"/admin/api/ilink/qr/"+sessionID, nil)
+	if err != nil {
+		t.Fatalf("new qr request: %v", err)
+	}
+	request.AddCookie(&http.Cookie{Name: adminauth.SessionCookieName, Value: cookie})
+	qrResponse, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("qr request: %v", err)
+	}
+	defer func() { _ = qrResponse.Body.Close() }()
+	png, _ := io.ReadAll(qrResponse.Body)
+	if qrResponse.StatusCode != http.StatusOK || qrResponse.Header.Get("Content-Type") != "image/png" {
+		t.Fatalf("qr = %d %s", qrResponse.StatusCode, qrResponse.Header.Get("Content-Type"))
+	}
+	if len(png) < 8 || png[0] != 0x89 || string(png[1:4]) != "PNG" {
+		t.Fatalf("not a PNG: %x", png[:min(8, len(png))])
+	}
+	if qrResponse, _ := f.request(t, http.MethodGet, "/admin/api/ilink/qr/"+sessionID, nil, "", ""); qrResponse.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("qr without auth = %d", qrResponse.StatusCode)
+	}
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 func TestPairingCodeAPI(t *testing.T) {

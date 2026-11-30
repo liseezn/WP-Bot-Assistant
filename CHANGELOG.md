@@ -1,20 +1,3 @@
-## 0.0.2 — 2026-11-29
-
-预发布版本，新增 WordPress 配对（方案 A）与管理台 iLink 二维码，并附带插件 ZIP。
-
-**新增**
-
-- Relay `POST /pair`：一次性配对码（SHA-256、10 分钟、单次使用、按 IP 限流）→ 真实 `/health`/`/site` 校验 → 站点与成员入库 → 凭据 AES-256-GCM 加密；管理台「WordPress 配对」生成 `wpbot1:<base64url>` 字符串。
-- 插件 0.5.0：「设置 → WP Bot Assistant → 连接 Relay」粘贴字符串后自动创建专用 Application Password 并回调 Relay；失败自动撤销密码；支持解除本机连接。
-- 管理台 iLink 二维码：`/admin` 获取二维码/轮询/凭据状态，与安装向导共用登录实现。
-- 插件 ZIP：`plugin-zip` 工作流在 tag 发布时构建并附加 `wpbot-assistant-<version>.zip`。
-- 审计新增 `pairing.code_created` / `pairing.completed` / `pairing.failed`；Go 325 测试、插件 60 契约测试。
-
-**未验证 / 未包含**
-
-- 真实 WordPress 站点配对、真实 iLink 账号、真实模型联调、生产环境演练仍未执行。
-- 许可证待 Owner 决策，本版本按「保留所有权利」预发布。
-
 ## 未发布（Unreleased）
 
 ### Docs — 1Panel 界面操作部署教程（2026-11-30）
@@ -220,6 +203,37 @@
 - 本次只交付骨架与文档：Phase 1 插件与 Phase 2 Relay 均**未在真实环境验收**，不宣称任何 P0 功能可用。
 - 任何能力声明仍以 iLink 验证报告与 T-xxx 验收证据为准。
 - 许可证尚未确定，插件与文档不得对外声明 GPL/MIT 等许可。
+
+## 0.0.3 — 2026-11-30
+
+### Fixed — iLink 二维码无法显示
+
+- 原因：iLink SDK 的 `qrcode_img_content` 是微信网页地址（`text/html`），不是图片；管理台/向导把它当 `<img src>`，浏览器加载成空白。
+- 修复：Relay 用 `github.com/skip2/go-qrcode` 根据原始 `qrcode` 在本地渲染 PNG：
+  - `GET /admin/api/ilink/qr/{id}`（需登录）；
+  - `GET /setup/api/ilink/qr/{id}`（需 `X-Setup-Token`，前端 fetch+blob）。
+- 页面同时保留“在微信页面打开”兜底链接；CSP `img-src` 允许 `self`。
+- 新增二维码 PNG 断言（PNG 魔数、401 未授权）；版本 0.0.3。
+
+
+
+
+## 0.0.2 — 2026-11-29
+
+预发布版本，新增 WordPress 配对（方案 A）与管理台 iLink 二维码，并附带插件 ZIP。
+
+**新增**
+
+- Relay `POST /pair`：一次性配对码（SHA-256、10 分钟、单次使用、按 IP 限流）→ 真实 `/health`/`/site` 校验 → 站点与成员入库 → 凭据 AES-256-GCM 加密；管理台「WordPress 配对」生成 `wpbot1:<base64url>` 字符串。
+- 插件 0.5.0：「设置 → WP Bot Assistant → 连接 Relay」粘贴字符串后自动创建专用 Application Password 并回调 Relay；失败自动撤销密码；支持解除本机连接。
+- 管理台 iLink 二维码：`/admin` 获取二维码/轮询/凭据状态，与安装向导共用登录实现。
+- 插件 ZIP：`plugin-zip` 工作流在 tag 发布时构建并附加 `wpbot-assistant-<version>.zip`。
+- 审计新增 `pairing.code_created` / `pairing.completed` / `pairing.failed`；Go 325 测试、插件 60 契约测试。
+
+**未验证 / 未包含**
+
+- 真实 WordPress 站点配对、真实 iLink 账号、真实模型联调、生产环境演练仍未执行。
+- 许可证待 Owner 决策，本版本按「保留所有权利」预发布。
 
 ## 1.0.0 — 2026-11-27
 
