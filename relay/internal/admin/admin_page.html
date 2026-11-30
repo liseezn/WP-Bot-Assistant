@@ -49,14 +49,16 @@
   <section id="ilinkSection" class="hidden">
     <h2>微信 iLink 绑定</h2>
     <div class="hint" id="ilinkState">加载中…</div>
-    <button onclick="startIlink()">获取登录二维码</button>
+    <button onclick="startChannel()">启动通道</button>
+    <button class="secondary" onclick="stopChannel()">停止通道</button>
+    <button class="secondary" onclick="startIlink()">获取登录二维码</button>
     <div id="qrBox" class="hidden">
       <p class="hint">用微信扫码并在手机上确认：</p>
       <img id="qrImage" alt="iLink 登录二维码" style="max-width:240px;width:100%;background:#fff;border-radius:8px">
       <div class="hint" id="qrStatus">等待扫码…</div>
       <div class="hint"><a id="qrOpen" href="#" target="_blank" rel="noreferrer">二维码显示不出来？在微信页面打开</a></div>
     </div>
-    <div class="hint">扫码成功后凭据保存到 <code>/data/ilink/token.json</code>（0600）。启用通道还需在 <code>.env</code> 设置 <code>ILINK_SDK=lib-x/ilink@v0.2.0</code> 并重启 Relay。</div>
+    <div class="hint">扫码成功后凭据保存到 <code>/data/ilink/token.json</code>（0600），点「启动通道」即可开始收发，无需重启。设置 <code>ILINK_SDK</code> 后 Relay 启动时会自动启动通道。</div>
   </section>
 
   <section id="pairingSection" class="hidden">
@@ -183,9 +185,27 @@ async function loadIlinkStatus() {
   try {
     const s = await api('/admin/api/ilink/status');
     let text = '凭据：' + (s.credential_exists ? '已保存' : '未登录');
-    text += '；通道：' + (s.enabled ? '已启用' : (s.sdk_configured ? '等待凭据' : '未配置 ILINK_SDK'));
+    text += '；通道：' + (s.running ? '运行中' : '已停止');
+    if (!s.sdk_configured) text += '（可在本页手动启动）';
+    if (s.last_error) text += '；最近错误：' + s.last_error;
     document.getElementById('ilinkState').textContent = text;
   } catch (e) { document.getElementById('ilinkState').textContent = '读取 iLink 状态失败：' + e.message; }
+}
+
+async function startChannel() {
+  try {
+    await api('/admin/api/ilink/start', {});
+    log('通道已启动');
+    loadIlinkStatus();
+  } catch (e) { log('启动通道失败：' + e.message, true); loadIlinkStatus(); }
+}
+
+async function stopChannel() {
+  try {
+    await api('/admin/api/ilink/stop', {});
+    log('通道已停止（凭据仍保留）');
+    loadIlinkStatus();
+  } catch (e) { log('停止通道失败：' + e.message, true); loadIlinkStatus(); }
 }
 
 async function startIlink() {
@@ -207,7 +227,7 @@ async function pollIlink(sessionId) {
   try {
     const s = await api('/admin/api/ilink/login/' + encodeURIComponent(sessionId));
     document.getElementById('qrStatus').textContent = s.message || s.status;
-    if (s.status === 'succeeded') { log('iLink 登录成功，凭据已保存'); loadIlinkStatus(); return; }
+    if (s.status === 'succeeded') { log('iLink 登录成功，凭据已保存；点「启动通道」开始收发'); loadIlinkStatus(); return; }
     if (s.status === 'failed') { log('iLink 登录失败：' + (s.message || ''), true); loadIlinkStatus(); return; }
     setTimeout(function () { pollIlink(sessionId); }, 2000);
   } catch (e) { log('查询 iLink 状态失败：' + e.message, true); }

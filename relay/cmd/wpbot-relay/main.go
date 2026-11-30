@@ -31,6 +31,7 @@ import (
 	"github.com/liseezn/wp-bot-assistant/relay/internal/adminauth"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/ai"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/channel"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/channelrt"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/httpapi"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/pairing"
@@ -73,7 +74,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "0.0.3"
+	version   = "0.0.4"
 	commit    = ""
 	buildTime = ""
 )
@@ -355,19 +356,30 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 			"confirmation_ttl_seconds", runtime.ConfirmationTTLSeconds,
 		)
 	})
-	// 通道适配器在启动早期构造：凭据文件缺失/权限过宽应在启动阶段 fail closed，
-	// 而不是先启动 Worker 与 HTTP 再失败。
-	var channelBridge *relay.Bridge
+	// 通道适配器改为运行时启停：扫码后可在管理台点“启动通道”，无需重启。
+	// 设置 ILINK_SDK 时尝试自动启动；失败只告警（凭据缺失时仍可先启动服务去扫码）。
+	supervisor, err := channelrt.New(context.Background(), func() (*relay.Bridge, error) {
+		return buildIlinkBridge(*cfg, processor, logger)
+	}, logger)
+	if err != nil {
+		logger.Error("build channel supervisor failed",
+			"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
+		return exitFailure
+	}
 	if cfg.IlinkSDK != "" {
-		channelBridge, err = buildIlinkBridge(*cfg, processor, logger)
-		if err != nil {
-			logger.Error("build ilink channel failed",
-				"event", eventStartFailed,
-				"error_code", codeConfigInvalid,
-				"details", err.Error())
-			return exitFailure
+		if err := supervisor.Start(context.Background()); err != nil {
+			logger.Warn("ilink auto-start failed (start it from /admin after scanning)",
+				"event", "channel.start_failed", "error", err)
 		}
 	}
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := supervisor.Stop(stopCtx); err != nil {
+			logger.Warn("channel supervisor stop failed",
+				"event", "channel.adapter_stopped", "error", err)
+		}
+	}()
 
 	// 本地联调入口只在 dev 且只监听环回时注册（httpapi 内再次校验）。
 	var inbound httpapi.InboundHandler
@@ -395,6 +407,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		},
 		IlinkCredentialRef: ilinkCredentialFile,
 		IlinkSDK:           cfg.IlinkSDK,
+		IlinkController:    supervisor,
 	})
 	if err != nil {
 		logger.Error("build admin handler failed",
@@ -502,29 +515,6 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		stopWorkers()
 	}()
 
-	// 真实通道按 ILINK_SDK 启用；为空时只提供 HTTP 管理端点与本地 stdio 联调。
-	var bridgeErr chan error
-	if channelBridge != nil {
-		bridgeErr = make(chan error, 1)
-		bridgeDone := make(chan struct{})
-		go func() {
-			defer close(bridgeDone)
-			bridgeErr <- channelBridge.Run(ctx)
-		}()
-		defer func() {
-			select {
-			case <-bridgeDone:
-			case <-time.After(5 * time.Second):
-				logger.Warn("channel adapter shutdown timeout",
-					"event", eventStopFailed, "outcome", "timeout")
-			}
-		}()
-		logger.Info("ilink channel adapter starting",
-			"event", "channel.adapter_started",
-			"adapter", channel.IlinkSDKVersion,
-		)
-	}
-
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()
 
@@ -538,24 +528,6 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 			return exitFailure
 		}
 		return 0
-	case err := <-bridgeErr:
-		stop()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-		_ = server.Shutdown(shutdownCtx)
-		cancel()
-		code := codeInternal
-		outcome := "failed"
-		if err == nil {
-			code = codeInternal
-			outcome = "unexpected_exit"
-		}
-		logger.Error("channel adapter stopped",
-			"event", "channel.adapter_stopped",
-			"error_code", code,
-			"outcome", outcome,
-			"details", errText(err),
-		)
-		return exitFailure
 	case <-ctx.Done():
 		stop()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)

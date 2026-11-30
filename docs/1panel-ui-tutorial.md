@@ -11,7 +11,7 @@
 1. 登录 1Panel，左侧菜单能看到 **容器** 与 **网站**。
 2. 若「网站」提示未安装 OpenResty，按提示点安装（只用于后面的 HTTPS 反向代理，可选）。
 3. 准备一个域名并解析到服务器（可选；没有域名可用 SSH 隧道，见第 6 节）。
-4. 在 WordPress 后台装好插件：从 Release v0.0.3 下载 `wpbot-assistant-0.5.0.zip` → 插件 → 安装插件 → 上传插件 → 启用。
+4. 在 WordPress 后台装好插件：从 Release v0.0.4 下载 `wpbot-assistant-0.5.0.zip` → 插件 → 安装插件 → 上传插件 → 启用。
 
 ## 2. 拉取镜像（容器 → 镜像）
 
@@ -19,7 +19,7 @@
 2. 点 **拉取镜像**，镜像名填：
 
 ```text
-ghcr.io/liseezn/wpbot-relay:0.0.3
+ghcr.io/liseezn/wpbot-relay:0.0.4
 ```
 
 3. 点 **确认**，等待状态变为“成功”。
@@ -37,7 +37,7 @@ ghcr.io/liseezn/wpbot-relay:0.0.3
 ```yaml
 services:
   relay:
-    image: ghcr.io/liseezn/wpbot-relay:0.0.3
+    image: ghcr.io/liseezn/wpbot-relay:0.0.4
     container_name: wpbot-relay
     restart: unless-stopped
     environment:
@@ -130,8 +130,8 @@ ssh -L 18080:127.0.0.1:18080 <user>@<server>
 - **微信 iLink**：获取二维码 → 手机扫码 → 轮询成功；凭据写入 `/data/ilink/token.json`（0600）。
 - **WordPress 配对**：生成 `wpbot1:...` 字符串（10 分钟、单次有效）。
 
-> 启用微信通道：编排 → 编辑 → 在 `environment` 增加
-> `ILINK_SDK: lib-x/ilink@v0.2.0` 与 `ILINK_CREDENTIAL_REF: /data/ilink/token.json`，保存后 **重建/重启** 编排；日志出现 `channel.adapter_started` 即成功。
+> 启用微信通道：扫码成功后点 **「启动通道」** 即可，无需重建编排；维护时点「停止通道」。若希望容器启动自动开启，再在编排 `environment` 增加
+> `ILINK_SDK: lib-x/ilink@v0.2.0` 与 `ILINK_CREDENTIAL_REF: /data/ilink/token.json`。
 
 ## 8. 插件连接 Relay（WordPress 界面）
 
@@ -160,7 +160,7 @@ find /opt/wpbot-backups -name '*.db' -mtime +14 -delete
 ## 10. 升级与重建（界面）
 
 1. 先按第 9 节备份。
-2. **容器 → 镜像 → 拉取镜像**：`ghcr.io/liseezn/wpbot-relay:0.0.3`（换成新版本号）。
+2. **容器 → 镜像 → 拉取镜像**：`ghcr.io/liseezn/wpbot-relay:0.0.4`（换成新版本号）。
 3. **容器 → 编排 → wpbot-relay → 编辑**：把 `image:` 的版本号改掉 → 保存。
 4. 编排详情点 **重建/启动**（不同版本按钮名可能是“重新部署”）；等 healthy。
 5. 编排 → 终端执行 `wpbot-relay migrate status` 与 `curl -fsS http://127.0.0.1:8080/readyz` 确认。

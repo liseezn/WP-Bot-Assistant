@@ -31,9 +31,9 @@ cd WP-Bot-Assistant
 
 ## 3. 安装 WordPress 插件
 
-从 Release 下载插件 zip（示例为 v0.0.3）：
+从 Release 下载插件 zip（示例为 v0.0.4）：
 
-- https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.3
+- https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.4
 - 文件：`wpbot-assistant-0.5.0.zip`
 
 WordPress 后台 → 插件 → 安装插件 → 上传插件 → 启用。若要用配对自动创建应用密码，**此时不用手工建密码**；否则先创建专用账号并生成 Application Password。
@@ -84,12 +84,12 @@ ssh -L 8080:127.0.0.1:8080 <user>@<server>
 
 ## 5. 方式 B：1Panel 编排
 
-1. 拉取镜像：`ghcr.io/liseezn/wpbot-relay:0.0.3`（或 `:latest`）。首次使用前到 GitHub → Packages 把该包设为 **public**，或在 1Panel「容器 → 仓库」配置 GHCR 凭据（否则 401）。
+1. 拉取镜像：`ghcr.io/liseezn/wpbot-relay:0.0.4`（或 `:latest`）。首次使用前到 GitHub → Packages 把该包设为 **public**，或在 1Panel「容器 → 仓库」配置 GHCR 凭据（否则 401）。
 2. 1Panel → **容器 → 编排 → 创建编排**，粘贴 [deploy/1panel/docker-compose.yml](../deploy/1panel/docker-compose.yml) 全文。
 3. 在编排项目 `.env` 填写：
 
 ```ini
-IMAGE_TAG=0.0.3
+IMAGE_TAG=0.0.4
 HTTP_PORT=18080
 BIND_ADDR=127.0.0.1
 TZ=Asia/Shanghai
@@ -137,21 +137,20 @@ docker exec wpbot-relay cat /data/setup-token
 
 若仅用 SSH 隧道，可跳过本节。
 
-## 8. 启用 iLink 通道
+## 8. 启用 iLink 通道（管理台点一下，无需重启）
 
-向导/管理台扫码只保存凭据，不会自动加载适配器。在 `deploy/.env`（或 1Panel 编排 `.env`）设置：
+1. 登录 `/admin` → 「微信 iLink」→ 获取二维码并用手机扫码；
+2. 点 **「启动通道」**；日志出现 `channel.adapter_started` 即开始收发；
+3. 维护时点 **「停止通道」**，凭据保留，可随时再启动。
+
+如果希望容器启动时自动开启通道，可在 `deploy/.env`（或 1Panel 编排 `.env`）设置：
 
 ```ini
 ILINK_SDK=lib-x/ilink@v0.2.0
 ILINK_CREDENTIAL_REF=/data/ilink/token.json
 ```
 
-然后重建容器：
-
-```bash
-docker compose -f deploy/docker-compose.yml up -d
-docker compose -f deploy/docker-compose.yml logs --tail=100 relay | grep channel.adapter_started
-```
+然后 `docker compose -f deploy/docker-compose.yml up -d`。凭据无效/缺失时只会告警，不影响管理台启动。
 
 ## 9. 备份、恢复与升级
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -27,9 +28,28 @@ type adminFixture struct {
 	store   *store.Store
 	auth    *adminauth.Service
 	manager *settings.Manager
+	control *fakeController
 	server  *httptest.Server
 	userID  int64
 }
+
+type fakeController struct {
+	running  bool
+	lastErr  string
+	startErr error
+}
+
+func (f *fakeController) Start(context.Context) error {
+	if f.startErr != nil {
+		return f.startErr
+	}
+	f.running = true
+	return nil
+}
+
+func (f *fakeController) Stop(context.Context) error { f.running = false; return nil }
+func (f *fakeController) Running() bool              { return f.running }
+func (f *fakeController) LastError() string          { return f.lastErr }
 
 func newAdminFixture(t *testing.T, password string) *adminFixture {
 	t.Helper()
@@ -67,6 +87,7 @@ func newAdminFixture(t *testing.T, password string) *adminFixture {
 			t.Fatalf("SetPassword() error = %v", err)
 		}
 	}
+	control := &fakeController{}
 	handler, err := New(Options{Store: st, Auth: auth, Manager: manager,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		IlinkLogin: func(ctx context.Context, onQR func(scanURL, qrCode string)) error {
@@ -74,13 +95,14 @@ func newAdminFixture(t *testing.T, password string) *adminFixture {
 			return nil
 		},
 		IlinkCredentialRef: filepath.Join(t.TempDir(), "ilink-token.json"),
+		IlinkController:    control,
 	})
 	if err != nil {
 		t.Fatalf("admin.New() error = %v", err)
 	}
 	server := httptest.NewServer(handler.Handler())
 	t.Cleanup(server.Close)
-	return &adminFixture{store: st, auth: auth, manager: manager, server: server, userID: user.ID}
+	return &adminFixture{store: st, auth: auth, manager: manager, control: control, server: server, userID: user.ID}
 }
 
 func (f *adminFixture) request(t *testing.T, method, path string, body any, cookie, csrf string) (*http.Response, map[string]any) {
@@ -386,5 +408,44 @@ func TestPairingCodeAPI(t *testing.T) {
 	if exists, err := f.store.SettingExists(context.Background(), "pairing.code"); err != nil || exists {
 		// 仅仅是确认没有把配对码写进 app_settings。
 		t.Fatalf("unexpected setting: %v %v", exists, err)
+	}
+}
+
+func TestIlinkStartStopAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	csrf, _ := loginPayload["csrf"].(string)
+
+	if response, _ := f.request(t, http.MethodPost, "/admin/api/ilink/start", map[string]any{}, cookie, ""); response.StatusCode != http.StatusForbidden {
+		t.Fatalf("start without csrf = %d", response.StatusCode)
+	}
+	response, payload := f.request(t, http.MethodPost, "/admin/api/ilink/start", map[string]any{}, cookie, csrf)
+	if response.StatusCode != http.StatusOK || payload["running"] != true {
+		t.Fatalf("start = %d %v", response.StatusCode, payload)
+	}
+	if !f.control.running {
+		t.Fatal("controller not started")
+	}
+	_, statusPayload := f.request(t, http.MethodGet, "/admin/api/ilink/status", nil, cookie, "")
+	if statusPayload["running"] != true || statusPayload["controllable"] != true {
+		t.Fatalf("status = %v", statusPayload)
+	}
+
+	response, payload = f.request(t, http.MethodPost, "/admin/api/ilink/stop", map[string]any{}, cookie, csrf)
+	if response.StatusCode != http.StatusOK || payload["running"] != false {
+		t.Fatalf("stop = %d %v", response.StatusCode, payload)
+	}
+	if f.control.running {
+		t.Fatal("controller still running")
+	}
+
+	f.control.startErr = errors.New("credential missing")
+	if response, _ := f.request(t, http.MethodPost, "/admin/api/ilink/start", map[string]any{}, cookie, csrf); response.StatusCode != http.StatusBadGateway {
+		t.Fatalf("start failure = %d, want 502", response.StatusCode)
 	}
 }
