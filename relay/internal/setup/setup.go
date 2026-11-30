@@ -462,7 +462,10 @@ func (s *Server) handleIlinkLogin(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleIlinkQR 由 Relay 本地渲染二维码 PNG（iLink 返回的是网页地址，不能直接当图片用）。
+// handleIlinkQR 由 Relay 本地渲染二维码 PNG。
+//
+// 二维码内容使用官方页面 URL（scan_url），而不是原始 qrcode token：
+// 编码 token 时微信扫码只会显示一串字符。
 func (s *Server) handleIlinkQR(w http.ResponseWriter, r *http.Request) {
 	if !s.requireToken(w, r) {
 		return
@@ -475,7 +478,10 @@ func (s *Server) handleIlinkQR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session.mu.Lock()
-	code := session.qrCode
+	code := session.scanURL
+	if code == "" {
+		code = session.qrCode
+	}
 	session.mu.Unlock()
 	if code == "" {
 		writeError(w, http.StatusNotFound, "CHANNEL_NOT_CONNECTED", "二维码尚未生成")

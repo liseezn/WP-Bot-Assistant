@@ -1,5 +1,15 @@
 ## 未发布（Unreleased）
 
+## 0.0.5 — 2026-11-30
+
+### Fixed — 通道启动读取空凭据路径 & 二维码编码内容错误
+
+- `ILINK_CREDENTIAL_REF` 为空时，扫码登录保存到默认 `/data/ilink/token.json`，但适配器启动拿到空路径（`stat : no such file`）。现在启动通道与扫码登录共用同一解析结果，默认路径一致。
+- 二维码内容改为官方页面 URL（`qrcode_img_content`/`scan_url`），不再编码原始 `qrcode` token：此前微信扫码只会显示一串字符，无法进入授权流程。`qrcode` 仅作兜底。
+- 新增二维码内容选择测试；Go 329 测试。
+
+
+
 ## 0.0.4 — 2026-11-30
 
 ### Added — 管理台运行时启停 iLink 通道

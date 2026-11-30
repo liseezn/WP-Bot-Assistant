@@ -465,7 +465,10 @@ func (h *Handler) handleIlinkLogin(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleIlinkQR 由 Relay 本地渲染二维码 PNG（iLink 返回的是网页地址，不能直接当图片用）。
+// handleIlinkQR 由 Relay 本地渲染二维码 PNG。
+//
+// 二维码内容必须与微信官方页面一致：官方页面的 URL（scan_url），而不是原始
+// qrcode token——直接编码 token 时微信扫码只会显示一串字符。
 func (h *Handler) handleIlinkQR(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.requireAuth(w, r); !ok {
 		return
@@ -478,7 +481,7 @@ func (h *Handler) handleIlinkQR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session.mu.Lock()
-	code := session.qrCode
+	code := ilinkQRContent(session.scanURL, session.qrCode)
 	session.mu.Unlock()
 	if code == "" {
 		writeError(w, http.StatusNotFound, "CHANNEL_NOT_CONNECTED", "二维码尚未生成")
@@ -492,6 +495,16 @@ func (h *Handler) handleIlinkQR(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/png")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(png)
+}
+
+// ilinkQRContent 返回二维码应编码的内容：优先官方页面 URL（scan_url）。
+//
+// 直接编码原始 qrcode token 时，微信扫码只会显示字符串而不会进入授权流程。
+func ilinkQRContent(scanURL, qrCode string) string {
+	if strings.TrimSpace(scanURL) != "" {
+		return scanURL
+	}
+	return qrCode
 }
 
 // handleIlinkLoginStatus 返回扫码进度。

@@ -74,7 +74,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "0.0.4"
+	version   = "0.0.5"
 	commit    = ""
 	buildTime = ""
 )
@@ -358,8 +358,16 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	})
 	// 通道适配器改为运行时启停：扫码后可在管理台点“启动通道”，无需重启。
 	// 设置 ILINK_SDK 时尝试自动启动；失败只告警（凭据缺失时仍可先启动服务去扫码）。
+	// 凭据路径与二维码登录使用同一份解析结果，避免 ILINK_CREDENTIAL_REF 为空时
+	// 适配器拿到空路径（stat : no such file）。
+	ilinkCredentialFile := strings.TrimSpace(cfg.IlinkCredentialRef)
+	if ilinkCredentialFile == "" {
+		ilinkCredentialFile = setup.DefaultIlinkCredentialFile
+	}
+	ilinkCfg := *cfg
+	ilinkCfg.IlinkCredentialRef = ilinkCredentialFile
 	supervisor, err := channelrt.New(context.Background(), func() (*relay.Bridge, error) {
-		return buildIlinkBridge(*cfg, processor, logger)
+		return buildIlinkBridge(ilinkCfg, processor, logger)
 	}, logger)
 	if err != nil {
 		logger.Error("build channel supervisor failed",
@@ -395,10 +403,6 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		logger.Error("build admin auth failed",
 			"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
 		return exitFailure
-	}
-	ilinkCredentialFile := strings.TrimSpace(cfg.IlinkCredentialRef)
-	if ilinkCredentialFile == "" {
-		ilinkCredentialFile = setup.DefaultIlinkCredentialFile
 	}
 	adminHandler, err := admin.New(admin.Options{
 		Store: st, Auth: authService, Manager: settingsManager, Logger: logger,
