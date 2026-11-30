@@ -54,6 +54,7 @@
       <p class="hint">用微信扫码并在手机上确认：</p>
       <img id="qrImage" alt="iLink 登录二维码" style="max-width:240px;width:100%;background:#fff;border-radius:8px">
       <div class="hint" id="qrStatus">等待扫码…</div>
+      <div class="hint"><a id="qrOpen" href="#" target="_blank" rel="noreferrer">二维码显示不出来？在微信页面打开</a></div>
     </div>
     <div class="hint">扫码成功后凭据保存到 <code>/data/ilink/token.json</code>（0600）。启用通道还需在 <code>.env</code> 设置 <code>ILINK_SDK=lib-x/ilink@v0.2.0</code> 并重启 Relay。</div>
   </section>
@@ -190,8 +191,9 @@ async function loadIlinkStatus() {
 async function startIlink() {
   try {
     const payload = await api('/admin/api/ilink/login', {});
-    if (payload.scan_url) {
-      document.getElementById('qrImage').src = payload.scan_url;
+    if (payload.session_id) {
+      document.getElementById('qrImage').src = '/admin/api/ilink/qr/' + encodeURIComponent(payload.session_id);
+      document.getElementById('qrOpen').href = payload.scan_url || '#';
       document.getElementById('qrBox').classList.remove('hidden');
       document.getElementById('qrStatus').textContent = '等待扫码…';
       pollIlink(payload.session_id);

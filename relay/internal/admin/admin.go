@@ -25,6 +25,7 @@ import (
 	"github.com/liseezn/wp-bot-assistant/relay/internal/pairing"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/settings"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	qrcode "github.com/skip2/go-qrcode"
 )
 
 // LoginFunc 执行一次 iLink 扫码登录：拿到二维码后回调 onQR，再阻塞到确认或失败。
@@ -105,6 +106,7 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/api/ilink/status", h.handleIlinkStatus)
 	mux.HandleFunc("POST /admin/api/ilink/login", h.handleIlinkLogin)
 	mux.HandleFunc("GET /admin/api/ilink/login/{id}", h.handleIlinkLoginStatus)
+	mux.HandleFunc("GET /admin/api/ilink/qr/{id}", h.handleIlinkQR)
 	mux.HandleFunc("POST /admin/api/pairing-code", h.handlePairingCode)
 	return mux
 }
@@ -113,7 +115,7 @@ func (h *Handler) handlePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy",
-		"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https: data:; "+
+		"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' https: data:; "+
 			"connect-src 'self'; frame-ancestors 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
@@ -382,6 +384,35 @@ func (h *Handler) handleIlinkLogin(w http.ResponseWriter, r *http.Request) {
 		"scan_url":   loginSession.scanURL,
 		"qrcode":     loginSession.qrCode,
 	})
+}
+
+// handleIlinkQR 由 Relay 本地渲染二维码 PNG（iLink 返回的是网页地址，不能直接当图片用）。
+func (h *Handler) handleIlinkQR(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAuth(w, r); !ok {
+		return
+	}
+	h.ilinkMu.Lock()
+	session := h.ilinkSessions[r.PathValue("id")]
+	h.ilinkMu.Unlock()
+	if session == nil {
+		writeError(w, http.StatusNotFound, "AUTH_SESSION_NOT_FOUND", "登录会话不存在或已过期")
+		return
+	}
+	session.mu.Lock()
+	code := session.qrCode
+	session.mu.Unlock()
+	if code == "" {
+		writeError(w, http.StatusNotFound, "CHANNEL_NOT_CONNECTED", "二维码尚未生成")
+		return
+	}
+	png, err := qrcode.Encode(code, qrcode.Medium, 320)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "生成二维码失败")
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(png)
 }
 
 // handleIlinkLoginStatus 返回扫码进度。

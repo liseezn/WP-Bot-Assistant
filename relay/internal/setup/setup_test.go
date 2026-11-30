@@ -332,6 +332,33 @@ func TestIlinkLoginSession(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+
+	// 二维码由 Relay 本地渲染；img 无法带 X-Setup-Token，前端用 fetch+blob。
+	request, err := http.NewRequest(http.MethodGet, f.http.URL+"/setup/api/ilink/qr/"+sessionID, nil)
+	if err != nil {
+		t.Fatalf("new qr request: %v", err)
+	}
+	request.Header.Set("X-Setup-Token", f.token)
+	qrResponse, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("qr request: %v", err)
+	}
+	defer func() { _ = qrResponse.Body.Close() }()
+	png, _ := io.ReadAll(qrResponse.Body)
+	if qrResponse.StatusCode != http.StatusOK || qrResponse.Header.Get("Content-Type") != "image/png" {
+		t.Fatalf("qr = %d %s", qrResponse.StatusCode, qrResponse.Header.Get("Content-Type"))
+	}
+	if len(png) < 8 || png[0] != 0x89 || string(png[1:4]) != "PNG" {
+		t.Fatal("qr is not a PNG")
+	}
+	without, err := http.Get(f.http.URL + "/setup/api/ilink/qr/" + sessionID)
+	if err != nil {
+		t.Fatalf("qr without token: %v", err)
+	}
+	defer func() { _ = without.Body.Close() }()
+	if without.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("qr without token = %d", without.StatusCode)
+	}
 }
 
 func TestCompleteSetup(t *testing.T) {
