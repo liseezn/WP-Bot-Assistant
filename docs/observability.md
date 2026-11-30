@@ -268,8 +268,10 @@
 | pairing.code_created | 管理台生成 WP 配对码 | info | source_ip、ttl | 是 |
 | pairing.completed | 插件回调配对成功并创建站点 | info | source_ip、user_id、site_url | 是 |
 | pairing.failed | 配对失败（码无效/站点不可达/凭据错误） | warn | source_ip、user_id、error_code | 是 |
+| channel.start_requested | 管理台请求启动通道 | info | source_ip、username | 是 |
+| channel.stop_requested | 管理台请求停止通道 | info | source_ip、username | 是 |
 
-共 85 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
+共 87 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
 
 ### 4.3 等级与审计判定
 

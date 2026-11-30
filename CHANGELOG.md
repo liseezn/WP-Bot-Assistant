@@ -1,5 +1,17 @@
 ## 未发布（Unreleased）
 
+## 0.0.4 — 2026-11-30
+
+### Added — 管理台运行时启停 iLink 通道
+
+- 新增 `internal/channelrt.Supervisor`：同一时刻单个适配器实例，Start/Stop 串行化，停止等待退出，运行错误记录为 `last_error`。
+- 管理台 `/admin` 新增「启动通道 / 停止通道」按钮与状态（凭据、运行中、最近错误）；扫码成功后点启动即可收发，**无需重启**。
+- 新增接口：`POST /admin/api/ilink/start`、`POST /admin/api/ilink/stop`（登录 + CSRF）；状态接口增加 `running/controllable/last_error`。
+- `ILINK_SDK` 改为可选自动启动：设置后容器启动会尝试启动通道，凭据缺失/无效只告警，不再阻止服务启动；未设置时可在管理台手动启动。
+- 审计新增 `channel.start_requested` / `channel.stop_requested`；部署/配置/教程/1Panel 文档同步；Go 328 测试（新增 3）。
+
+
+
 ### Docs — 1Panel 界面操作部署教程（2026-11-30）
 
 - 新增 [1Panel 界面操作教程](docs/1panel-ui-tutorial.md)：容器→镜像/编排、容器终端取令牌、网站反向代理与密码访问（`/pair` 不加密）、`/setup`、`/admin`、插件配对、计划任务备份、界面升级与排障。

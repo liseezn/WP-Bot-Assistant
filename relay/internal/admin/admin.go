@@ -31,6 +31,14 @@ import (
 // LoginFunc 执行一次 iLink 扫码登录：拿到二维码后回调 onQR，再阻塞到确认或失败。
 type LoginFunc func(ctx context.Context, onQR func(scanURL, qrCode string)) error
 
+// IlinkController 是通道适配器的运行时启停接口（channelrt.Supervisor 实现）。
+type IlinkController interface {
+	Start(ctx context.Context) error
+	Stop(ctx context.Context) error
+	Running() bool
+	LastError() string
+}
+
 // Options 是管理台的依赖。
 type Options struct {
 	Store   *store.Store
@@ -43,6 +51,8 @@ type Options struct {
 	IlinkLogin         LoginFunc
 	IlinkCredentialRef string
 	IlinkSDK           string
+	// IlinkController 为空时管理台不提供启停按钮（只读状态）。
+	IlinkController IlinkController
 }
 
 // ilinkSession 是一次扫码登录的进度。
@@ -68,6 +78,7 @@ type Handler struct {
 	ilinkLogin    LoginFunc
 	ilinkRef      string
 	ilinkSDK      string
+	ilinkControl  IlinkController
 	ilinkMu       sync.Mutex
 	ilinkSessions map[string]*ilinkSession
 }
@@ -87,7 +98,8 @@ func New(opts Options) (*Handler, error) {
 		store: opts.Store, auth: opts.Auth, manager: opts.Manager,
 		logger: opts.Logger, now: opts.Now,
 		ilinkLogin: opts.IlinkLogin, ilinkRef: opts.IlinkCredentialRef,
-		ilinkSDK: opts.IlinkSDK, ilinkSessions: make(map[string]*ilinkSession),
+		ilinkSDK: opts.IlinkSDK, ilinkControl: opts.IlinkController,
+		ilinkSessions: make(map[string]*ilinkSession),
 	}, nil
 }
 
@@ -104,6 +116,8 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/api/settings", h.handleSettings)
 	mux.HandleFunc("PUT /admin/api/settings", h.handleUpdateSettings)
 	mux.HandleFunc("GET /admin/api/ilink/status", h.handleIlinkStatus)
+	mux.HandleFunc("POST /admin/api/ilink/start", h.handleIlinkStart)
+	mux.HandleFunc("POST /admin/api/ilink/stop", h.handleIlinkStop)
 	mux.HandleFunc("POST /admin/api/ilink/login", h.handleIlinkLogin)
 	mux.HandleFunc("GET /admin/api/ilink/login/{id}", h.handleIlinkLoginStatus)
 	mux.HandleFunc("GET /admin/api/ilink/qr/{id}", h.handleIlinkQR)
@@ -301,23 +315,88 @@ func (h *Handler) auditMetadata(ctx context.Context, eventType string, errorCode
 	}
 }
 
-// handleIlinkStatus 返回 iLink 通道就绪情况（不返回凭据内容）。
+// handleIlinkStatus 返回 iLink 通道状态（不返回凭据内容）。
 func (h *Handler) handleIlinkStatus(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.requireAuth(w, r); !ok {
 		return
 	}
+	writeJSON(w, http.StatusOK, h.ilinkStatusPayload())
+}
+
+// ilinkStatusPayload 汇总凭据、环境变量与运行态。
+func (h *Handler) ilinkStatusPayload() map[string]any {
 	exists := false
 	if h.ilinkRef != "" {
 		if info, err := os.Stat(h.ilinkRef); err == nil && info.Mode().IsRegular() {
 			exists = true
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	running := h.ilinkControl != nil && h.ilinkControl.Running()
+	lastError := ""
+	if h.ilinkControl != nil {
+		lastError = h.ilinkControl.LastError()
+	}
+	return map[string]any{
 		"credential_ref":    h.ilinkRef,
 		"credential_exists": exists,
 		"sdk_configured":    strings.TrimSpace(h.ilinkSDK) != "",
-		"enabled":           exists && strings.TrimSpace(h.ilinkSDK) != "",
+		"controllable":      h.ilinkControl != nil,
+		"running":           running,
+		"enabled":           running,
+		"last_error":        lastError,
+	}
+}
+
+// handleIlinkStart 运行时启动通道（需要已扫码凭据；不需要重启）。
+func (h *Handler) handleIlinkStart(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	if h.ilinkControl == nil {
+		writeError(w, http.StatusServiceUnavailable, "CHANNEL_NOT_CONNECTED", "当前构建不支持运行时启停")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	if err := h.ilinkControl.Start(ctx); err != nil {
+		h.logger.Warn("ilink start failed", "event", "channel.start_failed", "error", err)
+		writeError(w, http.StatusBadGateway, "CHANNEL_NOT_CONNECTED", "启动失败：请确认已扫码登录且通道配置有效")
+		return
+	}
+	h.auditMetadata(r.Context(), "channel.start_requested", nil, map[string]any{
+		"source_ip": remoteIP(r), "username": session.DisplayName,
 	})
+	writeJSON(w, http.StatusOK, h.ilinkStatusPayload())
+}
+
+// handleIlinkStop 运行时停止通道（保存的凭据保留，可再次启动）。
+func (h *Handler) handleIlinkStop(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	if h.ilinkControl == nil {
+		writeError(w, http.StatusServiceUnavailable, "CHANNEL_NOT_CONNECTED", "当前构建不支持运行时启停")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if err := h.ilinkControl.Stop(ctx); err != nil {
+		h.logger.Warn("ilink stop failed", "event", "channel.stop_failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "停止超时，请查看容器日志")
+		return
+	}
+	h.auditMetadata(r.Context(), "channel.stop_requested", nil, map[string]any{
+		"source_ip": remoteIP(r), "username": session.DisplayName,
+	})
+	writeJSON(w, http.StatusOK, h.ilinkStatusPayload())
 }
 
 // handleIlinkLogin 发起扫码登录并返回二维码；登录在后台继续，用状态接口轮询。

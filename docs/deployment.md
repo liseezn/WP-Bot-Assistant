@@ -82,23 +82,34 @@ Compose 的关键安全设置：
 - 端口只发布到 `127.0.0.1`；对外由反向代理提供 TLS 与访问控制。
 - 数据卷 `wpbot-data` 由 Docker 管理；宿主机文件权限需保证只有服务账号可读（备份含凭据密文）。
 
-## 4.1 iLink 登录（真实通道）
+## 4.1 iLink 登录与通道启停（真实通道）
+
+**推荐：管理台操作，无需重启**
+
+1. 登录 `/admin` → 「微信 iLink」→ 获取二维码，手机扫码确认（凭据写入 0600 文件）；
+2. 点 **「启动通道」**，日志出现 `channel.adapter_started` 即开始收发；
+3. 需要停机维护时点 **「停止通道」**；凭据保留，可再次启动。
+
+**可选：环境变量自动启动**
+
+在 `deploy/.env` 设置下列变量后重建容器；Relay 启动时会自动尝试启动通道（凭据缺失或无效只告警，不会阻止管理台上线）：
+
+```ini
+ILINK_SDK=lib-x/ilink@v0.2.0
+ILINK_CREDENTIAL_REF=/data/ilink/token.json
+```
+
+**CLI 扫码（无浏览器时）**
 
 ```bash
-# 首次登录：输出扫码链接，确认后写入 0600 凭据文件（数据卷内）
 docker compose -f deploy/docker-compose.yml run --rm \
   -e ILINK_CREDENTIAL_REF=/data/ilink/token.json relay \
   channel login --timeout 8m
-
-# 之后在 deploy/.env 设置：
-#   ILINK_SDK=lib-x/ilink@v0.2.0
-#   ILINK_CREDENTIAL_REF=/data/ilink/token.json
-docker compose -f deploy/docker-compose.yml up -d
 ```
 
 - 凭据文件含 `bot_token`，等同账号控制权：只放数据卷、权限 0600、不提交、不写日志。
 - 上游会话语义（重连、过期、重启补偿）尚未验证，见 [iLink 验证计划](ilink-validation.md)；未通过前不要把真实通道用于生产。
-- 若日志出现 `session.credential_expired`（上游 errcode=-14），进程会按失败退出：重新执行 `channel login` 换取新 `bot_token`，再启动服务即可。不要复用已失效凭据。
+- 若日志出现 `session.credential_expired`（上游 errcode=-14）：重新扫码换取新 `bot_token`，再点「启动通道」；管理台会显示最近错误。进程不会因此退出。
 - 群聊消息在 V1.0 不处理；媒体只透传引用，不做上传/下载。
 
 ## 4.2 插件配对（方案 A，推荐）

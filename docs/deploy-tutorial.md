@@ -58,7 +58,7 @@ ssh -L 8080:127.0.0.1:8080 <user>@<server>
 
 ### A3. 按向导顺序完成
 
-00. **先装 WordPress 插件**：从 [Release v0.0.3](https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.3) 下载 `wpbot-assistant-0.5.0.zip`，WordPress 后台 → 插件 → 安装插件 → 上传插件 → 启用；再建一个专用账号并生成 Application Password。
+00. **先装 WordPress 插件**：从 [Release v0.0.4](https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.4) 下载 `wpbot-assistant-0.5.0.zip`，WordPress 后台 → 插件 → 安装插件 → 上传插件 → 启用；再建一个专用账号并生成 Application Password。
 1. **安装令牌**：粘贴上一步的令牌；
 2. **创建管理员**：填显示名与**管理台登录口令（至少 12 位）**，创建后记住 `user_id`（通常是 1）；口令用于登录 `/admin`，请妥善保存；
 3. **注册 WordPress 站点**：填站点 HTTPS 地址、显示名、专用用户名、Application Password。
@@ -69,21 +69,17 @@ ssh -L 8080:127.0.0.1:8080 <user>@<server>
 
 > 站点在私网（例如 `https://192.168.1.10`）会被 SSRF 防护拒绝。优先用公网 HTTPS；确需私网时在 `deploy/.env` 设 `SSRF_ALLOW_PRIVATE_NETWORKS=true` 后重启，并留评审依据。
 
-### A4. 启用 iLink 通道并重启
+### A4. 启用 iLink 通道（无需重启）
 
-向导只保存凭据，不会改环境变量。若已在向导里扫码，编辑 `deploy/.env`：
+扫码只保存凭据，不会自动加载适配器。安装完成后：
 
-```ini
-ILINK_SDK=lib-x/ilink@v0.2.0
-ILINK_CREDENTIAL_REF=/data/ilink/token.json
-```
+1. 登录 `/admin` → 「微信 iLink」→ 获取二维码并扫码；
+2. 点 **「启动通道」**，日志出现 `channel.adapter_started` 即已开始收发；
+3. 维护时点 **「停止通道」**，凭据保留，可再次启动。
 
-```bash
-docker compose -f deploy/docker-compose.yml up -d
-docker compose -f deploy/docker-compose.yml logs -f --tail=100 relay
-```
+如需容器启动自动开通道，可在 `deploy/.env` 设置 `ILINK_SDK=lib-x/ilink@v0.2.0` 与 `ILINK_CREDENTIAL_REF=/data/ilink/token.json` 后重启容器；凭据缺失/失效只告警，不影响管理台。
 
-日志出现 `channel.adapter_started` 即已加载适配器。iLink 能力尚未用真实账号验收（IL-01…IL-12 NOT TESTED），先按 [iLink 验证计划](ilink-validation.md) 做收发测试。
+iLink 能力尚未用真实账号验收（IL-01…IL-12 NOT TESTED），先按 [iLink 验证计划](ilink-validation.md) 做收发测试。
 
 ### A5. 登录管理台
 
@@ -158,7 +154,7 @@ docker compose -f deploy/docker-compose.yml exec relay \
   channel login --credential-ref /data/ilink/token.json --timeout 8m
 ```
 
-按输出 `scan_url` 扫码；成功后把 `ILINK_SDK` 与 `ILINK_CREDENTIAL_REF` 写入 `deploy/.env` 并 `up -d` 重启。
+按输出 `scan_url` 扫码；成功后到 `/admin` 点「启动通道」，或按需设置 `ILINK_SDK` 让容器启动时自动开启。
 
 ### B6. 绑定微信
 
