@@ -112,6 +112,7 @@ type Site struct {
 	PluginVersion string
 	APIVersion    string
 	Timezone      string
+	Note          string
 	Status        string
 	LastCheckedAt *string
 	LastErrorCode *string
@@ -134,6 +135,7 @@ type Membership struct {
 type CreateSiteInput struct {
 	URL           string
 	Name          string
+	Note          string
 	CredentialRef string
 	Status        string
 }

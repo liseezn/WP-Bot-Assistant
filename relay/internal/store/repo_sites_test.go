@@ -282,3 +282,45 @@ func mustCreateSite(t *testing.T, st *Store, url, name string) Site {
 	}
 	return site
 }
+
+func TestSiteMetaUpdateAndDelete(t *testing.T) {
+	st := openMigratedStore(t)
+	ctx := context.Background()
+	user, _ := st.CreateUser(ctx, "管理员")
+	site, err := st.CreateSite(ctx, CreateSiteInput{
+		URL: "https://example.com", Name: "旧名", CredentialRef: "v1:x", Status: SiteStatusActive,
+	})
+	if err != nil {
+		t.Fatalf("CreateSite() error = %v", err)
+	}
+	if err := st.UpdateSiteMeta(ctx, site.ID, "新名", "我的主站"); err != nil {
+		t.Fatalf("UpdateSiteMeta() error = %v", err)
+	}
+	got, err := st.GetSite(ctx, site.ID)
+	if err != nil || got.Name != "新名" || got.Note != "我的主站" {
+		t.Fatalf("site = %+v, %v", got, err)
+	}
+	if err := st.UpdateSiteMeta(ctx, site.ID+9999, "x", ""); !errors.Is(err, ErrSiteNotFound) {
+		t.Fatalf("UpdateSiteMeta(unknown) error = %v", err)
+	}
+
+	// 有任务时不能删。
+	busy, _ := st.CreateSite(ctx, CreateSiteInput{URL: "https://b.example.com", Name: "B", CredentialRef: "v1:x", Status: SiteStatusActive})
+	if _, _, err := st.CreateTask(ctx, CreateTaskInput{
+		SiteID: busy.ID, UserID: user.ID, Action: "post.publish",
+		PayloadJSON: "{}", PayloadHash: "h", IdempotencyKey: "k",
+	}); err != nil {
+		t.Fatalf("CreateTask() error = %v", err)
+	}
+	if err := st.DeleteSite(ctx, busy.ID); !errors.Is(err, ErrSiteInUse) {
+		t.Fatalf("DeleteSite(busy) error = %v, want ErrSiteInUse", err)
+	}
+
+	// 无任务可删。
+	if err := st.DeleteSite(ctx, site.ID); err != nil {
+		t.Fatalf("DeleteSite() error = %v", err)
+	}
+	if err := st.DeleteSite(ctx, site.ID); !errors.Is(err, ErrSiteNotFound) {
+		t.Fatalf("DeleteSite(again) error = %v", err)
+	}
+}

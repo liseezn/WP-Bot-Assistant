@@ -33,7 +33,7 @@ cd WP-Bot-Assistant
 
 从 Release 下载插件 zip（示例为 v0.0.4）：
 
-- https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.10
+- https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.11
 - 文件：`wpbot-assistant-0.5.0.zip`
 
 WordPress 后台 → 插件 → 安装插件 → 上传插件 → 启用。若要用配对自动创建应用密码，**此时不用手工建密码**；否则先创建专用账号并生成 Application Password。
@@ -84,12 +84,12 @@ ssh -L 8080:127.0.0.1:8080 <user>@<server>
 
 ## 5. 方式 B：1Panel 编排
 
-1. 拉取镜像：`ghcr.io/liseezn/wpbot-relay:0.0.10`（或 `:latest`）。首次使用前到 GitHub → Packages 把该包设为 **public**，或在 1Panel「容器 → 仓库」配置 GHCR 凭据（否则 401）。
+1. 拉取镜像：`ghcr.io/liseezn/wpbot-relay:0.0.11`（或 `:latest`）。首次使用前到 GitHub → Packages 把该包设为 **public**，或在 1Panel「容器 → 仓库」配置 GHCR 凭据（否则 401）。
 2. 1Panel → **容器 → 编排 → 创建编排**，粘贴 [deploy/1panel/docker-compose.yml](../deploy/1panel/docker-compose.yml) 全文。
 3. 在编排项目 `.env` 填写：
 
 ```ini
-IMAGE_TAG=0.0.10
+IMAGE_TAG=0.0.11
 HTTP_PORT=18080
 BIND_ADDR=127.0.0.1
 TZ=Asia/Shanghai
