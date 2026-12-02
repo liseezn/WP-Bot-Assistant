@@ -68,6 +68,7 @@ type WPClient interface {
 		ctx context.Context, id int64, action wpclient.CommentStatusAction, idempotencyKey string,
 	) (wpclient.CommentStatusResult, error)
 	ListEvents(ctx context.Context, p wpclient.ListEventsParams) (wpclient.EventList, error)
+	UploadMedia(ctx context.Context, p wpclient.UploadMediaParams, idempotencyKey string) (wpclient.Media, error)
 }
 
 // ClientFactory 根据站点、凭据与随机路径前缀创建客户端；生产实现会做 SSRF 校验与安全拨号。
@@ -108,9 +109,10 @@ type Processor struct {
 	timingMu sync.Mutex
 	timings  []Timing
 
-	runtimeFn func() config.Runtime
-	aiTools   *tool.Registry
-	assistant atomic.Pointer[assistant]
+	runtimeFn  func() config.Runtime
+	aiTools    *tool.Registry
+	fetchImage func(ctx context.Context, raw string) ([]byte, string, string, error)
+	assistant  atomic.Pointer[assistant]
 }
 
 // NewProcessor 校验依赖并返回处理器。
@@ -160,6 +162,9 @@ func NewProcessor(opts Options) (*Processor, error) {
 		confirmer:   confirmer,
 		runtimeFn:   runtimeFn,
 		aiTools:     aiTools,
+		fetchImage: func(ctx context.Context, raw string) ([]byte, string, string, error) {
+			return downloadImage(ctx, raw, runtimeFn().SSRFAllowPrivateNetworks)
+		},
 	}
 	processor.assistant.Store(assist)
 	return processor, nil

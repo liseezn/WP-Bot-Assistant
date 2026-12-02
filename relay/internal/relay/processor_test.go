@@ -185,6 +185,11 @@ func (f *fakeWP) ModerateComment(
 	return f.moderate, f.moderateErr
 }
 
+func (f *fakeWP) UploadMedia(_ context.Context, p wpclient.UploadMediaParams, _ string) (wpclient.Media, error) {
+	f.calls++
+	return wpclient.Media{ID: 1, URL: "https://example.com/wp-content/uploads/m.png", MimeType: p.MimeType, Filename: p.Filename, Size: len(p.DataBase64)}, nil
+}
+
 func (f *fakeWP) ListEvents(_ context.Context, p wpclient.ListEventsParams) (wpclient.EventList, error) {
 	f.calls++
 	f.lastEventsParams = p

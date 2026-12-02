@@ -1,6 +1,6 @@
 # AI 工具契约
 
-**版本：1.0.0｜文档修订：2026-11-29｜状态：已实现（11 个工具全部接通）**
+**版本：1.0.0｜文档修订：2026-12-02｜状态：已实现（12 个工具全部接通）**
 
 本文定义 Relay 暴露给 AI 的白名单工具、参数 Schema、执行契约与失败映射。AI 只能提出工具调用意图；是否执行、以什么参数执行，由 Relay 服务端决定。端点细节见 [API 参考](api-reference.md)，错误码见 [错误码目录](error-codes.md)。
 
@@ -110,10 +110,11 @@ idempotency_key = base32(sha256(
 | `wp_list_comments` | 评论列表 | R0 | 否 | Reviewer | `moderate_comments` | 自然幂等 | GET /comments | Phase 2 |
 | `wp_get_comment` | 评论详情 | R0 | 否 | Reviewer | `moderate_comments` | 自然幂等 | GET /comments/{id} | Phase 2 |
 | `wp_moderate_comment` | 批准/垃圾/删除评论 | R2 | 默认**是**（站点策略可调） | Reviewer | `moderate_comments` | 必需 | POST /comments/{id}/approve （另含 /spam、/trash） | Phase 3 |
+| `wp_upload_media` | 上传图片到媒体库 | R2 | **是** | Editor | `upload_files` | 必需 | POST /media | Phase 4 |
 
 “Relay 角色下限”只说明某角色**可以**触发该工具；实际是否放行还需 WordPress capability 与站点策略同时满足（[权限模型](permissions.md)）。
 
-**实现状态：**11 个工具全部接通（插件 0.5.0 提供 `PATCH /posts/{id}`）。未登记工具不进入系统提示词；模型若强行调用，按未登记工具拒绝（`PERM_TOOL_NOT_ALLOWED`）。
+**实现状态：**12 个工具全部接通（插件 0.7.0 提供 `POST /media`）。未登记工具不进入系统提示词；模型若强行调用，按未登记工具拒绝（`PERM_TOOL_NOT_ALLOWED`）。
 
 **本版实现细节：**
 
@@ -408,6 +409,30 @@ idempotency_key = base32(sha256(
 
 **输出**：`{ "id": 456, "status": "approve", "changed": true }`。
 
+### 4.12 wp_upload_media（R2，强制确认）
+
+**输入**
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "wp_upload_media.input",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["url"],
+  "properties": {
+    "url": { "type": "string", "maxLength": 2048 },
+    "filename": { "type": "string", "maxLength": 200 },
+    "alt_text": { "type": "string", "maxLength": 200 }
+  }
+}
+```
+
+- `url` 必须是 https；Relay 复用 SSRF 校验下载、不跟随重定向、单图 ≤ 5 MiB，再调用 `POST /media`。
+- 确认摘要包含文件名、类型与大小；执行时重新下载并复用任务幂等键。
+
+**输出**：`{ "id": 201, "url": "...", "mime_type": "image/png", "size": 1024, "filename": "photo.png" }`。
+
 ## 5. 上下文与输出裁剪
 
 | 场景 | 规则 |
@@ -426,7 +451,7 @@ idempotency_key = base32(sha256(
 
 - 执行任意 PHP、SQL、Shell、Node 代码。
 - 抓取任意 URL、代理请求、下载附件。
-- 上传媒体、修改主题/插件文件、安装或更新插件。
+- 修改主题/插件文件、安装或更新插件（媒体上传已作为 `wp_upload_media` 白名单工具开放）。
 - 用户管理（创建、改角色、删除用户）、站点设置修改。
 - 物理删除任何对象、批量删除、批量发布。
 - 读取或输出凭据、Token、Application Password、数据库文件。

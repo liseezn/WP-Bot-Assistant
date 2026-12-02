@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.17 — 2026-12-02
+
+### Added — Relay 媒体上传命令与工具
+
+- `wpclient.UploadMedia` 调用 `POST /media`；新命令 `上传媒体 <URL>`（`上传图片 <URL>`）下载 https 图片 → 确认 → 创建附件。
+- 新工具 `wp_upload_media`（R2，确认，`upload_files`，`media.upload` 任务）；下载复用 SSRF 校验、不跟随重定向、≤5 MiB。
+- 执行器新增 `media.upload`（重新下载后上传，幂等键复用）。
+- 测试：Go 348（新增 UploadMedia、命令解析、提议/下载失败、摘要）。
+
+
+
 ## 0.0.16 — 2026-12-02
 
 ### Added — 插件图片上传端点 /media
