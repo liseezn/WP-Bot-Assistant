@@ -22,6 +22,7 @@ const (
 	cmdCancel
 	cmdSites
 	cmdSwitchSite
+	cmdSchedulePublish
 	cmdComments
 	cmdComment
 	cmdApprove
@@ -33,12 +34,13 @@ const (
 )
 
 type command struct {
-	kind      commandKind
-	postID    int64
-	commentID int64
-	siteID    int64
-	code      string
-	hasCode   bool
+	kind        commandKind
+	postID      int64
+	commentID   int64
+	siteID      int64
+	scheduleRaw string
+	code        string
+	hasCode     bool
 }
 
 // parseCommand 解析固定命令。Phase 2 不接 AI（AI 编排属于 Phase 3），
@@ -65,6 +67,9 @@ func parseCommand(text string) command {
 	}
 	if id, ok := parseTrailingID(lower, "切换站点", "使用站点", "switch"); ok {
 		return command{kind: cmdSwitchSite, siteID: id}
+	}
+	if postID, schedule, ok := parseScheduledPublish(normalized, "定时发布", "schedule"); ok {
+		return command{kind: cmdSchedulePublish, postID: postID, scheduleRaw: schedule}
 	}
 	if id, ok := parseTrailingID(lower, "发布", "publish"); ok {
 		return command{kind: cmdPublish, postID: id}
@@ -111,6 +116,26 @@ func parseCommand(text string) command {
 		}
 	}
 	return command{kind: cmdUnknown}
+}
+
+// parseScheduledPublish 解析「定时发布 <ID> <时间>」；时间串原样保留，由业务层按站点时区解析。
+func parseScheduledPublish(text string, prefixes ...string) (int64, string, bool) {
+	for _, prefix := range prefixes {
+		if !strings.HasPrefix(text, prefix) {
+			continue
+		}
+		rest := strings.TrimSpace(text[len(prefix):])
+		fields := strings.Fields(rest)
+		if len(fields) < 2 {
+			return 0, "", false
+		}
+		id, err := strconv.ParseInt(strings.TrimPrefix(fields[0], "#"), 10, 64)
+		if err != nil || id <= 0 {
+			return 0, "", false
+		}
+		return id, strings.Join(fields[1:], " "), true
+	}
+	return 0, "", false
 }
 
 // parseBindingCode 解析「绑定」「绑定 ABCD-EFGH」两种形式；码保持原样，由

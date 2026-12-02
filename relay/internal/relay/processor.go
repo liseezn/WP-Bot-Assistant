@@ -170,7 +170,7 @@ func (p *Processor) process(
 
 	// 写路径：发布/删除先提案确认，确认与取消不访问 WordPress。
 	switch cmd.kind {
-	case cmdPublish, cmdTrash:
+	case cmdPublish, cmdTrash, cmdSchedulePublish:
 		return p.handlePropose(ctx, cmd, site, principal, requestID)
 	case cmdConfirm:
 		return p.handleConfirm(ctx, cmd, site, principal, requestID)

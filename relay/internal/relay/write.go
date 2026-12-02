@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/confirm"
@@ -61,7 +62,7 @@ func (p *Processor) handlePropose(
 		return p.fail(requestID, code, friendlyError(code))
 	}
 
-	action, targetAction, payloadJSON, precheck := publishIntent(cmd.kind, post)
+	action, targetAction, payloadJSON, precheck := publishIntent(cmd, post, site.Timezone, p.now())
 	if precheck != "" {
 		return Reply{RequestID: requestID, Segments: splitSegments(precheck)}
 	}
@@ -105,8 +106,8 @@ func (p *Processor) handlePropose(
 }
 
 // publishIntent 生成动作、参数体与前置检查提示；前置检查非空表示无需创建确认。
-func publishIntent(kind commandKind, post wpclient.Post) (action, targetAction, payloadJSON, precheck string) {
-	switch kind {
+func publishIntent(cmd command, post wpclient.Post, timezone string, now time.Time) (action, targetAction, payloadJSON, precheck string) {
+	switch cmd.kind {
 	case cmdPublish:
 		action = actionPostPublish
 		targetAction = "发布"
@@ -119,6 +120,21 @@ func publishIntent(kind commandKind, post wpclient.Post) (action, targetAction, 
 		case "trash":
 			precheck = "文章在回收站中，不能直接发布；请先恢复文章。"
 		}
+	case cmdSchedulePublish:
+		action = actionPostPublish
+		localDisplay, gmt, err := scheduleToGMT(cmd.scheduleRaw, timezone, now)
+		if err != nil {
+			precheck = "定时发布时间无法识别，请用「定时发布 <ID> YYYY-MM-DD HH:MM」格式（站点时区 " + timezoneName(timezone) + "）。"
+			return action, targetAction, payloadJSON, precheck
+		}
+		payloadJSON = fmt.Sprintf(`{"post_id":%d,"status":"future","date_gmt":%q}`, post.ID, gmt)
+		targetAction = "定时发布（站点时间 " + localDisplay + "）"
+		switch post.Status {
+		case "future":
+			precheck = "该文章已设置定时发布，如需改期请先取消定时。"
+		case "trash":
+			precheck = "文章在回收站中，不能定时发布；请先恢复文章。"
+		}
 	case cmdTrash:
 		action = actionPostTrash
 		targetAction = "移入回收站（可恢复）"
@@ -128,6 +144,59 @@ func publishIntent(kind commandKind, post wpclient.Post) (action, targetAction, 
 		}
 	}
 	return action, targetAction, payloadJSON, precheck
+}
+
+// scheduleToGMT 把站点本地时间解析为 UTC date_gmt（RFC3339 秒级 Z 后缀）。
+//
+// 支持：YYYY-MM-DD HH:MM[:SS]、YYYY-MM-DDTHH:MM[:SS]、HH:MM（当日）。
+// 时区取站点 IANA 时区名，解析失败回落到 UTC；结果必须至少 60 秒后。
+func scheduleToGMT(raw, timezone string, now time.Time) (localDisplay, gmt string, err error) {
+	location, loadErr := time.LoadLocation(strings.TrimSpace(timezone))
+	if loadErr != nil || location == nil {
+		location = time.UTC
+	}
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", "", errors.New("empty schedule")
+	}
+	layouts := []string{
+		"2006-01-02 15:04",
+		"2006-01-02 15:04:05",
+		"2006-01-02T15:04",
+		"2006-01-02T15:04:05",
+	}
+	var parsed time.Time
+	parsedOK := false
+	for _, layout := range layouts {
+		if t, parseErr := time.ParseInLocation(layout, raw, location); parseErr == nil {
+			parsed = t
+			parsedOK = true
+			break
+		}
+	}
+	if !parsedOK {
+		if t, parseErr := time.ParseInLocation("15:04", raw, location); parseErr == nil {
+			year, month, day := now.In(location).Date()
+			parsed = time.Date(year, month, day, t.Hour(), t.Minute(), 0, 0, location)
+			parsedOK = true
+		}
+	}
+	if !parsedOK {
+		return "", "", errors.New("unrecognized schedule")
+	}
+	if !parsed.After(now.Add(60 * time.Second)) {
+		return "", "", errors.New("schedule too soon")
+	}
+	return parsed.Format("2006-01-02 15:04"), parsed.UTC().Format("2006-01-02T15:04:05Z"), nil
+}
+
+// timezoneName 返回可展示的时区名；空或非法时显示 UTC。
+func timezoneName(tz string) string {
+	location, err := time.LoadLocation(strings.TrimSpace(tz))
+	if err != nil || location == nil {
+		return "UTC"
+	}
+	return location.String()
 }
 
 // handleCommentPropose 处理「批准/垃圾/删除评论 <ID>」：先读评论生成摘要，再创建待确认记录。
