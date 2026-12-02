@@ -23,6 +23,7 @@ const (
 	cmdSites
 	cmdSwitchSite
 	cmdSchedulePublish
+	cmdSiteEvents
 	cmdComments
 	cmdComment
 	cmdApprove
@@ -58,6 +59,8 @@ func parseCommand(text string) command {
 		return command{kind: cmdDrafts}
 	case "站点列表", "列出站点", "sites":
 		return command{kind: cmdSites}
+	case "站点事件", "最新事件", "事件", "events":
+		return command{kind: cmdSiteEvents}
 	case "能力", "权限", "capabilities":
 		return command{kind: cmdCapabilities}
 	}

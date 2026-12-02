@@ -273,6 +273,13 @@ func (p *Processor) dispatch(
 		})
 		return splitSegments(renderSite(site.Name, health, info)), "", nil
 
+	case cmdSiteEvents:
+		events, err := p.store.ListSiteEventsForSite(ctx, site.ID, 10)
+		if err != nil {
+			return nil, "INTERNAL_ERROR", err
+		}
+		return splitSegments(renderSiteEvents(site.Name, events)), "", nil
+
 	case cmdDrafts:
 		perPage := 5
 		if p.rt().WPPerPageMax < perPage {

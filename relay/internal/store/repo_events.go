@@ -209,3 +209,31 @@ func scanSiteEvent(scanner rowScanner) (SiteEvent, error) {
 	event.ObjectID = objID.String
 	return event, nil
 }
+
+// ListSiteEventsForSite 返回单站点的最近事件（倒序）。
+func (s *Store) ListSiteEventsForSite(ctx context.Context, siteID int64, limit int) ([]SiteEvent, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+siteEventColumns+`
+		   FROM site_events
+		  WHERE site_id = ?
+		  ORDER BY occurred_at DESC, event_id ASC
+		  LIMIT ?`,
+		siteID, normalizeSiteEventLimit(limit),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("store: list site events: %w", err)
+	}
+	defer rows.Close()
+	events := make([]SiteEvent, 0)
+	for rows.Next() {
+		event, err := scanSiteEvent(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: list site events: %w", err)
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: list site events: %w", err)
+	}
+	return events, nil
+}
