@@ -1,5 +1,17 @@
 ## 未发布（Unreleased）
 
+## 0.0.11 — 2026-12-02
+
+### Added — 站点列表编辑名称/备注与删除
+
+- 迁移 `0007_site_note.sql`：sites 增加 `note` 列。
+- 管理台站点列表新增「编辑」（名称/备注）与「删除」；删除前若有任务/确认记录返回 409（建议停用而非删除）。
+- 新接口：`PATCH /admin/api/sites/{id}`、`DELETE /admin/api/sites/{id}`（登录 + CSRF）。
+- 审计新增 `site.updated` / `site.deleted`；后台界面重构为标签页 + 卡片 + 状态徽标 + Toast。
+- 测试：Go 337（新增站点元数据/删除约束 + 管理台 PATCH/DELETE）。
+
+
+
 ## 0.0.10 — 2026-12-02
 
 ### Added — P1 多站点切换

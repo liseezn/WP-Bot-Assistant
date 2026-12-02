@@ -5,205 +5,355 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WP Bot Assistant 管理台</title>
 <style>
-  :root { color-scheme: light dark; }
-  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans SC", sans-serif; margin: 0; background: #0f172a; color: #e2e8f0; }
-  main { max-width: 720px; margin: 0 auto; padding: 40px 20px 80px; }
-  h1 { font-size: 22px; margin: 0 0 20px; }
-  section { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 22px; margin-bottom: 16px; }
-  h2 { font-size: 16px; margin: 0 0 14px; }
-  label { display: block; font-size: 13px; color: #cbd5e1; margin: 10px 0 4px; }
-  input { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #e2e8f0; font-size: 14px; }
-  button { margin-top: 14px; padding: 9px 16px; border-radius: 8px; border: 0; background: #2563eb; color: #fff; font-size: 14px; cursor: pointer; }
-  button.secondary { background: #334155; }
-  .hint { color: #94a3b8; font-size: 12px; margin-top: 10px; }
-  .error { color: #fca5a5; }
-  .ok { color: #86efac; }
-  pre { background: #0b1220; padding: 10px; border-radius: 8px; font-size: 12px; white-space: pre-wrap; }
-  .hidden { display: none; }
-  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  :root {
+    color-scheme: dark;
+    --bg: #0b1020;
+    --panel: #111a2e;
+    --panel-2: #0f1626;
+    --border: #22304a;
+    --text: #e6edf7;
+    --muted: #8b98ad;
+    --accent: #3b82f6;
+    --accent-2: #2563eb;
+    --green: #22c55e;
+    --red: #f87171;
+    --amber: #fbbf24;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Noto Sans SC", sans-serif;
+    background: radial-gradient(1200px 600px at 80% -10%, #16213c 0%, var(--bg) 55%);
+    color: var(--text);
+    min-height: 100vh;
+    font-size: 14px;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  code { background: rgba(59,130,246,.12); border: 1px solid rgba(59,130,246,.25); border-radius: 6px; padding: 1px 6px; font-size: 12px; }
+
+  header.top {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 16px;
+    padding: 14px 28px;
+    background: rgba(11,16,32,.85);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: linear-gradient(135deg, var(--accent), #7c3aed);
+    display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 16px;
+  }
+  .brand h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  .brand .sub { font-size: 11px; color: var(--muted); }
+  .spacer { flex: 1; }
+  .session { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); }
+  .session .who { color: var(--text); font-weight: 600; }
+
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 28px 90px; }
+  .hidden { display: none !important; }
+
+  /* login */
+  .login-card { max-width: 400px; margin: 8vh auto 0; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 26px;
+    box-shadow: 0 12px 34px rgba(0,0,0,.35);
+  }
+
+  /* tabs */
+  nav.tabs {
+    display: flex; flex-wrap: wrap; gap: 6px;
+    margin-bottom: 20px; padding: 6px;
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px;
+  }
+  nav.tabs button {
+    border: 0; background: transparent; color: var(--muted);
+    padding: 9px 15px; border-radius: 9px; cursor: pointer; font-size: 13px; font-weight: 600;
+  }
+  nav.tabs button:hover { color: var(--text); background: rgba(255,255,255,.04); }
+  nav.tabs button.active { color: #fff; background: var(--accent-2); }
+
+  .panel { animation: fade .18s ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; } }
+
+  h2 { font-size: 17px; margin: 0 0 6px; }
+  h3 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; margin: 24px 0 10px; }
+  .lead { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
+
+  .grid { display: grid; gap: 16px; }
+  .grid.two { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 860px) { .grid.two { grid-template-columns: 1fr; } }
+
+  .status-line {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 12px 14px; border-radius: 10px;
+    background: var(--panel-2); border: 1px solid var(--border); margin-bottom: 14px; font-size: 13px;
+  }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.on { background: var(--green); box-shadow: 0 0 0 3px rgba(34,197,94,.18); }
+  .dot.off { background: var(--muted); }
+
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .badge.active { background: rgba(34,197,94,.15); color: #4ade80; }
+  .badge.disabled { background: rgba(139,152,173,.15); color: var(--muted); }
+  .badge.pending { background: rgba(251,191,36,.15); color: var(--amber); }
+  .badge.error { background: rgba(248,113,113,.15); color: var(--red); }
+
+  label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 5px; }
+  input, select, textarea {
+    width: 100%; padding: 10px 12px; border-radius: 9px;
+    border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 14px;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(59,130,246,.18); }
+  textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .field-row.three { grid-template-columns: 1fr 1fr 1fr; }
+  @media (max-width: 720px) { .field-row, .field-row.three { grid-template-columns: 1fr; } }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--text); font-size: 13px; }
+  .check input { width: auto; }
+
+  button.btn {
+    border: 0; border-radius: 9px; cursor: pointer; font-weight: 600; font-size: 13px;
+    padding: 9px 15px; background: var(--accent-2); color: #fff;
+  }
+  button.btn:hover { background: #1d4ed8; }
+  button.btn.secondary { background: #26334d; color: var(--text); }
+  button.btn.secondary:hover { background: #31415f; }
+  button.btn.danger { background: #7f1d1d; }
+  button.btn.sm { padding: 5px 10px; font-size: 12px; }
+  .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 12px; }
+  th { text-align: left; padding: 9px 10px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 9px 10px; border-bottom: 1px solid rgba(34,48,74,.6); vertical-align: middle; }
+  tbody tr:hover { background: rgba(255,255,255,.025); }
+  td.mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--muted); }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+  .table-wrap table { margin: 0; }
+  .table-wrap th, .table-wrap td { padding: 10px 12px; }
+
+  .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  .error { color: var(--red); }
+  .ok { color: #4ade80; }
+  pre.code {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px; font-size: 15px; letter-spacing: 2px; text-align: center; white-space: pre-wrap;
+    font-family: ui-monospace, Menlo, monospace;
+  }
+
+  .qr-card { display: inline-block; padding: 12px; background: #fff; border-radius: 12px; margin: 8px 0; }
+  .qr-card img { display: block; width: 220px; height: 220px; border-radius: 6px; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+    max-width: 80vw; padding: 10px 16px; border-radius: 10px; font-size: 13px;
+    background: #16233c; border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0,0,0,.4);
+    opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 50;
+  }
+  #toast.show { opacity: 1; }
 </style>
 </head>
 <body>
-<main>
-  <h1>WP Bot Assistant 管理台</h1>
+<header class="top">
+  <div class="brand">
+    <div class="logo">W</div>
+    <div>
+      <h1>WP Bot Assistant 管理台</h1>
+      <div class="sub">Relay 控制台</div>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <div class="session" id="sessionBar">
+    <span class="who" id="welcome"></span>
+    <span id="expires"></span>
+    <button class="btn secondary sm" onclick="logout()">退出登录</button>
+  </div>
+</header>
 
-  <section id="loginSection">
-    <h2>管理员登录</h2>
+<main class="wrap">
+
+  <section id="loginSection" class="login-card card">
+    <div class="brand" style="margin-bottom:14px">
+      <div class="logo">W</div>
+      <div><h2 style="font-size:18px;margin:0">管理员登录</h2>
+      <div class="hint" style="margin:0">管理台仅在本机/内网或 HTTPS 反向代理后使用。</div></div>
+    </div>
     <label for="username">用户名（显示名）</label>
     <input id="username" autocomplete="username" placeholder="站长">
     <label for="password">口令</label>
     <input id="password" type="password" autocomplete="current-password" placeholder="至少 12 位">
-    <button onclick="login()">登录</button>
-    <div class="hint" id="loginHint">管理台仅在本机/内网或 HTTPS 反向代理后使用。</div>
+    <div class="actions"><button class="btn" onclick="login()">登录</button></div>
+    <div class="hint" id="loginHint"></div>
   </section>
 
-  <section id="sessionSection" class="hidden">
-    <div class="row">
-      <h2 id="welcome">已登录</h2>
-      <button class="secondary" onclick="logout()">退出登录</button>
+  <section id="appSection" class="hidden">
+    <nav class="tabs" id="tabs">
+      <button data-tab="ilink" class="active" onclick="showTab('ilink')">通道</button>
+      <button data-tab="sites" onclick="showTab('sites')">站点</button>
+      <button data-tab="settings" onclick="showTab('settings')">配置</button>
+      <button data-tab="pairing" onclick="showTab('pairing')">配对</button>
+      <button data-tab="binding" onclick="showTab('binding')">绑定</button>
+      <button data-tab="tasks" onclick="showTab('tasks')">任务</button>
+      <button data-tab="audit" onclick="showTab('audit')">审计</button>
+      <button data-tab="timings" onclick="showTab('timings')">诊断</button>
+    </nav>
+
+    <div class="grid">
+      <section id="ilinkSection" class="panel card">
+        <h2>微信 iLink 通道</h2>
+        <p class="lead">扫码登录、启停通道；凭据保存在 <code>/data/ilink/token.json</code>（0600）。</p>
+        <div class="status-line" id="ilinkState">加载中…</div>
+        <div class="actions">
+          <button class="btn" onclick="startChannel()">启动通道</button>
+          <button class="btn secondary" onclick="stopChannel()">停止通道</button>
+          <button class="btn secondary" onclick="startIlink()">获取登录二维码</button>
+        </div>
+        <div id="qrBox" class="hidden">
+          <div class="qr-card"><img id="qrImage" alt="iLink 登录二维码"></div>
+          <div class="hint" id="qrStatus">等待扫码…</div>
+          <div class="hint"><a id="qrOpen" href="#" target="_blank" rel="noreferrer">二维码显示不出来？在微信页面打开</a></div>
+        </div>
+        <div class="hint">扫码后点「启动通道」即可收发，无需重启；设置 <code>ILINK_SDK</code> 后重启会自动启动通道。</div>
+      </section>
+
+      <section id="sitesSection" class="panel card hidden">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <div><h2>站点列表</h2><p class="lead" id="sitesHint" style="margin:0">加载中…</p></div>
+          <button class="btn secondary sm" onclick="loadSites()">刷新</button>
+        </div>
+        <div class="table-wrap"><table id="sitesTable">
+          <thead><tr><th>ID</th><th>名称</th><th>URL</th><th>状态</th><th>插件</th><th>备注</th><th>最近检查</th><th>操作</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </section>
+
+      <section id="settingsSection" class="panel card hidden">
+        <h2>运行配置</h2>
+        <p class="lead">保存后新请求立即生效；系统项（监听地址/密钥等）仍需重启。<span class="hint" id="overridden"></span></p>
+
+        <h3>AI 编排</h3>
+        <label class="check"><input id="aiEnabled" type="checkbox"> 启用 AI 编排</label>
+        <div class="field-row">
+          <div><label for="aiProvider">Provider</label>
+            <select id="aiProvider">
+              <option value="openai">openai</option>
+              <option value="deepseek">deepseek</option>
+              <option value="openai_compatible">openai_compatible</option>
+            </select>
+          </div>
+          <div><label for="aiModel">模型 ID</label><input id="aiModel" placeholder="官方文档核实的模型 ID"></div>
+        </div>
+        <label for="aiBaseURL">Base URL（openai_compatible 必填，必须 HTTPS）</label>
+        <input id="aiBaseURL" placeholder="https://api.openai.com/v1">
+        <label for="aiAPIKey">API Key（留空表示不修改）</label>
+        <input id="aiAPIKey" type="password" autocomplete="new-password" placeholder="已配置则留空">
+        <div class="field-row">
+          <div><label for="aiTimeout">超时（毫秒）</label><input id="aiTimeout" type="number" min="1000" max="120000"></div>
+          <div><label for="aiTokens">最大输出 tokens</label><input id="aiTokens" type="number" min="128" max="8192"></div>
+        </div>
+
+        <h3>限流、确认与去重</h3>
+        <div class="field-row three">
+          <div><label for="rateLimit">每分钟限流</label><input id="rateLimit" type="number" min="1" max="6000"></div>
+          <div><label for="confirmationTTL">确认有效期（秒）</label><input id="confirmationTTL" type="number" min="60" max="900"></div>
+          <div><label for="dedupHours">去重保留（小时）</label><input id="dedupHours" type="number" min="1" max="8760"></div>
+        </div>
+
+        <h3>WordPress 与安全</h3>
+        <div class="field-row three">
+          <div><label for="wpTimeout">WP 超时（毫秒）</label><input id="wpTimeout" type="number" min="1000" max="120000"></div>
+          <div><label for="wpPerPage">分页上限</label><input id="wpPerPage" type="number" min="1" max="100"></div>
+          <div><label for="pollSeconds">事件轮询（秒）</label><input id="pollSeconds" type="number" min="10" max="3600"></div>
+        </div>
+        <label class="check"><input id="ssrfPrivate" type="checkbox"> 允许访问私网/环回站点（高风险，需评审依据）</label>
+
+        <div class="actions">
+          <button class="btn" onclick="saveSettings()">保存配置</button>
+          <button class="btn secondary" onclick="testAI()">测试 AI 连接</button>
+        </div>
+        <div class="hint" id="aiTestResult"></div>
+      </section>
+
+      <section id="pairingSection" class="panel card hidden">
+        <h2>WordPress 配对</h2>
+        <p class="lead">生成一次性字符串，粘贴到 WordPress 后台「设置 → WP Bot Assistant → 连接 Relay」。10 分钟内有效、单次使用；重新生成会使旧字符串失效。</p>
+        <div class="actions"><button class="btn" onclick="createPairing()">生成配对字符串</button></div>
+        <label for="pairingString">配对字符串</label>
+        <textarea id="pairingString" readonly rows="4" placeholder="生成后显示在这里"></textarea>
+        <div class="hint" id="pairingHint"></div>
+      </section>
+
+      <section id="bindingSection" class="panel card hidden">
+        <h2>微信绑定</h2>
+        <p class="lead">微信提示「尚未绑定」时生成一次性绑定码，在微信里发「绑定 XXXX-XXXX」。默认绑定当前管理员（user_id <span id="bindingUserId">-</span>）。</p>
+        <div class="actions"><button class="btn" onclick="createBindingCode()">生成绑定码</button></div>
+        <div id="bindingBox" class="hidden">
+          <pre class="code" id="bindingCode"></pre>
+          <div class="hint" id="bindingHint"></div>
+        </div>
+        <div class="hint">绑定码 10 分钟有效、单次使用；重新生成会使旧码失效。</div>
+      </section>
+
+      <section id="tasksSection" class="panel card hidden">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <div><h2>最近任务</h2><p class="lead" id="tasksHint" style="margin:0">加载中…</p></div>
+          <button class="btn secondary sm" onclick="loadTasks()">刷新</button>
+        </div>
+        <div class="table-wrap"><table id="tasksTable">
+          <thead><tr><th>ID</th><th>站点</th><th>动作</th><th>状态</th><th>尝试</th><th>错误</th><th>更新时间</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </section>
+
+      <section id="auditSection" class="panel card hidden">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <div><h2>最近审计</h2><p class="lead" id="auditHint" style="margin:0">加载中…</p></div>
+          <button class="btn secondary sm" onclick="loadAudit()">刷新</button>
+        </div>
+        <div class="table-wrap"><table id="auditTable">
+          <thead><tr><th>时间</th><th>事件</th><th>主体</th><th>结果</th><th>错误码</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </section>
+
+      <section id="timingsSection" class="panel card hidden">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <div><h2>最近消息耗时</h2><p class="lead" style="margin:0">最新 20 条；duration_ms 大说明卡在模型或 WordPress 调用。</p></div>
+          <button class="btn secondary sm" onclick="loadTimings()">刷新</button>
+        </div>
+        <div class="table-wrap"><table id="timingsTable">
+          <thead><tr><th>时间</th><th>耗时 ms</th><th>结果</th><th>request_id</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </section>
     </div>
-    <div class="hint">会话到期时间：<span id="expires"></span></div>
-    <div class="hint" id="noCredentialHint" class="hidden"></div>
-  </section>
-
-  <section id="ilinkSection" class="hidden">
-    <h2>微信 iLink 绑定</h2>
-    <div class="hint" id="ilinkState">加载中…</div>
-    <button onclick="startChannel()">启动通道</button>
-    <button class="secondary" onclick="stopChannel()">停止通道</button>
-    <button class="secondary" onclick="startIlink()">获取登录二维码</button>
-    <div id="qrBox" class="hidden">
-      <p class="hint">用微信扫码并在手机上确认：</p>
-      <img id="qrImage" alt="iLink 登录二维码" style="max-width:240px;width:100%;background:#fff;border-radius:8px">
-      <div class="hint" id="qrStatus">等待扫码…</div>
-      <div class="hint"><a id="qrOpen" href="#" target="_blank" rel="noreferrer">二维码显示不出来？在微信页面打开</a></div>
-    </div>
-    <div class="hint">扫码成功后凭据保存到 <code>/data/ilink/token.json</code>（0600），点「启动通道」即可开始收发，无需重启。设置 <code>ILINK_SDK</code> 后 Relay 启动时会自动启动通道。</div>
-  </section>
-
-  <section id="sitesSection" class="hidden">
-    <h2>站点列表</h2>
-    <div class="hint" id="sitesHint">加载中…</div>
-    <button class="secondary" onclick="loadSites()">刷新</button>
-    <table id="sitesTable" class="hidden" style="width:100%;border-collapse:collapse;font-size:13px">
-      <thead><tr>
-        <th style="text-align:left;padding:6px">ID</th>
-        <th style="text-align:left;padding:6px">名称</th>
-        <th style="text-align:left;padding:6px">URL</th>
-        <th style="text-align:left;padding:6px">状态</th>
-        <th style="text-align:left;padding:6px">插件</th>
-        <th style="text-align:left;padding:6px">最近检查</th>
-        <th style="text-align:left;padding:6px">操作</th>
-      </tr></thead>
-      <tbody></tbody>
-    </table>
-  </section>
-
-  <section id="tasksSection" class="hidden">
-    <h2>最近任务</h2>
-    <div class="hint" id="tasksHint">加载中…</div>
-    <button class="secondary" onclick="loadTasks()">刷新</button>
-    <table id="tasksTable" class="hidden" style="width:100%;border-collapse:collapse;font-size:13px">
-      <thead><tr>
-        <th style="text-align:left;padding:6px">ID</th>
-        <th style="text-align:left;padding:6px">站点</th>
-        <th style="text-align:left;padding:6px">动作</th>
-        <th style="text-align:left;padding:6px">状态</th>
-        <th style="text-align:left;padding:6px">尝试</th>
-        <th style="text-align:left;padding:6px">错误</th>
-        <th style="text-align:left;padding:6px">更新时间</th>
-      </tr></thead>
-      <tbody></tbody>
-    </table>
-  </section>
-
-  <section id="auditSection" class="hidden">
-    <h2>最近审计</h2>
-    <div class="hint" id="auditHint">加载中…</div>
-    <button class="secondary" onclick="loadAudit()">刷新</button>
-    <table id="auditTable" class="hidden" style="width:100%;border-collapse:collapse;font-size:13px">
-      <thead><tr>
-        <th style="text-align:left;padding:6px">时间</th>
-        <th style="text-align:left;padding:6px">事件</th>
-        <th style="text-align:left;padding:6px">主体</th>
-        <th style="text-align:left;padding:6px">结果</th>
-        <th style="text-align:left;padding:6px">错误码</th>
-      </tr></thead>
-      <tbody></tbody>
-    </table>
-  </section>
-
-  <section id="timingsSection" class="hidden">
-    <h2>最近消息耗时（诊断回复慢）</h2>
-    <div class="hint">最新 20 条；duration_ms 大说明卡在模型或 WordPress 调用。</div>
-    <button class="secondary" onclick="loadTimings()">刷新</button>
-    <table id="timingsTable" class="hidden" style="width:100%;border-collapse:collapse;font-size:13px">
-      <thead><tr>
-        <th style="text-align:left;padding:6px">时间</th>
-        <th style="text-align:left;padding:6px">耗时 ms</th>
-        <th style="text-align:left;padding:6px">结果</th>
-        <th style="text-align:left;padding:6px">request_id</th>
-      </tr></thead>
-      <tbody></tbody>
-    </table>
-  </section>
-
-  <section id="bindingSection" class="hidden">
-    <h2>微信绑定</h2>
-    <p class="hint">微信提示「尚未绑定」时，生成一次性绑定码，然后在微信里发送「绑定 XXXX-XXXX」。默认绑定当前管理员账号（user_id <span id="bindingUserId">-</span>）。</p>
-    <button onclick="createBindingCode()">生成绑定码</button>
-    <div id="bindingBox" class="hidden">
-      <pre id="bindingCode" style="font-size:18px;letter-spacing:2px"></pre>
-      <div class="hint" id="bindingHint"></div>
-    </div>
-    <div class="hint">绑定码 10 分钟有效、单次使用；重新生成会使旧码失效。</div>
-  </section>
-
-  <section id="pairingSection" class="hidden">
-    <h2>WordPress 配对</h2>
-    <p class="hint">生成一次性字符串，粘贴到 WordPress 后台「WP Bot Assistant → 连接 Relay」。字符串包含 Relay 地址与配对码，10 分钟内有效、只能使用一次；重新生成会使旧字符串失效。</p>
-    <button onclick="createPairing()">生成配对字符串</button>
-    <textarea id="pairingString" readonly rows="4" placeholder="生成后显示在这里"></textarea>
-    <div class="hint" id="pairingHint">配对成功后站点会出现在站点列表，无需再手工填 Application Password。</div>
-  </section>
-
-  <section id="settingsSection" class="hidden">
-    <h2>运行配置（保存后即时生效）</h2>
-    <div class="hint" id="overridden"></div>
-
-    <h3>AI 编排</h3>
-    <label><input id="aiEnabled" type="checkbox" style="width:auto"> 启用 AI 编排</label>
-    <div class="row">
-      <div><label for="aiProvider">Provider</label>
-        <select id="aiProvider">
-          <option value="openai">openai</option>
-          <option value="deepseek">deepseek</option>
-          <option value="openai_compatible">openai_compatible</option>
-        </select>
-      </div>
-      <div><label for="aiModel">模型 ID</label><input id="aiModel" placeholder="官方文档核实的模型 ID"></div>
-    </div>
-    <label for="aiBaseURL">Base URL（openai_compatible 必填，必须 HTTPS）</label>
-    <input id="aiBaseURL" placeholder="https://api.openai.com/v1">
-    <label for="aiAPIKey">API Key（留空表示不修改）</label>
-    <input id="aiAPIKey" type="password" autocomplete="new-password" placeholder="已配置则留空">
-    <div class="row">
-      <div><label for="aiTimeout">超时（毫秒）</label><input id="aiTimeout" type="number" min="1000" max="120000"></div>
-      <div><label for="aiTokens">最大输出 tokens</label><input id="aiTokens" type="number" min="128" max="8192"></div>
-    </div>
-
-    <h3>限流、确认与去重</h3>
-    <div class="row">
-      <div><label for="rateLimit">每分钟限流</label><input id="rateLimit" type="number" min="1" max="6000"></div>
-      <div><label for="confirmationTTL">确认有效期（秒）</label><input id="confirmationTTL" type="number" min="60" max="900"></div>
-      <div><label for="dedupHours">消息去重保留（小时）</label><input id="dedupHours" type="number" min="1" max="8760"></div>
-    </div>
-
-    <h3>WordPress 与安全</h3>
-    <div class="row">
-      <div><label for="wpTimeout">WP 请求超时（毫秒）</label><input id="wpTimeout" type="number" min="1000" max="120000"></div>
-      <div><label for="wpPerPage">分页上限</label><input id="wpPerPage" type="number" min="1" max="100"></div>
-      <div><label for="pollSeconds">站点事件轮询（秒）</label><input id="pollSeconds" type="number" min="10" max="3600"></div>
-    </div>
-    <label><input id="ssrfPrivate" type="checkbox" style="width:auto"> 允许访问私网/环回站点（高风险，需评审依据）</label>
-
-    <button onclick="saveSettings()">保存配置</button>
-    <button class="secondary" onclick="testAI()">测试 AI 连接</button>
-    <div class="hint" id="aiTestResult"></div>
-    <div class="hint">敏感值保存后不会回显；保存后新请求立即使用新配置（监听地址、密钥等系统项仍需重启）。</div>
-  </section>
-
-  <section>
-    <h2>调试输出</h2>
-    <pre id="log">就绪</pre>
   </section>
 </main>
+
+<div id="toast"></div>
+
 <script>
 let csrf = '';
+let currentTab = 'ilink';
 function log(message, isError) {
-  const el = document.getElementById('log');
+  const el = document.getElementById('toast');
   el.textContent = message;
-  el.className = isError ? 'error' : 'ok';
+  el.style.borderColor = isError ? 'rgba(248,113,113,.6)' : 'var(--border)';
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(function () { el.classList.remove('show'); }, 4000);
+}
+function showTab(name) {
+  currentTab = name;
+  document.querySelectorAll('#tabs button').forEach(function (b) {
+    b.classList.toggle('active', b.dataset.tab === name);
+  });
+  ['ilinkSection','sitesSection','settingsSection','pairingSection','bindingSection','tasksSection','auditSection','timingsSection'].forEach(function (id) {
+    document.getElementById(id).classList.toggle('hidden', id !== (name + 'Section'));
+  });
 }
 async function api(path, body, method) {
   const response = await fetch(path, {
@@ -221,26 +371,15 @@ async function refresh() {
   try {
     const s = await api('/admin/api/session');
     document.getElementById('loginSection').classList.toggle('hidden', s.authenticated);
-    document.getElementById('sessionSection').classList.toggle('hidden', !s.authenticated);
-    document.getElementById('settingsSection').classList.toggle('hidden', !s.authenticated);
-    document.getElementById('ilinkSection').classList.toggle('hidden', !s.authenticated);
-    document.getElementById('pairingSection').classList.toggle('hidden', !s.authenticated);
-    document.getElementById('bindingSection').classList.toggle('hidden', !s.authenticated);
-    document.getElementById('sitesSection').classList.toggle('hidden', !s.authenticated);
-    document.getElementById('timingsSection').classList.toggle('hidden', !s.authenticated);
-    document.getElementById('tasksSection').classList.toggle('hidden', !s.authenticated);
-    document.getElementById('auditSection').classList.toggle('hidden', !s.authenticated);
-    if (s.authenticated && s.user) document.getElementById('bindingUserId').textContent = s.user.id;
+    document.getElementById('appSection').classList.toggle('hidden', !s.authenticated);
+    document.getElementById('sessionBar').style.display = s.authenticated ? 'flex' : 'none';
     if (s.authenticated) {
       csrf = s.csrf;
-      document.getElementById('welcome').textContent = '已登录：' + s.user.name;
-      document.getElementById('expires').textContent = s.expires_at;
-      loadSettings();
-      loadIlinkStatus();
-      loadSites();
-      loadTimings();
-      loadTasks();
-      loadAudit();
+      document.getElementById('welcome').textContent = s.user.name;
+      document.getElementById('expires').textContent = '会话到期 ' + s.expires_at;
+      document.getElementById('bindingUserId').textContent = s.user.id;
+      loadSettings(); loadIlinkStatus(); loadSites(); loadTimings(); loadTasks(); loadAudit();
+      showTab(currentTab);
     } else if (!s.has_credential) {
       document.getElementById('loginHint').innerHTML = '尚未设置管理口令：请先用安装向导或 <code>wpbot-relay admin set-password --user-id 1</code> 设置。';
     }
@@ -279,37 +418,45 @@ async function loadSites() {
   try {
     const payload = await api('/admin/api/sites');
     const sites = payload.sites || [];
-    hint.textContent = sites.length ? '共 ' + sites.length + ' 个站点' : '还没有站点：可用「WordPress 配对」或在向导/CLI 注册。';
+    hint.textContent = sites.length ? '共 ' + sites.length + ' 个站点' : '还没有站点：用「配对」或 CLI 注册。';
     const body = table.querySelector('tbody');
     body.innerHTML = '';
     sites.forEach(function (site) {
       const row = document.createElement('tr');
-      [site.id, site.name, site.url, site.status, site.plugin_version || '-', site.last_checked_at || '-'].forEach(function (value) {
-        const cell = document.createElement('td');
-        cell.style.padding = '6px';
-        cell.textContent = value === null || value === undefined ? '-' : String(value);
-        row.appendChild(cell);
-      });
-      const actions = document.createElement('td');
-      actions.style.padding = '6px';
+      row.appendChild(cell(String(site.id)));
+      row.appendChild(cell(site.name));
+      const urlCell = cell(site.url); urlCell.className = 'mono'; row.appendChild(urlCell);
+      const statusCell = cell(''); statusCell.innerHTML = '<span class="badge ' + site.status + '">' + site.status + '</span>';
+      row.appendChild(statusCell);
+      row.appendChild(cell(site.plugin_version || '-'));
+      row.appendChild(cell(site.note || '-'));
+      row.appendChild(cell(site.last_checked_at || '-'));
+      const actions = cell('');
       const check = document.createElement('button');
-      check.textContent = '检查';
-      check.className = 'secondary';
-      check.style.margin = '0 4px 0 0';
+      check.textContent = '检查'; check.className = 'btn secondary sm'; check.style.marginRight = '6px';
       check.onclick = function () { checkSite(site.id); };
+      const edit = document.createElement('button');
+      edit.textContent = '编辑'; edit.className = 'btn secondary sm'; edit.style.marginRight = '6px';
+      edit.onclick = function () { editSite(site.id, site.name, site.note || ''); };
       const toggle = document.createElement('button');
       toggle.textContent = site.status === 'disabled' ? '启用' : '停用';
-      toggle.className = 'secondary';
+      toggle.className = 'btn secondary sm'; toggle.style.marginRight = '6px';
       toggle.onclick = function () { toggleSite(site.id, site.status === 'disabled' ? 'active' : 'disabled'); };
-      actions.appendChild(check);
-      actions.appendChild(toggle);
+      const del = document.createElement('button');
+      del.textContent = '删除'; del.className = 'btn danger sm';
+      del.onclick = function () { deleteSite(site.id, site.name); };
+      actions.appendChild(check); actions.appendChild(edit); actions.appendChild(toggle); actions.appendChild(del);
       row.appendChild(actions);
       body.appendChild(row);
     });
     table.classList.toggle('hidden', sites.length === 0);
   } catch (e) { hint.textContent = '读取站点失败：' + e.message; }
 }
-
+function cell(text) {
+  const td = document.createElement('td');
+  td.textContent = text === null || text === undefined ? '-' : String(text);
+  return td;
+}
 async function checkSite(siteId) {
   try {
     const payload = await api('/admin/api/sites/' + siteId + '/check', {});
@@ -317,7 +464,26 @@ async function checkSite(siteId) {
     loadSites();
   } catch (e) { log('站点检查失败：' + e.message, true); loadSites(); }
 }
-
+async function editSite(siteId, currentName, currentNote) {
+  const name = window.prompt('站点名称：', currentName);
+  if (name === null) return;
+  if (!name.trim()) { log('名称不能为空', true); return; }
+  const note = window.prompt('备注（可空）：', currentNote);
+  if (note === null) return;
+  try {
+    await api('/admin/api/sites/' + siteId, { name: name.trim(), note: note }, 'PATCH');
+    log('站点 ' + siteId + ' 已更新');
+    loadSites();
+  } catch (e) { log('更新站点失败：' + e.message, true); }
+}
+async function deleteSite(siteId, siteName) {
+  if (!window.confirm('确认删除站点「' + siteName + '」？此操作不可恢复。')) return;
+  try {
+    await api('/admin/api/sites/' + siteId, {}, 'DELETE');
+    log('站点 ' + siteId + ' 已删除');
+    loadSites();
+  } catch (e) { log('删除站点失败：' + e.message, true); }
+}
 async function toggleSite(siteId, status) {
   try {
     await api('/admin/api/sites/' + siteId + '/status', { status: status });
@@ -325,7 +491,6 @@ async function toggleSite(siteId, status) {
     loadSites();
   } catch (e) { log('更新站点状态失败：' + e.message, true); }
 }
-
 async function loadTasks() {
   const hint = document.getElementById('tasksHint');
   const table = document.getElementById('tasksTable');
@@ -337,18 +502,18 @@ async function loadTasks() {
     body.innerHTML = '';
     tasks.forEach(function (task) {
       const row = document.createElement('tr');
-      [task.id, task.site_id, task.action, task.status, (task.attempt_count + '/' + task.max_attempts), task.last_error_code || '-', task.updated_at].forEach(function (value) {
-        const cell = document.createElement('td');
-        cell.style.padding = '6px';
-        cell.textContent = value === null || value === undefined ? '-' : String(value);
-        row.appendChild(cell);
-      });
+      row.appendChild(cell(task.id));
+      row.appendChild(cell(task.site_id));
+      row.appendChild(cell(task.action));
+      const st = cell(''); st.innerHTML = '<span class="badge ' + task.status + '">' + task.status + '</span>'; row.appendChild(st);
+      row.appendChild(cell(task.attempt_count + '/' + task.max_attempts));
+      row.appendChild(cell(task.last_error_code || '-'));
+      row.appendChild(cell(task.updated_at));
       body.appendChild(row);
     });
     table.classList.toggle('hidden', tasks.length === 0);
   } catch (e) { hint.textContent = '读取任务失败：' + e.message; }
 }
-
 async function loadAudit() {
   const hint = document.getElementById('auditHint');
   const table = document.getElementById('auditTable');
@@ -360,18 +525,16 @@ async function loadAudit() {
     body.innerHTML = '';
     records.forEach(function (record) {
       const row = document.createElement('tr');
-      [record.created_at, record.event_type, record.actor_type + (record.actor_id ? '#' + record.actor_id : ''), record.result, record.error_code || '-'].forEach(function (value) {
-        const cell = document.createElement('td');
-        cell.style.padding = '6px';
-        cell.textContent = value === null || value === undefined ? '-' : String(value);
-        row.appendChild(cell);
-      });
+      const t = cell(record.created_at); t.className = 'mono'; row.appendChild(t);
+      row.appendChild(cell(record.event_type));
+      row.appendChild(cell(record.actor_type + (record.actor_id ? '#' + record.actor_id : '')));
+      const res = cell(''); res.innerHTML = '<span class="badge ' + (record.result === 'success' ? 'active' : 'error') + '">' + record.result + '</span>'; row.appendChild(res);
+      row.appendChild(cell(record.error_code || '-'));
       body.appendChild(row);
     });
     table.classList.toggle('hidden', records.length === 0);
   } catch (e) { hint.textContent = '读取审计失败：' + e.message; }
 }
-
 async function loadTimings() {
   const table = document.getElementById('timingsTable');
   try {
@@ -381,18 +544,15 @@ async function loadTimings() {
     body.innerHTML = '';
     timings.forEach(function (item) {
       const row = document.createElement('tr');
-      [item.at, item.duration_ms, (item.outcome || '') + (item.error_code ? ' / ' + item.error_code : ''), item.request_id].forEach(function (value) {
-        const cell = document.createElement('td');
-        cell.style.padding = '6px';
-        cell.textContent = value === null || value === undefined ? '-' : String(value);
-        row.appendChild(cell);
-      });
+      const t = cell(item.at); t.className = 'mono'; row.appendChild(t);
+      row.appendChild(cell(item.duration_ms));
+      row.appendChild(cell((item.outcome || '') + (item.error_code ? ' / ' + item.error_code : '')));
+      const r = cell(item.request_id); r.className = 'mono'; row.appendChild(r);
       body.appendChild(row);
     });
     table.classList.toggle('hidden', timings.length === 0);
   } catch (e) { log('读取耗时失败：' + e.message, true); }
 }
-
 async function createBindingCode() {
   try {
     const payload = await api('/admin/api/binding-code', { ttl_seconds: 600 });
@@ -403,7 +563,6 @@ async function createBindingCode() {
     log('绑定码已生成：' + payload.binding_code);
   } catch (e) { log('生成绑定码失败：' + e.message, true); }
 }
-
 async function createPairing() {
   try {
     const payload = await api('/admin/api/pairing-code', { ttl_seconds: 600 });
@@ -414,34 +573,24 @@ async function createPairing() {
     log('已生成配对字符串（一次有效，10 分钟内使用）');
   } catch (e) { log('生成配对字符串失败：' + e.message, true); }
 }
-
 async function loadIlinkStatus() {
   try {
     const s = await api('/admin/api/ilink/status');
-    let text = '凭据：' + (s.credential_exists ? '已保存' : '未登录');
-    text += '；通道：' + (s.running ? '运行中' : '已停止');
-    if (!s.sdk_configured) text += '（可在本页手动启动）';
-    if (s.last_error) text += '；最近错误：' + s.last_error;
-    document.getElementById('ilinkState').textContent = text;
+    document.getElementById('ilinkState').innerHTML =
+      '<span class="dot ' + (s.running ? 'on' : 'off') + '"></span>' +
+      '凭据：' + (s.credential_exists ? '已保存' : '未登录') +
+      ' ｜ 通道：' + (s.running ? '运行中' : '已停止') +
+      (s.last_error ? ' ｜ 最近错误：' + s.last_error : '');
   } catch (e) { document.getElementById('ilinkState').textContent = '读取 iLink 状态失败：' + e.message; }
 }
-
 async function startChannel() {
-  try {
-    await api('/admin/api/ilink/start', {});
-    log('通道已启动');
-    loadIlinkStatus();
-  } catch (e) { log('启动通道失败：' + e.message, true); loadIlinkStatus(); }
+  try { await api('/admin/api/ilink/start', {}); log('通道已启动'); loadIlinkStatus(); }
+  catch (e) { log('启动通道失败：' + e.message, true); loadIlinkStatus(); }
 }
-
 async function stopChannel() {
-  try {
-    await api('/admin/api/ilink/stop', {});
-    log('通道已停止（凭据仍保留）');
-    loadIlinkStatus();
-  } catch (e) { log('停止通道失败：' + e.message, true); loadIlinkStatus(); }
+  try { await api('/admin/api/ilink/stop', {}); log('通道已停止（凭据仍保留）'); loadIlinkStatus(); }
+  catch (e) { log('停止通道失败：' + e.message, true); loadIlinkStatus(); }
 }
-
 async function startIlink() {
   try {
     const payload = await api('/admin/api/ilink/login', {});
@@ -456,7 +605,6 @@ async function startIlink() {
     }
   } catch (e) { log('发起 iLink 登录失败：' + e.message, true); }
 }
-
 async function pollIlink(sessionId) {
   try {
     const s = await api('/admin/api/ilink/login/' + encodeURIComponent(sessionId));
@@ -466,7 +614,6 @@ async function pollIlink(sessionId) {
     setTimeout(function () { pollIlink(sessionId); }, 2000);
   } catch (e) { log('查询 iLink 状态失败：' + e.message, true); }
 }
-
 async function loadSettings() {
   try {
     const payload = await api('/admin/api/settings');
@@ -488,12 +635,10 @@ async function loadSettings() {
     const overridden = payload.overridden || [];
     document.getElementById('overridden').textContent = overridden.length
       ? '已覆盖环境变量的键：' + overridden.join('、')
-      : '当前全部使用环境变量默认值。';
+      : '当前使用环境变量默认值。';
   } catch (e) { log('读取配置失败：' + e.message, true); }
 }
-
 function intValue(id) { return Number(document.getElementById(id).value); }
-
 async function saveSettings() {
   try {
     const values = {
@@ -519,7 +664,6 @@ async function saveSettings() {
     loadSettings();
   } catch (e) { log('保存失败：' + e.message, true); }
 }
-
 async function logout() {
   try { await api('/admin/api/logout', {}); csrf = ''; log('已退出'); refresh(); }
   catch (e) { log('退出失败：' + e.message, true); }

@@ -5,11 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // siteColumns 是 sites 表的读取列列表（带 s 别名，供 JOIN 查询复用）。
 const siteColumns = `s.id, s.url, s.name, s.credential_ref, s.wp_version, s.plugin_version,
-	s.api_version, s.timezone, s.status, s.last_checked_at, s.last_error_code,
+	s.api_version, s.timezone, s.note, s.status, s.last_checked_at, s.last_error_code,
 	s.created_at, s.updated_at`
 
 // membershipColumns 是 site_memberships 表的读取列列表。
@@ -32,9 +33,9 @@ func (s *Store) CreateSite(ctx context.Context, in CreateSiteInput) (Site, error
 	now := nowTimestamp()
 
 	result, err := s.db.ExecContext(ctx,
-		`INSERT INTO sites (url, name, credential_ref, status, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		in.URL, in.Name, in.CredentialRef, status, now, now,
+		`INSERT INTO sites (url, name, note, credential_ref, status, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		in.URL, in.Name, in.Note, in.CredentialRef, status, now, now,
 	)
 	if err != nil {
 		return Site{}, fmt.Errorf("store: create site: %w", err)
@@ -207,7 +208,7 @@ func scanSite(scanner rowScanner) (Site, error) {
 	err := scanner.Scan(
 		&site.ID, &site.URL, &site.Name, &site.CredentialRef,
 		&wpVersion, &pluginVersion, &apiVersion,
-		&site.Timezone, &site.Status,
+		&site.Timezone, &site.Note, &site.Status,
 		&lastCheckedAt, &lastErrorCode,
 		&site.CreatedAt, &site.UpdatedAt,
 	)
@@ -229,7 +230,7 @@ func (s *Store) ListSites(ctx context.Context, limit int) ([]Site, error) {
 	}
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, url, name, credential_ref, COALESCE(wp_version, ''), COALESCE(plugin_version, ''),
-		        COALESCE(api_version, ''), COALESCE(timezone, ''), status, last_checked_at, last_error_code,
+		        COALESCE(api_version, ''), COALESCE(timezone, ''), note, status, last_checked_at, last_error_code,
 		        created_at, updated_at
 		   FROM sites ORDER BY id DESC LIMIT ?`, limit)
 	if err != nil {
@@ -240,7 +241,7 @@ func (s *Store) ListSites(ctx context.Context, limit int) ([]Site, error) {
 	for rows.Next() {
 		var site Site
 		if err := rows.Scan(&site.ID, &site.URL, &site.Name, &site.CredentialRef,
-			&site.WPVersion, &site.PluginVersion, &site.APIVersion, &site.Timezone,
+			&site.WPVersion, &site.PluginVersion, &site.APIVersion, &site.Timezone, &site.Note,
 			&site.Status, &site.LastCheckedAt, &site.LastErrorCode,
 			&site.CreatedAt, &site.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("store: scan site: %w", err)
@@ -271,6 +272,59 @@ func (s *Store) SetSiteStatus(ctx context.Context, siteID int64, status string) 
 	affected, err := result.RowsAffected()
 	if err != nil {
 		return fmt.Errorf("store: update site status: %w", err)
+	}
+	if affected == 0 {
+		return ErrSiteNotFound
+	}
+	return nil
+}
+
+// ErrSiteInUse 表示站点仍有任务或确认记录，不能删除（防止授权/审计链断裂）。
+var ErrSiteInUse = errors.New("store: site is in use by tasks or confirmations")
+
+// UpdateSiteMeta 更新站点显示名与备注；返回 ErrSiteNotFound 当站点不存在。
+func (s *Store) UpdateSiteMeta(ctx context.Context, siteID int64, name, note string) error {
+	if strings.TrimSpace(name) == "" {
+		return errors.New("store: site name must not be empty")
+	}
+	result, err := s.db.ExecContext(ctx,
+		`UPDATE sites SET name = ?, note = ?, updated_at = ? WHERE id = ?`,
+		name, note, nowTimestamp(), siteID)
+	if err != nil {
+		return fmt.Errorf("store: update site meta: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: update site meta: %w", err)
+	}
+	if affected == 0 {
+		return ErrSiteNotFound
+	}
+	return nil
+}
+
+// DeleteSite 删除站点；若仍有任务或确认记录则拒绝（FK RESTRICT）。
+//
+// site_memberships 级联删除；sessions/site_events/user_preferences/pairing_codes 的
+// site_id 置空。审计记录里保留 site_id 快照，不受影响。
+func (s *Store) DeleteSite(ctx context.Context, siteID int64) error {
+	var tasks, confirmations int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT (SELECT COUNT(*) FROM tasks WHERE site_id = ?),
+		        (SELECT COUNT(*) FROM confirmations WHERE site_id = ?)`,
+		siteID, siteID).Scan(&tasks, &confirmations); err != nil {
+		return fmt.Errorf("store: check site usage: %w", err)
+	}
+	if tasks > 0 || confirmations > 0 {
+		return ErrSiteInUse
+	}
+	result, err := s.db.ExecContext(ctx, `DELETE FROM sites WHERE id = ?`, siteID)
+	if err != nil {
+		return fmt.Errorf("store: delete site: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: delete site: %w", err)
 	}
 	if affected == 0 {
 		return ErrSiteNotFound

@@ -161,6 +161,8 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/api/sites", h.handleSites)
 	mux.HandleFunc("POST /admin/api/sites/{id}/check", h.handleSiteCheck)
 	mux.HandleFunc("POST /admin/api/sites/{id}/status", h.handleSiteStatus)
+	mux.HandleFunc("PATCH /admin/api/sites/{id}", h.handleSiteUpdate)
+	mux.HandleFunc("DELETE /admin/api/sites/{id}", h.handleSiteDelete)
 	mux.HandleFunc("GET /admin/api/tasks", h.handleTasks)
 	mux.HandleFunc("GET /admin/api/audit", h.handleAudit)
 	mux.HandleFunc("GET /admin/api/timings", h.handleTimings)
@@ -270,7 +272,8 @@ func (h *Handler) handleSites(w http.ResponseWriter, r *http.Request) {
 			"id": site.ID, "name": site.Name, "url": site.URL,
 			"status": site.Status, "wp_version": site.WPVersion,
 			"plugin_version": site.PluginVersion, "api_version": site.APIVersion,
-			"timezone": site.Timezone, "last_checked_at": site.LastCheckedAt,
+			"timezone": site.Timezone, "note": site.Note,
+			"last_checked_at": site.LastCheckedAt,
 			"last_error_code": site.LastErrorCode, "created_at": site.CreatedAt,
 		})
 	}
@@ -353,6 +356,82 @@ func (h *Handler) handleSiteStatus(w http.ResponseWriter, r *http.Request) {
 		"source_ip": remoteIP(r), "site_id": id, "status": body.Status,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "site_id": id, "status": body.Status})
+}
+
+// handleSiteUpdate 更新站点名称与备注。
+func (h *Handler) handleSiteUpdate(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "站点 ID 不合法")
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+		Note string `json:"note"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "请求体不是合法 JSON")
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if name == "" {
+		writeError(w, http.StatusBadRequest, "INPUT_MISSING_FIELD", "站点名称不能为空")
+		return
+	}
+	if len(name) > 200 || len(body.Note) > 500 {
+		writeError(w, http.StatusBadRequest, "INPUT_OUT_OF_RANGE", "名称或备注过长")
+		return
+	}
+	if err := h.store.UpdateSiteMeta(r.Context(), id, name, body.Note); err != nil {
+		if errors.Is(err, store.ErrSiteNotFound) {
+			writeError(w, http.StatusNotFound, "WP_OBJECT_NOT_FOUND", "站点不存在")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "更新站点失败")
+		return
+	}
+	h.auditMetadata(r.Context(), "site.updated", nil, map[string]any{
+		"source_ip": remoteIP(r), "site_id": id,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "site_id": id})
+}
+
+// handleSiteDelete 删除站点；有任务/确认记录时拒绝。
+func (h *Handler) handleSiteDelete(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "站点 ID 不合法")
+		return
+	}
+	if err := h.store.DeleteSite(r.Context(), id); err != nil {
+		switch {
+		case errors.Is(err, store.ErrSiteNotFound):
+			writeError(w, http.StatusNotFound, "WP_OBJECT_NOT_FOUND", "站点不存在")
+		case errors.Is(err, store.ErrSiteInUse):
+			writeError(w, http.StatusConflict, "SITE_IN_USE", "该站点仍有任务或确认记录，请先停用而不是删除")
+		default:
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "删除站点失败")
+		}
+		return
+	}
+	h.auditMetadata(r.Context(), "site.deleted", nil, map[string]any{
+		"source_ip": remoteIP(r), "site_id": id,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "site_id": id})
 }
 
 // handleTasks 返回最近任务（不含 payload）。

@@ -597,3 +597,46 @@ func TestSiteCheckStatusTasksAuditAPI(t *testing.T) {
 		t.Fatalf("audit = %v", audit)
 	}
 }
+
+func TestSiteUpdateDeleteAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	csrf, _ := loginPayload["csrf"].(string)
+
+	site, err := f.store.CreateSite(context.Background(), store.CreateSiteInput{
+		URL: "https://example.com", Name: "旧名", CredentialRef: "v1:x", Status: store.SiteStatusActive,
+	})
+	if err != nil {
+		t.Fatalf("CreateSite() error = %v", err)
+	}
+
+	if response, _ := f.request(t, http.MethodPatch, "/admin/api/sites/"+strconv.FormatInt(site.ID, 10),
+		map[string]any{"name": "新名", "note": "备注"}, cookie, ""); response.StatusCode != http.StatusForbidden {
+		t.Fatalf("patch without csrf = %d", response.StatusCode)
+	}
+	response, payload := f.request(t, http.MethodPatch, "/admin/api/sites/"+strconv.FormatInt(site.ID, 10),
+		map[string]any{"name": "新名", "note": "备注"}, cookie, csrf)
+	if response.StatusCode != http.StatusOK || payload["ok"] != true {
+		t.Fatalf("patch = %d %v", response.StatusCode, payload)
+	}
+	updated, err := f.store.GetSite(context.Background(), site.ID)
+	if err != nil || updated.Name != "新名" || updated.Note != "备注" {
+		t.Fatalf("site = %+v, %v", updated, err)
+	}
+
+	if response, _ := f.request(t, http.MethodDelete, "/admin/api/sites/"+strconv.FormatInt(site.ID, 10), map[string]any{}, cookie, ""); response.StatusCode != http.StatusForbidden {
+		t.Fatalf("delete without csrf = %d", response.StatusCode)
+	}
+	response, payload = f.request(t, http.MethodDelete, "/admin/api/sites/"+strconv.FormatInt(site.ID, 10), map[string]any{}, cookie, csrf)
+	if response.StatusCode != http.StatusOK || payload["ok"] != true {
+		t.Fatalf("delete = %d %v", response.StatusCode, payload)
+	}
+	if response, _ := f.request(t, http.MethodDelete, "/admin/api/sites/"+strconv.FormatInt(site.ID, 10), map[string]any{}, cookie, csrf); response.StatusCode != http.StatusNotFound {
+		t.Fatalf("delete again = %d", response.StatusCode)
+	}
+}
