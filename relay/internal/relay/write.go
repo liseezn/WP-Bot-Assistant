@@ -40,7 +40,7 @@ func (p *Processor) handlePropose(
 			"event", "site.credential_unavailable", "request_id", requestID, "site_id", site.ID, "error", err)
 		return p.fail(requestID, "SITE_CREDENTIALS_INVALID", friendlyError("SITE_CREDENTIALS_INVALID"))
 	}
-	client, err := p.factory(site.URL, username, appPassword)
+	client, err := p.factory(site.URL, username, appPassword, site.RouteSecret)
 	if err != nil {
 		code := errorCodeOf(err, "SITE_SSRF_BLOCKED")
 		p.logger.Warn("site client rejected", "event", "site.client_rejected",
@@ -144,7 +144,7 @@ func (p *Processor) handleCommentPropose(
 			"event", "site.credential_unavailable", "request_id", requestID, "site_id", site.ID, "error", err)
 		return p.fail(requestID, "SITE_CREDENTIALS_INVALID", friendlyError("SITE_CREDENTIALS_INVALID"))
 	}
-	client, err := p.factory(site.URL, username, appPassword)
+	client, err := p.factory(site.URL, username, appPassword, site.RouteSecret)
 	if err != nil {
 		code := errorCodeOf(err, "SITE_SSRF_BLOCKED")
 		p.logger.Warn("site client rejected", "event", "site.client_rejected",

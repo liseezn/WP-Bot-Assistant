@@ -10,7 +10,11 @@
 
 ## 建议命名空间
 
-wpbot/v1
+wpbot/v1/{route_secret}
+
+> 从 0.6.0 起，插件激活时生成 10 位随机路径前缀（`route_secret`），所有端点只注册在
+> `/wp-json/wpbot/v1/{route_secret}/...` 下，旧 `/wpbot/v1/` 直接 404。随机码在插件
+> 「设置 → WP Bot Assistant」展示，并在配对时自动回传 Relay；手工注册站点时需一并填写。
 
 | 方法 | 路径 | 用途 | 是否有详细契约 |
 |---|---|---|---|

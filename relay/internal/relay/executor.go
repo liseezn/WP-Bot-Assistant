@@ -76,7 +76,7 @@ func (e *Executor) Execute(ctx context.Context, t store.Task) (string, error) {
 	if err != nil {
 		return "", task.PermanentError("SITE_CREDENTIALS_INVALID", err)
 	}
-	client, err := e.factory(site.URL, username, appPassword)
+	client, err := e.factory(site.URL, username, appPassword, site.RouteSecret)
 	if err != nil {
 		code := wpclient.CodeOf(err)
 		if code == "" {

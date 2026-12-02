@@ -30,9 +30,87 @@ final class Admin_Settings {
 	public const OPTION = 'wpbot_relay';
 
 	/**
+	 * Option holding the 10-char random route secret (hides the REST namespace).
+	 */
+	public const ROUTE_SECRET_OPTION = 'wpbot_route_secret';
+
+	/**
+	 * Unambiguous alphabet for the route secret (excludes I/O/0/1).
+	 */
+	private const ROUTE_SECRET_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+	/**
 	 * Pairing string prefix emitted by the Relay.
 	 */
 	public const PAIRING_PREFIX = 'wpbot1:';
+
+	/**
+	 * Ensure a 10-char route secret exists (activation / upgrade).
+	 *
+	 * @return void
+	 */
+	public static function ensure_route_secret() {
+		self::route_secret();
+	}
+
+	/**
+	 * Return the 10-char route secret, generating and persisting it if missing.
+	 *
+	 * @return string
+	 */
+	public static function route_secret() {
+		$secret = get_option( self::ROUTE_SECRET_OPTION, '' );
+		if ( ! is_string( $secret ) || 10 !== strlen( $secret ) ) {
+			$secret = self::generate_route_secret();
+			update_option( self::ROUTE_SECRET_OPTION, $secret, false );
+		}
+
+		return $secret;
+	}
+
+	/**
+	 * REST namespace including the secret segment, e.g. wpbot/v1/AB12CD34EF.
+	 *
+	 * @return string
+	 */
+	public static function route_namespace() {
+		return WPBOT_REST_NAMESPACE . '/' . self::route_secret();
+	}
+
+	/**
+	 * Full REST base URL for display, e.g. https://site/wp-json/wpbot/v1/AB12CD34EF.
+	 *
+	 * @return string
+	 */
+	public static function rest_base_url() {
+		return untrailingslashit( home_url( '/' ) ) . '/wp-json/' . self::route_namespace();
+	}
+
+	/**
+	 * Generate a 10-char secret from an unambiguous alphabet.
+	 *
+	 * @return string
+	 */
+	private static function generate_route_secret() {
+		$alphabet = self::ROUTE_SECRET_ALPHABET;
+		$length   = strlen( $alphabet );
+		$out      = '';
+
+		try {
+			$bytes = random_bytes( 10 );
+		} catch ( \Exception $exception ) {
+			$bytes = '';
+			for ( $i = 0; $i < 10; $i++ ) {
+				$bytes .= chr( mt_rand( 0, 255 ) );
+			}
+		}
+
+		for ( $i = 0; $i < 10; $i++ ) {
+			$out .= $alphabet[ ord( $bytes[ $i ] ) % $length ];
+		}
+
+		return $out;
+	}
 
 	/**
 	 * Hook registration.
@@ -162,6 +240,7 @@ final class Admin_Settings {
 		$user = wp_get_current_user();
 		$body = array(
 			'pairing_code'   => $parsed['code'],
+			'route_secret'   => self::route_secret(),
 			'site_url'       => home_url( '/' ),
 			'site_name'      => get_bloginfo( 'name' ),
 			'wp_version'     => get_bloginfo( 'version' ),
@@ -287,6 +366,10 @@ final class Admin_Settings {
 					<?php submit_button( '解除本机连接', 'secondary', 'submit', false ); ?>
 				</form>
 			<?php endif; ?>
+
+			<h2><?php echo esc_html( '站点 REST 地址' ); ?></h2>
+			<p><?php echo esc_html( '随机路径前缀用于隐藏端点；Relay 通过配对自动获取，手工注册时请把此地址填给 Relay。' ); ?></p>
+			<code><?php echo esc_html( self::rest_base_url() ); ?></code>
 
 			<h2><?php echo esc_html( '连接 Relay' ); ?></h2>
 			<p><?php echo esc_html( '在 Relay 管理台「WordPress 配对」生成一次性字符串，粘贴到下面。Relay 会验证站点并保存专用 Application Password（不会回显）。' ); ?></p>

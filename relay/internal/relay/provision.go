@@ -44,6 +44,7 @@ type RegisterSiteInput struct {
 	Name        string
 	Username    string
 	AppPassword string
+	RouteSecret string
 	UserID      int64
 	Role        string
 	// Source 记录来源（cli / setup），写入审计 metadata。
@@ -91,7 +92,7 @@ func RegisterSite(
 		return store.Site{}, provisionError(wpclient.CodeOfOr(err, "SITE_SSRF_BLOCKED"), err)
 	}
 
-	client, err := factory(parsed.String(), in.Username, in.AppPassword)
+	client, err := factory(parsed.String(), in.Username, in.AppPassword, in.RouteSecret)
 	if err != nil {
 		return store.Site{}, provisionError(wpclient.CodeOfOr(err, "SITE_SSRF_BLOCKED"), err)
 	}
@@ -119,6 +120,7 @@ func RegisterSite(
 	site, err := st.CreateSite(ctx, store.CreateSiteInput{
 		URL:           parsed.String(),
 		Name:          strings.TrimSpace(in.Name),
+		RouteSecret:   strings.TrimSpace(in.RouteSecret),
 		CredentialRef: sealed,
 		Status:        store.SiteStatusActive,
 	})
@@ -204,7 +206,7 @@ func CheckSite(
 	if factory == nil {
 		factory = defaultClientFactory(cfg)
 	}
-	client, err := factory(site.URL, username, appPassword)
+	client, err := factory(site.URL, username, appPassword, site.RouteSecret)
 	if err != nil {
 		return SiteCheckResult{}, err
 	}

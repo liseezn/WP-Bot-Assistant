@@ -10,7 +10,7 @@ import (
 
 // siteColumns 是 sites 表的读取列列表（带 s 别名，供 JOIN 查询复用）。
 const siteColumns = `s.id, s.url, s.name, s.credential_ref, s.wp_version, s.plugin_version,
-	s.api_version, s.timezone, s.note, s.status, s.last_checked_at, s.last_error_code,
+	s.api_version, s.timezone, s.note, s.route_secret, s.status, s.last_checked_at, s.last_error_code,
 	s.created_at, s.updated_at`
 
 // membershipColumns 是 site_memberships 表的读取列列表。
@@ -33,9 +33,9 @@ func (s *Store) CreateSite(ctx context.Context, in CreateSiteInput) (Site, error
 	now := nowTimestamp()
 
 	result, err := s.db.ExecContext(ctx,
-		`INSERT INTO sites (url, name, note, credential_ref, status, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		in.URL, in.Name, in.Note, in.CredentialRef, status, now, now,
+		`INSERT INTO sites (url, name, note, route_secret, credential_ref, status, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		in.URL, in.Name, in.Note, in.RouteSecret, in.CredentialRef, status, now, now,
 	)
 	if err != nil {
 		return Site{}, fmt.Errorf("store: create site: %w", err)
@@ -208,7 +208,7 @@ func scanSite(scanner rowScanner) (Site, error) {
 	err := scanner.Scan(
 		&site.ID, &site.URL, &site.Name, &site.CredentialRef,
 		&wpVersion, &pluginVersion, &apiVersion,
-		&site.Timezone, &site.Note, &site.Status,
+		&site.Timezone, &site.Note, &site.RouteSecret, &site.Status,
 		&lastCheckedAt, &lastErrorCode,
 		&site.CreatedAt, &site.UpdatedAt,
 	)
@@ -230,7 +230,7 @@ func (s *Store) ListSites(ctx context.Context, limit int) ([]Site, error) {
 	}
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, url, name, credential_ref, COALESCE(wp_version, ''), COALESCE(plugin_version, ''),
-		        COALESCE(api_version, ''), COALESCE(timezone, ''), note, status, last_checked_at, last_error_code,
+		        COALESCE(api_version, ''), COALESCE(timezone, ''), note, route_secret, status, last_checked_at, last_error_code,
 		        created_at, updated_at
 		   FROM sites ORDER BY id DESC LIMIT ?`, limit)
 	if err != nil {
@@ -241,7 +241,7 @@ func (s *Store) ListSites(ctx context.Context, limit int) ([]Site, error) {
 	for rows.Next() {
 		var site Site
 		if err := rows.Scan(&site.ID, &site.URL, &site.Name, &site.CredentialRef,
-			&site.WPVersion, &site.PluginVersion, &site.APIVersion, &site.Timezone, &site.Note,
+			&site.WPVersion, &site.PluginVersion, &site.APIVersion, &site.Timezone, &site.Note, &site.RouteSecret,
 			&site.Status, &site.LastCheckedAt, &site.LastErrorCode,
 			&site.CreatedAt, &site.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("store: scan site: %w", err)

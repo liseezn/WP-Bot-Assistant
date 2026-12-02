@@ -58,7 +58,7 @@ abstract class Rest_Controller {
 	 */
 	protected function register_route( $path, $method, $callback, $permission, array $args = array() ) {
 		register_rest_route(
-			WPBOT_REST_NAMESPACE,
+			\WPBot\Assistant\Admin_Settings::route_namespace(),
 			$path,
 			array(
 				array(
@@ -440,7 +440,7 @@ abstract class Rest_Controller {
 			return false;
 		}
 
-		$base = '/' . WPBOT_REST_NAMESPACE;
+		$base = '/' . \WPBot\Assistant\Admin_Settings::route_namespace();
 
 		return $route === $base || 0 === strpos( $route, $base . '/' );
 	}

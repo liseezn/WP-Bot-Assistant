@@ -55,8 +55,8 @@ func TestMigrateUpFreshDatabase(t *testing.T) {
 		t.Fatalf("second migration = %+v, want version 0002 name confirmation_payload", newlyApplied[1])
 	}
 	last := newlyApplied[len(newlyApplied)-1]
-	if last.VersionText != "0007" || last.Name != "site_note" {
-		t.Fatalf("last migration = %+v, want version 0007 name site_note", last)
+	if last.VersionText != "0008" || last.Name != "site_route_secret" {
+		t.Fatalf("last migration = %+v, want version 0008 name site_route_secret", last)
 	}
 	for _, migration := range newlyApplied {
 		if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(migration.Checksum) {

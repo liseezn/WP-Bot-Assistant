@@ -267,7 +267,7 @@ func newFixtureWith(
 		Cipher: cipher,
 		Config: cfg,
 		Logger: discardLogger(),
-		ClientFactory: func(baseURL, username, appPassword string) (WPClient, error) {
+		ClientFactory: func(baseURL, username, appPassword, routeSecret string) (WPClient, error) {
 			if baseURL != "https://example.com" {
 				t.Fatalf("factory baseURL = %q", baseURL)
 			}
@@ -499,7 +499,7 @@ func TestProcessMissingCredential(t *testing.T) {
 
 func TestProcessClientFactoryError(t *testing.T) {
 	f := newFixture(t)
-	f.processor.factory = func(string, string, string) (WPClient, error) {
+	f.processor.factory = func(string, string, string, string) (WPClient, error) {
 		return nil, &wpclient.Error{Code: "SITE_SSRF_BLOCKED", Message: "blocked"}
 	}
 	reply := f.processor.Handle(context.Background(), f.inbound("m1", "草稿"))
@@ -609,7 +609,7 @@ func TestNewProcessorValidation(t *testing.T) {
 func TestMultiSiteSwitch(t *testing.T) {
 	var lastBaseURL string
 	f := newFixtureWith(t, nil, func(options *Options) {
-		options.ClientFactory = func(baseURL, username, appPassword string) (WPClient, error) {
+		options.ClientFactory = func(baseURL, username, appPassword, routeSecret string) (WPClient, error) {
 			lastBaseURL = baseURL
 			return &fakeWP{}, nil
 		}

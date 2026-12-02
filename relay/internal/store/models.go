@@ -113,6 +113,7 @@ type Site struct {
 	APIVersion    string
 	Timezone      string
 	Note          string
+	RouteSecret   string
 	Status        string
 	LastCheckedAt *string
 	LastErrorCode *string
@@ -136,6 +137,7 @@ type CreateSiteInput struct {
 	URL           string
 	Name          string
 	Note          string
+	RouteSecret   string
 	CredentialRef string
 	Status        string
 }

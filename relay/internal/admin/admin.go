@@ -273,6 +273,7 @@ func (h *Handler) handleSites(w http.ResponseWriter, r *http.Request) {
 			"status": site.Status, "wp_version": site.WPVersion,
 			"plugin_version": site.PluginVersion, "api_version": site.APIVersion,
 			"timezone": site.Timezone, "note": site.Note,
+			"route_secret":    site.RouteSecret,
 			"last_checked_at": site.LastCheckedAt,
 			"last_error_code": site.LastErrorCode, "created_at": site.CreatedAt,
 		})

@@ -68,6 +68,8 @@ type Config struct {
 	RootCAs *x509.CertPool
 	// UserAgent 可选，默认 "wpbot-relay/0.1"。
 	UserAgent string
+	// RouteSecret 是插件随机路径前缀（10 位）；为空走无前缀路径（插件将返回 404）。
+	RouteSecret string
 }
 
 // Client 是 wpbot/v1 的 HTTP 客户端，可并发使用。
@@ -75,6 +77,7 @@ type Client struct {
 	baseURL      *url.URL
 	username     string
 	appPassword  string
+	routeSecret  string
 	userAgent    string
 	httpClient   *http.Client
 	maxBodyBytes int64
@@ -103,6 +106,9 @@ func New(cfg Config) (*Client, error) {
 	if base.RawQuery != "" || base.ForceQuery || base.Fragment != "" || base.RawFragment != "" {
 		return nil, errors.New("wpclient: BaseURL 不得包含查询串或片段")
 	}
+	if cfg.RouteSecret != "" && len(cfg.RouteSecret) != 10 {
+		return nil, errors.New("wpclient: RouteSecret 必须为 10 个字符")
+	}
 	base.User = nil
 	base.RawQuery = ""
 	base.Fragment = ""
@@ -130,6 +136,7 @@ func New(cfg Config) (*Client, error) {
 		baseURL:      &base,
 		username:     cfg.Username,
 		appPassword:  cfg.AppPassword,
+		routeSecret:  cfg.RouteSecret,
 		userAgent:    userAgent,
 		maxBodyBytes: maxBodyBytes,
 		allowPrivate: cfg.AllowPrivateNetworks,
@@ -475,8 +482,11 @@ func invalidParamError(message string) *Error {
 
 // endpoint 返回基地址拼接固定 API 前缀后的 URL；路径拼接交给 url.URL，避免手写字符串。
 func (c *Client) endpoint(elem ...string) *url.URL {
-	parts := make([]string, 0, 1+len(elem))
+	parts := make([]string, 0, 2+len(elem))
 	parts = append(parts, apiPrefix)
+	if c.routeSecret != "" {
+		parts = append(parts, c.routeSecret)
+	}
 	parts = append(parts, elem...)
 	return c.baseURL.JoinPath(parts...)
 }
