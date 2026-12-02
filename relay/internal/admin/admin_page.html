@@ -61,6 +61,17 @@
     <div class="hint">扫码成功后凭据保存到 <code>/data/ilink/token.json</code>（0600），点「启动通道」即可开始收发，无需重启。设置 <code>ILINK_SDK</code> 后 Relay 启动时会自动启动通道。</div>
   </section>
 
+  <section id="bindingSection" class="hidden">
+    <h2>微信绑定</h2>
+    <p class="hint">微信提示「尚未绑定」时，生成一次性绑定码，然后在微信里发送「绑定 XXXX-XXXX」。默认绑定当前管理员账号（user_id <span id="bindingUserId">-</span>）。</p>
+    <button onclick="createBindingCode()">生成绑定码</button>
+    <div id="bindingBox" class="hidden">
+      <pre id="bindingCode" style="font-size:18px;letter-spacing:2px"></pre>
+      <div class="hint" id="bindingHint"></div>
+    </div>
+    <div class="hint">绑定码 10 分钟有效、单次使用；重新生成会使旧码失效。</div>
+  </section>
+
   <section id="pairingSection" class="hidden">
     <h2>WordPress 配对</h2>
     <p class="hint">生成一次性字符串，粘贴到 WordPress 后台「WP Bot Assistant → 连接 Relay」。字符串包含 Relay 地址与配对码，10 分钟内有效、只能使用一次；重新生成会使旧字符串失效。</p>
@@ -145,6 +156,8 @@ async function refresh() {
     document.getElementById('settingsSection').classList.toggle('hidden', !s.authenticated);
     document.getElementById('ilinkSection').classList.toggle('hidden', !s.authenticated);
     document.getElementById('pairingSection').classList.toggle('hidden', !s.authenticated);
+    document.getElementById('bindingSection').classList.toggle('hidden', !s.authenticated);
+    if (s.authenticated && s.user) document.getElementById('bindingUserId').textContent = s.user.id;
     if (s.authenticated) {
       csrf = s.csrf;
       document.getElementById('welcome').textContent = '已登录：' + s.user.name;
@@ -170,6 +183,17 @@ async function login() {
     refresh();
   } catch (e) { log('登录失败：' + e.message, true); refresh(); }
 }
+async function createBindingCode() {
+  try {
+    const payload = await api('/admin/api/binding-code', { ttl_seconds: 600 });
+    document.getElementById('bindingCode').textContent = payload.binding_code;
+    document.getElementById('bindingHint').textContent =
+      payload.instruction + '（有效期至 ' + payload.expires_at + '，一次有效）';
+    document.getElementById('bindingBox').classList.remove('hidden');
+    log('绑定码已生成：' + payload.binding_code);
+  } catch (e) { log('生成绑定码失败：' + e.message, true); }
+}
+
 async function createPairing() {
   try {
     const payload = await api('/admin/api/pairing-code', { ttl_seconds: 600 });

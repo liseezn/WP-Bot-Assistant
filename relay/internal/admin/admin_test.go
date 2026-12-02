@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/adminauth"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/bindingcode"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/settings"
@@ -456,5 +457,44 @@ func TestIlinkQRContentPrefersOfficialURL(t *testing.T) {
 	}
 	if got := ilinkQRContent("", "raw"); got != "raw" {
 		t.Fatalf("fallback = %q", got)
+	}
+}
+
+func TestBindingCodeAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	csrf, _ := loginPayload["csrf"].(string)
+
+	if response, _ := f.request(t, http.MethodPost, "/admin/api/binding-code", map[string]any{}, cookie, ""); response.StatusCode != http.StatusForbidden {
+		t.Fatalf("binding without csrf = %d", response.StatusCode)
+	}
+	response, payload := f.request(t, http.MethodPost, "/admin/api/binding-code",
+		map[string]any{"ttl_seconds": 600}, cookie, csrf)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("binding = %d %v", response.StatusCode, payload)
+	}
+	code, _ := payload["binding_code"].(string)
+	if len(code) != 9 || code[4] != '-' {
+		t.Fatalf("code = %q", code)
+	}
+	if payload["user_id"] != float64(f.userID) {
+		t.Fatalf("user_id = %v", payload["user_id"])
+	}
+	var count int
+	if err := f.store.DB().QueryRow(
+		`SELECT COUNT(*) FROM binding_codes WHERE code_hash = ?`, bindingcode.Hash(code)).Scan(&count); err != nil {
+		t.Fatalf("query binding code: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("binding code rows = %d", count)
+	}
+	if response, _ := f.request(t, http.MethodPost, "/admin/api/binding-code",
+		map[string]any{"user_id": 9999}, cookie, csrf); response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown user = %d, want 400", response.StatusCode)
 	}
 }
