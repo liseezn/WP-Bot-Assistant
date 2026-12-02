@@ -74,7 +74,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "0.0.8"
+	version   = "0.0.9"
 	commit    = ""
 	buildTime = ""
 )
@@ -414,6 +414,18 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		IlinkCredentialRef: ilinkCredentialFile,
 		IlinkSDK:           cfg.IlinkSDK,
 		IlinkController:    supervisor,
+		SiteCheck: func(ctx context.Context, siteID int64) (admin.SiteCheckResult, error) {
+			site, siteErr := st.GetSite(ctx, siteID)
+			if siteErr != nil {
+				return admin.SiteCheckResult{}, siteErr
+			}
+			result, checkErr := relay.CheckSite(ctx, st, cipher, *cfg, logger, runtimeFactory, site)
+			return admin.SiteCheckResult{
+				Status: result.Status, WPVersion: result.WPVersion,
+				PluginVersion: result.PluginVersion, APIVersion: result.APIVersion,
+				Timezone: result.Timezone,
+			}, checkErr
+		},
 		AITest: func(ctx context.Context, prompt string) (string, int64, error) {
 			runtime := settingsManager.Runtime()
 			provider, buildErr := buildAIProviderRuntime(runtime)

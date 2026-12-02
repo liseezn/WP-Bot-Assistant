@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/liseezn/wp-bot-assistant/relay/internal/adminauth"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/bindingcode"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/pairing"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/relay"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/settings"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
 	qrcode "github.com/skip2/go-qrcode"
@@ -39,6 +41,15 @@ type MessageTiming struct {
 	ErrorCode  string `json:"error_code,omitempty"`
 	DurationMS int64  `json:"duration_ms"`
 	At         string `json:"at"`
+}
+
+// SiteCheckResult 是一次站点健康检查的结果。
+type SiteCheckResult struct {
+	Status        string `json:"status"`
+	WPVersion     string `json:"wp_version"`
+	PluginVersion string `json:"plugin_version"`
+	APIVersion    string `json:"api_version"`
+	Timezone      string `json:"timezone"`
 }
 
 // AITestFunc 用当前运行配置做一次最小模型调用，返回模型名、耗时与错误。
@@ -67,6 +78,8 @@ type Options struct {
 	// IlinkController 为空时管理台不提供启停按钮（只读状态）。
 	IlinkController IlinkController
 
+	// SiteCheck 为空时管理台不提供站点健康检查按钮。
+	SiteCheck func(ctx context.Context, siteID int64) (SiteCheckResult, error)
 	// AITest 为空时管理台不提供 AI 测试按钮。
 	AITest func(ctx context.Context, prompt string) (model string, latencyMS int64, err error)
 	// Timings 返回最近消息处理耗时（可为空）。
@@ -98,6 +111,7 @@ type Handler struct {
 	ilinkSDK      string
 	ilinkControl  IlinkController
 	aiTest        func(ctx context.Context, prompt string) (model string, latencyMS int64, err error)
+	siteCheck     func(ctx context.Context, siteID int64) (SiteCheckResult, error)
 	timings       func() []MessageTiming
 	ilinkMu       sync.Mutex
 	ilinkSessions map[string]*ilinkSession
@@ -119,7 +133,7 @@ func New(opts Options) (*Handler, error) {
 		logger: opts.Logger, now: opts.Now,
 		ilinkLogin: opts.IlinkLogin, ilinkRef: opts.IlinkCredentialRef,
 		ilinkSDK: opts.IlinkSDK, ilinkControl: opts.IlinkController,
-		aiTest: opts.AITest, timings: opts.Timings,
+		aiTest: opts.AITest, siteCheck: opts.SiteCheck, timings: opts.Timings,
 		ilinkSessions: make(map[string]*ilinkSession),
 	}, nil
 }
@@ -145,6 +159,10 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/api/pairing-code", h.handlePairingCode)
 	mux.HandleFunc("POST /admin/api/binding-code", h.handleBindingCode)
 	mux.HandleFunc("GET /admin/api/sites", h.handleSites)
+	mux.HandleFunc("POST /admin/api/sites/{id}/check", h.handleSiteCheck)
+	mux.HandleFunc("POST /admin/api/sites/{id}/status", h.handleSiteStatus)
+	mux.HandleFunc("GET /admin/api/tasks", h.handleTasks)
+	mux.HandleFunc("GET /admin/api/audit", h.handleAudit)
 	mux.HandleFunc("GET /admin/api/timings", h.handleTimings)
 	mux.HandleFunc("POST /admin/api/ai/test", h.handleAITest)
 	return mux
@@ -257,6 +275,130 @@ func (h *Handler) handleSites(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sites": out})
+}
+
+// handleSiteCheck 对单个站点做真实健康检查并回写结果。
+func (h *Handler) handleSiteCheck(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	if h.siteCheck == nil {
+		writeError(w, http.StatusServiceUnavailable, "INTERNAL_ERROR", "当前构建不支持站点检查")
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "站点 ID 不合法")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	result, err := h.siteCheck(ctx, id)
+	if err != nil {
+		code := "SITE_UNREACHABLE"
+		var provision *relay.ProvisionError
+		if errors.As(err, &provision) {
+			code = provision.Code
+		}
+		h.auditMetadata(r.Context(), "site.check_failed", &code, map[string]any{
+			"source_ip": remoteIP(r), "site_id": id,
+		})
+		writeError(w, http.StatusBadGateway, code, "站点检查失败："+err.Error())
+		return
+	}
+	h.auditMetadata(r.Context(), "site.checked", nil, map[string]any{
+		"source_ip": remoteIP(r), "site_id": id, "status": result.Status,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "site": result})
+}
+
+// handleSiteStatus 启用/停用站点（停用后不参与业务）。
+func (h *Handler) handleSiteStatus(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "站点 ID 不合法")
+		return
+	}
+	var body struct {
+		Status string `json:"status"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "请求体不是合法 JSON")
+		return
+	}
+	if body.Status != store.SiteStatusActive && body.Status != store.SiteStatusDisabled {
+		writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "status 只能是 active 或 disabled")
+		return
+	}
+	if err := h.store.SetSiteStatus(r.Context(), id, body.Status); err != nil {
+		if errors.Is(err, store.ErrSiteNotFound) {
+			writeError(w, http.StatusNotFound, "WP_OBJECT_NOT_FOUND", "站点不存在")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "更新站点状态失败")
+		return
+	}
+	h.auditMetadata(r.Context(), "site.status_changed", nil, map[string]any{
+		"source_ip": remoteIP(r), "site_id": id, "status": body.Status,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "site_id": id, "status": body.Status})
+}
+
+// handleTasks 返回最近任务（不含 payload）。
+func (h *Handler) handleTasks(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAuth(w, r); !ok {
+		return
+	}
+	tasks, err := h.store.ListTasks(r.Context(), store.TaskFilter{Limit: 50})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "读取任务失败")
+		return
+	}
+	out := make([]map[string]any, 0, len(tasks))
+	for _, task := range tasks {
+		out = append(out, map[string]any{
+			"id": task.ID, "site_id": task.SiteID, "user_id": task.UserID,
+			"action": task.Action, "status": task.Status,
+			"attempt_count": task.AttemptCount, "max_attempts": task.MaxAttempts,
+			"next_run_at": task.NextRunAt, "last_error_code": task.LastErrorCode,
+			"reconcile_required": task.ReconcileRequired,
+			"created_at":         task.CreatedAt, "updated_at": task.UpdatedAt,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tasks": out})
+}
+
+// handleAudit 返回最近审计记录（只读）。
+func (h *Handler) handleAudit(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAuth(w, r); !ok {
+		return
+	}
+	records, err := h.store.ListAudit(r.Context(), 50)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "读取审计失败")
+		return
+	}
+	out := make([]map[string]any, 0, len(records))
+	for _, record := range records {
+		out = append(out, map[string]any{
+			"id": record.ID, "actor_type": record.ActorType, "actor_id": record.ActorID,
+			"event_type": record.EventType, "result": record.Result,
+			"error_code": record.ErrorCode, "metadata": record.MetadataJSON,
+			"created_at": record.CreatedAt,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"audit": out})
 }
 
 // handleTimings 返回最近消息处理耗时（诊断“回复慢”用）。

@@ -54,3 +54,43 @@ func (s *Store) AppendAudit(ctx context.Context, in AuditInput) error {
 	}
 	return nil
 }
+
+// AuditRecord 是审计列表的一行（管理台只读展示）。
+type AuditRecord struct {
+	ID           int64
+	ActorType    string
+	ActorID      *int64
+	EventType    string
+	Result       string
+	ErrorCode    *string
+	MetadataJSON string
+	CreatedAt    string
+}
+
+// ListAudit 返回最近的审计记录（倒序）；limit<=0 用 50，最大 200。
+func (s *Store) ListAudit(ctx context.Context, limit int) ([]AuditRecord, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, actor_type, actor_id, event_type, result, error_code,
+		        COALESCE(metadata_json, ''), created_at
+		   FROM audit_events ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: list audit: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var records []AuditRecord
+	for rows.Next() {
+		var record AuditRecord
+		if err := rows.Scan(&record.ID, &record.ActorType, &record.ActorID, &record.EventType,
+			&record.Result, &record.ErrorCode, &record.MetadataJSON, &record.CreatedAt); err != nil {
+			return nil, fmt.Errorf("store: scan audit: %w", err)
+		}
+		records = append(records, record)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate audit: %w", err)
+	}
+	return records, nil
+}
