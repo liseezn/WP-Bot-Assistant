@@ -74,7 +74,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "0.0.7"
+	version   = "0.0.8"
 	commit    = ""
 	buildTime = ""
 )
@@ -374,7 +374,9 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 			"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
 		return exitFailure
 	}
-	if cfg.IlinkSDK != "" {
+	// 自动启动：设置 ILINK_SDK，或凭据文件已存在（之前扫码登录过）。
+	// 这样容器重启后通道会恢复，而不是静默停在“已停止”。
+	if cfg.IlinkSDK != "" || credentialFileExists(ilinkCredentialFile) {
 		if err := supervisor.Start(context.Background()); err != nil {
 			logger.Warn("ilink auto-start failed (start it from /admin after scanning)",
 				"event", "channel.start_failed", "error", err)
@@ -587,6 +589,15 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 // 三种情况都拒绝启动：已应用版本无法校验（文件缺失或被改）、仍有待应用版本、
 // 已应用版本高于二进制期望（旧二进制配新库）。
 // buildIlinkBridge 构造 iLink 适配器与桥接器；凭据文件在此阶段读取并校验。
+// credentialFileExists 报告 iLink 凭据文件是否存在且为普通文件。
+func credentialFileExists(path string) bool {
+	if strings.TrimSpace(path) == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
 func buildIlinkBridge(cfg config.Config, processor *relay.Processor, logger *slog.Logger) (*relay.Bridge, error) {
 	adapter, err := channel.NewIlinkAdapter(channel.IlinkConfig{
 		CredentialFile: cfg.IlinkCredentialRef,
