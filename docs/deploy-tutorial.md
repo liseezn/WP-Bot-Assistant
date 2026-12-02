@@ -58,7 +58,7 @@ ssh -L 8080:127.0.0.1:8080 <user>@<server>
 
 ### A3. 按向导顺序完成
 
-00. **先装 WordPress 插件**：从 [Release v0.0.5](https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.5) 下载 `wpbot-assistant-0.5.0.zip`，WordPress 后台 → 插件 → 安装插件 → 上传插件 → 启用；再建一个专用账号并生成 Application Password。
+00. **先装 WordPress 插件**：从 [Release v0.0.6](https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.6) 下载 `wpbot-assistant-0.5.0.zip`，WordPress 后台 → 插件 → 安装插件 → 上传插件 → 启用；再建一个专用账号并生成 Application Password。
 1. **安装令牌**：粘贴上一步的令牌；
 2. **创建管理员**：填显示名与**管理台登录口令（至少 12 位）**，创建后记住 `user_id`（通常是 1）；口令用于登录 `/admin`，请妥善保存；
 3. **注册 WordPress 站点**：填站点 HTTPS 地址、显示名、专用用户名、Application Password。
@@ -83,7 +83,7 @@ iLink 能力尚未用真实账号验收（IL-01…IL-12 NOT TESTED），先按 [
 
 ### A5. 登录管理台
 
-安装完成后访问 `http://127.0.0.1:8080/admin`（同样建议经 1Panel 反向代理或 SSH 隧道），用显示名 + 向导里设置的口令登录。登录后可修改「运行配置」（AI、限流、确认有效期、去重、WP 超时、SSRF、轮询间隔），保存后新请求立即生效；系统项（监听地址、密钥等）仍需重启。iLink 扫码与 WP 配对将随后续版本进入该页面。
+安装完成后访问 `http://127.0.0.1:8080/admin`（同样建议经 1Panel 反向代理或 SSH 隧道），用显示名 + 向导里设置的口令登录。登录后可修改「运行配置」（AI、限流、确认有效期、去重、WP 超时、SSRF、轮询间隔），保存后新请求立即生效；系统项（监听地址、密钥等）仍需重启。页面上还可扫码登录/启停 iLink、生成 WP 配对字符串，以及生成微信一次性绑定码（微信提示「尚未绑定」时用）。
 
 > 已有部署（用户通过 CLI 创建）可用 `docker compose ... exec relay wpbot-relay admin set-password --user-id 1 --password-file -` 设置口令（从 stdin 读取）。
 

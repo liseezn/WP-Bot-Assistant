@@ -74,7 +74,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "0.0.5"
+	version   = "0.0.6"
 	commit    = ""
 	buildTime = ""
 )

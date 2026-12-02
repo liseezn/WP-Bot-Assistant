@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/adminauth"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/bindingcode"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/pairing"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/settings"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
@@ -122,6 +123,7 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/api/ilink/login/{id}", h.handleIlinkLoginStatus)
 	mux.HandleFunc("GET /admin/api/ilink/qr/{id}", h.handleIlinkQR)
 	mux.HandleFunc("POST /admin/api/pairing-code", h.handlePairingCode)
+	mux.HandleFunc("POST /admin/api/binding-code", h.handleBindingCode)
 	return mux
 }
 
@@ -208,6 +210,71 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"user":       map[string]any{"id": session.UserID, "name": session.DisplayName},
 		"csrf":       session.CSRF,
 		"expires_at": session.ExpiresAt,
+	})
+}
+
+// handleBindingCode 生成一次性微信绑定码；user_id 省略时绑定当前管理员。
+func (h *Handler) handleBindingCode(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	var body struct {
+		UserID     int64 `json:"user_id"`
+		TTLSeconds int   `json:"ttl_seconds"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "请求体不是合法 JSON")
+			return
+		}
+	}
+	userID := body.UserID
+	if userID <= 0 {
+		userID = session.UserID
+	}
+	if _, err := h.store.GetUser(r.Context(), userID); err != nil {
+		writeError(w, http.StatusBadRequest, "AUTH_PRINCIPAL_UNBOUND", "用户不存在")
+		return
+	}
+	ttl := body.TTLSeconds
+	if ttl <= 0 {
+		ttl = 600
+	}
+	if ttl < 60 {
+		ttl = 60
+	}
+	if ttl > 3600 {
+		ttl = 3600
+	}
+	raw, err := bindingcode.Generate()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "生成绑定码失败")
+		return
+	}
+	expiresAt := store.FormatTimestamp(h.now().UTC().Add(time.Duration(ttl) * time.Second))
+	if _, err := h.store.CreateBindingCode(r.Context(), store.CreateBindingCodeInput{
+		UserID:    userID,
+		CodeHash:  bindingcode.Hash(raw),
+		CreatedBy: "admin",
+		ExpiresAt: expiresAt,
+	}); err != nil {
+		h.logger.Error("create binding code failed", "event", "admin.bind_failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "生成绑定码失败")
+		return
+	}
+	code := bindingcode.Format(raw)
+	h.auditMetadata(r.Context(), "binding.code_created", nil, map[string]any{
+		"source_ip": remoteIP(r), "user_id": userID, "ttl": ttl,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"binding_code": code,
+		"user_id":      userID,
+		"expires_at":   expiresAt,
+		"instruction":  "在微信里发送：绑定 " + code,
 	})
 }
 

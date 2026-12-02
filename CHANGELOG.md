@@ -1,5 +1,17 @@
 ## 未发布（Unreleased）
 
+## 0.0.6 — 2026-12-02
+
+### Added — 管理台生成微信绑定码
+
+- `/admin` 新增「微信绑定」：生成一次性绑定码（8 位，默认绑定当前管理员，TTL 10 分钟、单次使用），页面显示「在微信里发送：绑定 XXXX-XXXX」。
+- 新接口：`POST /admin/api/binding-code`（登录 + CSRF，`user_id` 可省略，`ttl_seconds` 60–3600）。
+- 审计 `binding.code_created`；数据库仍只存 SHA-256，重复生成使旧码失效。
+- 微信提示「你的微信尚未绑定」时无需 CLI，直接在后台生成即可；CLI `wpbot-relay bind code` 仍可用。
+- 测试：Go 330（新增管理台绑定码 API：CSRF、格式、哈希落库、越权用户）。
+
+
+
 ## 0.0.5 — 2026-11-30
 
 ### Fixed — 通道启动读取空凭据路径 & 二维码编码内容错误
