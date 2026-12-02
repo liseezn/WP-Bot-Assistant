@@ -58,7 +58,7 @@ ssh -L 8080:127.0.0.1:8080 <user>@<server>
 
 ### A3. 按向导顺序完成
 
-00. **先装 WordPress 插件**：从 [Release v0.0.11](https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.11) 下载 `wpbot-assistant-0.5.0.zip`，WordPress 后台 → 插件 → 安装插件 → 上传插件 → 启用；再建一个专用账号并生成 Application Password。
+00. **先装 WordPress 插件**：从 [Release v0.0.12](https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.12) 下载 `wpbot-assistant-0.6.0.zip`，WordPress 后台 → 插件 → 安装插件 → 上传插件 → 启用；再建一个专用账号并生成 Application Password。
 1. **安装令牌**：粘贴上一步的令牌；
 2. **创建管理员**：填显示名与**管理台登录口令（至少 12 位）**，创建后记住 `user_id`（通常是 1）；口令用于登录 `/admin`，请妥善保存；
 3. **注册 WordPress 站点**：填站点 HTTPS 地址、显示名、专用用户名、Application Password。
@@ -142,7 +142,8 @@ docker compose -f deploy/docker-compose.yml exec -T relay \
   --name 我的博客 \
   --username <wp-user> \
   --password-file - \
-  --user-id 1
+  --user-id 1 \
+  --route-secret <插件设置页里的10位随机码>
 ```
 
 成功输出 `site_id=...`；Relay 会先验证 `/health` 与 `/site`，失败不入库。

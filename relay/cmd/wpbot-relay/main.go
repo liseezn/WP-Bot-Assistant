@@ -74,7 +74,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "0.0.11"
+	version   = "0.0.12"
 	commit    = ""
 	buildTime = ""
 )
@@ -648,7 +648,7 @@ func buildAIProviderRuntime(runtime config.Runtime) (ai.Provider, error) {
 // runtimeClientFactory 每次创建站点客户端时读取最新运行快照：
 // SSRF 私网开关与 WordPress 超时保存后立即生效。
 func runtimeClientFactory(getRuntime func() config.Runtime, cfg config.Config) relay.ClientFactory {
-	return func(baseURL, username, appPassword string) (relay.WPClient, error) {
+	return func(baseURL, username, appPassword, routeSecret string) (relay.WPClient, error) {
 		runtime := getRuntime()
 		parsed, err := wpclient.ValidateSiteURL(baseURL, runtime.SSRFAllowPrivateNetworks, nil)
 		if err != nil {
@@ -661,6 +661,7 @@ func runtimeClientFactory(getRuntime func() config.Runtime, cfg config.Config) r
 			HTTPTimeout:          time.Duration(runtime.WPHTTPTimeoutMS) * time.Millisecond,
 			MaxBodyBytes:         int64(cfg.WPMaxBodyBytes),
 			AllowPrivateNetworks: runtime.SSRFAllowPrivateNetworks,
+			RouteSecret:          routeSecret,
 		})
 	}
 }

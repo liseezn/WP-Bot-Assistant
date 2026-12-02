@@ -128,7 +128,7 @@ func TestAssistantPublishedUpdateRequiresConfirmation(t *testing.T) {
 		},
 	}
 	executor := NewExecutor(f.store, f.cipher, f.processor.cfg, discardLogger(),
-		func(string, string, string) (WPClient, error) { return f.fake, nil })
+		func(string, string, string, string) (WPClient, error) { return f.fake, nil })
 	if _, err := executor.Execute(context.Background(), tasks[0]); err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
@@ -169,7 +169,7 @@ func TestExecutorUpdate(t *testing.T) {
 		ID: 11, Title: "新标题", Status: "draft", ModifiedGMT: "2026-11-29T06:00:00Z",
 	}}
 	executor := NewExecutor(f.store, f.cipher, f.processor.cfg, discardLogger(),
-		func(string, string, string) (WPClient, error) { return f.fake, nil })
+		func(string, string, string, string) (WPClient, error) { return f.fake, nil })
 
 	task, created, err := f.store.CreateTask(context.Background(), store.CreateTaskInput{
 		SiteID: f.site.ID, UserID: f.user.ID,

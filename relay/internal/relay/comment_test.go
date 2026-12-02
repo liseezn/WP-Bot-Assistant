@@ -107,7 +107,7 @@ func TestExecutorModerateComment(t *testing.T) {
 	if err != nil || !created {
 		t.Fatalf("CreateTask() = (%+v, %t, %v)", task, created, err)
 	}
-	executor := NewExecutor(f.store, f.cipher, f.processor.cfg, discardLogger(), func(string, string, string) (WPClient, error) {
+	executor := NewExecutor(f.store, f.cipher, f.processor.cfg, discardLogger(), func(string, string, string, string) (WPClient, error) {
 		return f.fake, nil
 	})
 	result, err := executor.Execute(context.Background(), task)

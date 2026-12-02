@@ -128,11 +128,16 @@ func runSiteAdd(args []string, stdout, stderr io.Writer) int {
 	passwordFile := fs.String("password-file", "", "Application Password 文件；用 - 表示从标准输入读取（必填）")
 	userID := fs.Int64("user-id", 0, "站点所属 Relay 用户 ID（必填）")
 	role := fs.String("role", store.RoleOwner, "成员角色：owner/admin/editor/reviewer/readonly")
+	routeSecret := fs.String("route-secret", "", "插件随机路径前缀（10 位，必填，见插件设置页）")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
-	if *rawURL == "" || *name == "" || *username == "" || *passwordFile == "" || *userID <= 0 {
-		fmt.Fprint(stderr, "site add: --url、--name、--username、--password-file、--user-id 均为必填\n")
+	if *rawURL == "" || *name == "" || *username == "" || *passwordFile == "" || *userID <= 0 || *routeSecret == "" {
+		fmt.Fprint(stderr, "site add: --url、--name、--username、--password-file、--user-id、--route-secret 均为必填\n")
+		return exitUsage
+	}
+	if len(*routeSecret) != 10 {
+		fmt.Fprint(stderr, "site add: --route-secret 必须为 10 个字符\n")
 		return exitUsage
 	}
 	if !validRole(*role) {
@@ -167,6 +172,7 @@ func runSiteAdd(args []string, stdout, stderr io.Writer) int {
 		Name:        *name,
 		Username:    *username,
 		AppPassword: password,
+		RouteSecret: *routeSecret,
 		UserID:      *userID,
 		Role:        *role,
 		Source:      "cli",

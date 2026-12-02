@@ -214,7 +214,7 @@ func (p *Processor) siteClient(ctx context.Context, site store.Site, requestID s
 			"site.credential_unavailable", "SITE_CREDENTIALS_INVALID", `{"stage":"credential"}`)
 		return nil, "SITE_CREDENTIALS_INVALID"
 	}
-	client, err := p.factory(site.URL, username, appPassword)
+	client, err := p.factory(site.URL, username, appPassword, site.RouteSecret)
 	if err != nil {
 		code := errorCodeOf(err, "SITE_SSRF_BLOCKED")
 		p.logger.Warn("site client rejected",

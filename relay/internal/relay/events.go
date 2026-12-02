@@ -140,7 +140,7 @@ func (p *EventPoller) pollSite(ctx context.Context, site store.Site) (int, error
 	if err != nil {
 		return 0, err
 	}
-	client, err := p.factory(site.URL, username, appPassword)
+	client, err := p.factory(site.URL, username, appPassword, site.RouteSecret)
 	if err != nil {
 		return 0, err
 	}

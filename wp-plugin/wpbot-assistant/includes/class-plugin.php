@@ -74,6 +74,7 @@ final class Plugin {
 		self::$booted = true;
 
 		add_action( 'rest_api_init', array( self::instance(), 'register_routes' ) );
+		Admin_Settings::ensure_route_secret();
 		add_filter( 'rest_post_dispatch', array( Rest\Rest_Controller::class, 'finalize_response' ), 10, 3 );
 		Admin_Settings::boot();
 	}

@@ -11,7 +11,7 @@
 ### 1.1 基地址与版本
 
 ```
-https://{site_url}/wp-json/wpbot/v1
+https://{site_url}/wp-json/wpbot/v1/{route_secret}
 ```
 
 - 版本在路径中，`v1` 冻结后只允许**向后兼容的新增**（新端点、新可选字段、新枚举值）。
@@ -111,7 +111,7 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 
 - 实现：固定窗口计数存放在 WordPress transient（键按用户 ID），无需额外建表；实现版本为 0.4.0 起（0.4.1 增加安全响应头）。
 - 调参钩子：`wpbot_rate_limit` 返回 `array( limit, window_seconds )`，超出安全边界会被钳制（limit 1–6000、window 10–3600），不信任任意过滤值。
-- 限流对所有 `wpbot/v1` 端点生效（含 `/health` 等发现端点），同一用户共享一个配额桶；未认证请求在权限阶段已被拒绝，不占用配额。
+- 限流对所有 `wpbot/v1/{route_secret}` 端点生效（含 `/health` 等发现端点），同一用户共享一个配额桶；未认证请求在权限阶段已被拒绝，不占用配额。
 - `wpbot_rate_limit_now` 仅用于测试注入时钟，生产不要挂载。
 
 ## 2. 端点总览

@@ -70,8 +70,8 @@ type WPClient interface {
 	ListEvents(ctx context.Context, p wpclient.ListEventsParams) (wpclient.EventList, error)
 }
 
-// ClientFactory 根据站点与凭据创建客户端；生产实现会做 SSRF 校验与安全拨号。
-type ClientFactory func(baseURL, username, appPassword string) (WPClient, error)
+// ClientFactory 根据站点、凭据与随机路径前缀创建客户端；生产实现会做 SSRF 校验与安全拨号。
+type ClientFactory func(baseURL, username, appPassword, routeSecret string) (WPClient, error)
 
 // Options 是 Processor 的依赖。
 type Options struct {
@@ -239,7 +239,7 @@ func buildAssistant(opts Options) (*assistant, error) {
 
 // defaultClientFactory 用配置构造真实客户端：站点 URL 先过 SSRF 校验，再做安全拨号。
 func defaultClientFactory(cfg config.Config) ClientFactory {
-	return func(baseURL, username, appPassword string) (WPClient, error) {
+	return func(baseURL, username, appPassword, routeSecret string) (WPClient, error) {
 		parsed, err := wpclient.ValidateSiteURL(baseURL, cfg.SSRFAllowPrivateNetworks, nil)
 		if err != nil {
 			return nil, err
@@ -251,6 +251,7 @@ func defaultClientFactory(cfg config.Config) ClientFactory {
 			HTTPTimeout:          time.Duration(cfg.WPHTTPTimeoutMS) * time.Millisecond,
 			MaxBodyBytes:         int64(cfg.WPMaxBodyBytes),
 			AllowPrivateNetworks: cfg.SSRFAllowPrivateNetworks,
+			RouteSecret:          routeSecret,
 		})
 	}
 }

@@ -102,6 +102,7 @@ type pairRequest struct {
 	PairingCode   string `json:"pairing_code"`
 	SiteURL       string `json:"site_url"`
 	SiteName      string `json:"site_name"`
+	RouteSecret   string `json:"route_secret"`
 	WPVersion     string `json:"wp_version"`
 	PluginVersion string `json:"plugin_version"`
 	Username      string `json:"username"`
@@ -153,6 +154,7 @@ func (h *Handler) handlePair(w http.ResponseWriter, r *http.Request) {
 			Name:        body.SiteName,
 			Username:    body.Username,
 			AppPassword: body.AppPassword,
+			RouteSecret: body.RouteSecret,
 			UserID:      userID,
 			Role:        "owner",
 			Source:      "pairing",

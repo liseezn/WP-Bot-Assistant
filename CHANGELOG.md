@@ -1,4 +1,14 @@
+## 0.0.12 — 2026-12-02
+
+### Changed — 插件端点随机路径前缀（安全加固）
+
+- 插件 0.6.0：激活时生成 10 位随机路径前缀，端点只注册在 `/wp-json/wpbot/v1/{route_secret}/...`，旧 `/wpbot/v1/` 返回 404。
+- 随机码在插件「设置 → WP Bot Assistant」展示，并在配对时自动回传 Relay；Relay 存 `sites.route_secret`（迁移 0008），`wpclient` 按 `/wp-json/wpbot/v1/{secret}` 拼接。
+- 手工注册站点新增 `--route-secret`（必填）。
+- 测试：Go 338（新增路由前缀拼接/长度校验）、插件 60。
+
 ## 未发布（Unreleased）
+
 
 ## 0.0.11 — 2026-12-02
 

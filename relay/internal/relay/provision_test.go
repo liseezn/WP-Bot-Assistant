@@ -38,7 +38,7 @@ func TestRegisterSiteSuccess(t *testing.T) {
 	}
 	cfg := testConfig(t)
 	site, err := RegisterSite(context.Background(), st, cipher, cfg, discardLogger(),
-		func(baseURL, username, appPassword string) (WPClient, error) {
+		func(baseURL, username, appPassword, routeSecret string) (WPClient, error) {
 			if strings.TrimRight(baseURL, "/") != "https://example.com" ||
 				username != "wpbot" || appPassword != "app-pass" {
 				t.Fatalf("factory = %q %q %q", baseURL, username, appPassword)
@@ -73,7 +73,7 @@ func TestRegisterSiteRejectsUnreachable(t *testing.T) {
 	st, cipher, user := newProvisionFixture(t)
 	fake := &fakeWP{healthErr: &wpclient.Error{Code: "SITE_UNREACHABLE", Message: "down"}}
 	_, err := RegisterSite(context.Background(), st, cipher, testConfig(t), discardLogger(),
-		func(string, string, string) (WPClient, error) { return fake, nil },
+		func(string, string, string, string) (WPClient, error) { return fake, nil },
 		RegisterSiteInput{
 			BaseURL: "https://example.com", Name: "示例站点", Username: "wpbot",
 			AppPassword: "app-pass", UserID: user.ID, Role: store.RoleOwner,
@@ -121,7 +121,7 @@ func TestRegisterSiteValidation(t *testing.T) {
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
 			_, err := RegisterSite(context.Background(), st, cipher, testConfig(t), discardLogger(),
-				func(string, string, string) (WPClient, error) { return fake, nil }, testCase.in)
+				func(string, string, string, string) (WPClient, error) { return fake, nil }, testCase.in)
 			var provision *ProvisionError
 			if !errors.As(err, &provision) || provision.Code != testCase.code {
 				t.Fatalf("error = %v, want %s", err, testCase.code)

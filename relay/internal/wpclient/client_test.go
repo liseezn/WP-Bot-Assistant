@@ -1039,3 +1039,26 @@ func TestErrorHelpers(t *testing.T) {
 		t.Fatal("nil *Error Unwrap() != nil")
 	}
 }
+
+func TestRouteSecretInPath(t *testing.T) {
+	base, _ := url.Parse("https://example.com")
+	client, err := New(Config{BaseURL: base, Username: "u", AppPassword: "p", RouteSecret: "ABCDEFGHJK"})
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	health := client.endpoint("health")
+	if want := "https://example.com/wp-json/wpbot/v1/ABCDEFGHJK/health"; health.String() != want {
+		t.Fatalf("endpoint = %q, want %q", health.String(), want)
+	}
+	if _, err := New(Config{BaseURL: base, RouteSecret: "short"}); err == nil {
+		t.Fatal("New() with short RouteSecret must fail")
+	}
+	// 无前缀：向后兼容空 secret（插件已不再服务无前缀路径）。
+	legacy, err := New(Config{BaseURL: base})
+	if err != nil {
+		t.Fatalf("New() legacy error = %v", err)
+	}
+	if got := legacy.endpoint("health").String(); got != "https://example.com/wp-json/wpbot/v1/health" {
+		t.Fatalf("legacy endpoint = %q", got)
+	}
+}

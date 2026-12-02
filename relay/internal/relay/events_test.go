@@ -15,7 +15,7 @@ func fixedClock() time.Time {
 func newPollerForFixture(t *testing.T, f *fixture) *EventPoller {
 	t.Helper()
 	poller := NewEventPoller(f.store, f.cipher, f.processor.cfg, discardLogger(),
-		func(string, string, string) (WPClient, error) { return f.fake, nil })
+		func(string, string, string, string) (WPClient, error) { return f.fake, nil })
 	poller.now = fixedClock
 	return poller
 }

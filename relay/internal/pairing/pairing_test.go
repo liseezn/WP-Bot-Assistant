@@ -67,7 +67,7 @@ func newFixture(t *testing.T, site wpclient.Site, clientErr error) *fixture {
 		Store:  st,
 		Cipher: cipher,
 		Config: cfg,
-		ClientFactory: func(baseURL, username, appPassword string) (relay.WPClient, error) {
+		ClientFactory: func(baseURL, username, appPassword, routeSecret string) (relay.WPClient, error) {
 			return &fakeWP{
 				health: wpclient.Health{OK: true, WPVersion: "6.8.2"},
 				site:   site,

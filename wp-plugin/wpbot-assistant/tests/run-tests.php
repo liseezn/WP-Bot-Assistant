@@ -124,6 +124,15 @@ function wpbot_header( WP_REST_Response $response, $name ) {
  * @param string|null $body   Raw body (overrides JSON).
  * @return WP_REST_Request
  */
+/**
+ * REST namespace base including the random route secret (matches plugin routes).
+ *
+ * @return string
+ */
+function wpbot_ns() {
+	return '/wpbot/v1/' . \WPBot\Assistant\Admin_Settings::route_secret() . '/';
+}
+
 function wpbot_request( $method, $route, array $query = array(), array $headers = array(), array $json = null, $body = null ) {
 	$request = new WP_REST_Request( $method, $route );
 
@@ -271,7 +280,7 @@ function wpbot_editor_session() {
  * @return array{0:WP_REST_Request,1:mixed}
  */
 function wpbot_call_create( array $body, array $headers = array(), array $query = array() ) {
-	$request = wpbot_request( 'POST', '/wpbot/v1/posts', $query, $headers, $body );
+	$request = wpbot_request( 'POST', wpbot_ns() . 'posts', $query, $headers, $body );
 	$result  = wpbot_dispatch( new Posts_Controller(), 'permission_edit_posts', 'create_post', $request );
 
 	return array( $request, $result );
@@ -284,7 +293,7 @@ function wpbot_call_create( array $body, array $headers = array(), array $query 
  * @return array{0:WP_REST_Request,1:mixed}
  */
 function wpbot_call_list( array $query ) {
-	$request = wpbot_request( 'GET', '/wpbot/v1/posts', $query );
+	$request = wpbot_request( 'GET', wpbot_ns() . 'posts', $query );
 	$result  = wpbot_dispatch( new Posts_Controller(), 'permission_edit_posts', 'get_posts', $request );
 
 	return array( $request, $result );
@@ -298,7 +307,7 @@ function wpbot_call_list( array $query ) {
  * @return array{0:WP_REST_Request,1:mixed}
  */
 function wpbot_call_detail( $post_id, array $query = array() ) {
-	$request = wpbot_request( 'GET', '/wpbot/v1/posts/' . (int) $post_id, $query );
+	$request = wpbot_request( 'GET', wpbot_ns() . 'posts/' . (int) $post_id, $query );
 	$request->set_url_params( array( 'id' => (string) $post_id ) );
 	$result = wpbot_dispatch( new Posts_Controller(), 'permission_edit_posts', 'get_post', $request );
 
@@ -314,7 +323,7 @@ function wpbot_call_detail( $post_id, array $query = array() ) {
  * @return array{0:WP_REST_Request,1:mixed}
  */
 function wpbot_call_publish( $post_id, $body = null, array $headers = array() ) {
-	$request = wpbot_request( 'POST', '/wpbot/v1/posts/' . (int) $post_id . '/publish', array(), $headers, is_array( $body ) ? $body : null );
+	$request = wpbot_request( 'POST', wpbot_ns() . 'posts/' . (int) $post_id . '/publish', array(), $headers, is_array( $body ) ? $body : null );
 	$request->set_url_params( array( 'id' => (string) $post_id ) );
 	$result = wpbot_dispatch( new Posts_Controller(), 'permission_publish_posts', 'publish_post', $request );
 
@@ -330,7 +339,7 @@ function wpbot_call_publish( $post_id, $body = null, array $headers = array() ) 
  * @return array{0:WP_REST_Request,1:mixed}
  */
 function wpbot_call_trash( $post_id, $body = null, array $headers = array() ) {
-	$request = wpbot_request( 'POST', '/wpbot/v1/posts/' . (int) $post_id . '/trash', array(), $headers, is_array( $body ) ? $body : null );
+	$request = wpbot_request( 'POST', wpbot_ns() . 'posts/' . (int) $post_id . '/trash', array(), $headers, is_array( $body ) ? $body : null );
 	$request->set_url_params( array( 'id' => (string) $post_id ) );
 	$result = wpbot_dispatch( new Posts_Controller(), 'permission_trash_post', 'trash_post', $request );
 
@@ -346,7 +355,7 @@ function wpbot_call_trash( $post_id, $body = null, array $headers = array() ) {
  * @return array{0:WP_REST_Request,1:mixed}
  */
 function wpbot_call_update( $post_id, $body = null, array $headers = array() ) {
-	$request = wpbot_request( 'PATCH', '/wpbot/v1/posts/' . (int) $post_id, array(), $headers, is_array( $body ) ? $body : null );
+	$request = wpbot_request( 'PATCH', wpbot_ns() . 'posts/' . (int) $post_id, array(), $headers, is_array( $body ) ? $body : null );
 	$request->set_url_params( array( 'id' => (string) $post_id ) );
 	$result = wpbot_dispatch( new Posts_Controller(), 'permission_edit_post', 'update_post', $request );
 
@@ -375,7 +384,7 @@ function wpbot_call_discovery( $route, $controller, $callback ) {
  * @return array{0:WP_REST_Request,1:mixed}
  */
 function wpbot_call_comments_list( array $query = array() ) {
-	$request = wpbot_request( 'GET', '/wpbot/v1/comments', $query );
+	$request = wpbot_request( 'GET', wpbot_ns() . 'comments', $query );
 	$result  = wpbot_dispatch( new Comments_Controller(), 'permission_moderate_comments', 'get_comments', $request );
 
 	return array( $request, $result );
@@ -389,7 +398,7 @@ function wpbot_call_comments_list( array $query = array() ) {
  * @return array{0:WP_REST_Request,1:mixed}
  */
 function wpbot_call_comment_detail( $comment_id, array $query = array() ) {
-	$request = wpbot_request( 'GET', '/wpbot/v1/comments/' . (int) $comment_id, $query );
+	$request = wpbot_request( 'GET', wpbot_ns() . 'comments/' . (int) $comment_id, $query );
 	$request->set_url_params( array( 'id' => (string) $comment_id ) );
 	$result = wpbot_dispatch( new Comments_Controller(), 'permission_moderate_comments', 'get_comment', $request );
 
@@ -408,7 +417,7 @@ function wpbot_call_comment_detail( $comment_id, array $query = array() ) {
 function wpbot_call_comment_action( $comment_id, $action, $body = null, array $headers = array() ) {
 	$request = wpbot_request(
 		'POST',
-		'/wpbot/v1/comments/' . (int) $comment_id . '/' . (string) $action,
+		wpbot_ns() . 'comments/' . (int) $comment_id . '/' . (string) $action,
 		array(),
 		$headers,
 		is_array( $body ) ? $body : null
@@ -426,7 +435,7 @@ function wpbot_call_comment_action( $comment_id, $action, $body = null, array $h
  * @return array{0:WP_REST_Request,1:mixed}
  */
 function wpbot_call_events( array $query = array() ) {
-	$request = wpbot_request( 'GET', '/wpbot/v1/events', $query );
+	$request = wpbot_request( 'GET', wpbot_ns() . 'events', $query );
 	$result  = wpbot_dispatch( new Events_Controller(), 'permission_events', 'get_events', $request );
 
 	return array( $request, $result );
@@ -597,7 +606,7 @@ wpbot_test(
 			),
 			array( 'Idempotency-Key' => 't07-conflict' )
 		);
-		list( , $data1 ) = wpbot_assert_success( $result1, new WP_REST_Request( 'POST', '/wpbot/v1/posts' ), 201 );
+		list( , $data1 ) = wpbot_assert_success( $result1, new WP_REST_Request( 'POST', wpbot_ns() . 'posts' ), 201 );
 
 		list( $request2, $result2 ) = wpbot_call_create(
 			array(
@@ -619,7 +628,7 @@ wpbot_test(
 		wpbot_editor_session();
 
 		$valid_id = 'client-trace_01:A.B';
-		$request  = wpbot_request( 'GET', '/wpbot/v1/health', array(), array( 'X-WPBot-Request-Id' => $valid_id ) );
+		$request  = wpbot_request( 'GET', wpbot_ns() . 'health', array(), array( 'X-WPBot-Request-Id' => $valid_id ) );
 		$result   = wpbot_dispatch( new Health_Controller(), 'permission_read', 'get_health', $request );
 		list( $response ) = wpbot_assert_success( $result, $request, 200 );
 		wpbot_assert_same( $valid_id, wpbot_header( $response, 'X-Request-Id' ), 'valid request id must be echoed' );
@@ -642,7 +651,7 @@ wpbot_test(
 
 		$request = wpbot_request(
 			'POST',
-			'/wpbot/v1/posts',
+			wpbot_ns() . 'posts',
 			array(),
 			array( 'X-WPBot-Request-Id' => 'bad id!' ),
 			array(
@@ -656,7 +665,7 @@ wpbot_test(
 		wpbot_assert_same( 36, strlen( $error['request_id'] ), 'generated request id length' );
 		wpbot_assert_same( $error['request_id'], wpbot_header( $error_response, 'X-Request-Id' ), 'generated id echoed in error header' );
 
-		$request = wpbot_request( 'GET', '/wpbot/v1/posts', array( 'per_page' => 51 ) );
+		$request = wpbot_request( 'GET', wpbot_ns() . 'posts', array( 'per_page' => 51 ) );
 		$request->set_header( 'X-WPBot-Request-Id', str_repeat( 'a', 65 ) );
 		$result = wpbot_dispatch( new Posts_Controller(), 'permission_edit_posts', 'get_posts', $request );
 		list( , $error ) = wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
@@ -671,7 +680,7 @@ wpbot_test(
 		wpbot_test_reset();
 		wpbot_test_logout();
 
-		list( $request, $result ) = wpbot_call_discovery( '/wpbot/v1/health', new Health_Controller(), 'get_health' );
+		list( $request, $result ) = wpbot_call_discovery( wpbot_ns() . 'health', new Health_Controller(), 'get_health' );
 		wpbot_assert_error( $result, $request, 'WP_AUTH_FAILED', 401 );
 
 		list( $request, $result ) = wpbot_call_create(
@@ -730,7 +739,7 @@ wpbot_test(
 		$state            = &wpbot_test_state();
 		$state['db_down'] = true;
 
-		list( $request, $result ) = wpbot_call_discovery( '/wpbot/v1/health', new Health_Controller(), 'get_health' );
+		list( $request, $result ) = wpbot_call_discovery( wpbot_ns() . 'health', new Health_Controller(), 'get_health' );
 		list( , $error )          = wpbot_assert_error( $result, $request, 'WP_UPSTREAM_ERROR', 502 );
 		wpbot_assert_same( true, $error['retryable'], 'upstream errors are retryable' );
 	}
@@ -765,7 +774,7 @@ wpbot_test(
 	static function () {
 		wpbot_editor_session();
 
-		list( $request, $result ) = wpbot_call_discovery( '/wpbot/v1/health', new Health_Controller(), 'get_health' );
+		list( $request, $result ) = wpbot_call_discovery( wpbot_ns() . 'health', new Health_Controller(), 'get_health' );
 		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
 
 		foreach ( array( 'ok', 'plugin_version', 'api_version', 'wp_version', 'php_version', 'db_ok', 'server_time_gmt', 'supported_api_versions' ) as $key ) {
@@ -787,7 +796,7 @@ wpbot_test(
 	static function () {
 		wpbot_editor_session();
 
-		list( $request, $result ) = wpbot_call_discovery( '/wpbot/v1/site', new Site_Controller(), 'get_site' );
+		list( $request, $result ) = wpbot_call_discovery( wpbot_ns() . 'site', new Site_Controller(), 'get_site' );
 		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
 
 		foreach ( array( 'name', 'url', 'home_url', 'wp_version', 'plugin_version', 'api_version', 'timezone', 'timezone_source', 'locale', 'permalink_structure', 'https', 'multisite', 'server_time_gmt' ) as $key ) {
@@ -815,14 +824,14 @@ wpbot_test(
 		$state['options']['timezone_string']    = '';
 		$state['options']['gmt_offset']         = 5.5;
 
-		list( $request, $result ) = wpbot_call_discovery( '/wpbot/v1/site', new Site_Controller(), 'get_site' );
+		list( $request, $result ) = wpbot_call_discovery( wpbot_ns() . 'site', new Site_Controller(), 'get_site' );
 		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
 		wpbot_assert_same( 'UTC+05:30', $data['timezone'], 'offset fallback value' );
 		wpbot_assert_same( 'gmt_offset', $data['timezone_source'], 'offset fallback marker' );
 
 		$state['options']['gmt_offset'] = 0;
 
-		list( $request, $result ) = wpbot_call_discovery( '/wpbot/v1/site', new Site_Controller(), 'get_site' );
+		list( $request, $result ) = wpbot_call_discovery( wpbot_ns() . 'site', new Site_Controller(), 'get_site' );
 		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
 		wpbot_assert_same( 'UTC', $data['timezone'], 'zero offset value' );
 		wpbot_assert_same( 'gmt_offset', $data['timezone_source'], 'zero offset marker' );
@@ -834,7 +843,7 @@ wpbot_test(
 	static function () {
 		wpbot_editor_session();
 
-		list( $request, $result ) = wpbot_call_discovery( '/wpbot/v1/capabilities', new Capabilities_Controller(), 'get_capabilities' );
+		list( $request, $result ) = wpbot_call_discovery( wpbot_ns() . 'capabilities', new Capabilities_Controller(), 'get_capabilities' );
 		list( , $data )           = wpbot_assert_success( $result, $request, 200 );
 
 		foreach ( array( 'user', 'post_types', 'features', 'limits' ) as $key ) {
@@ -1110,16 +1119,16 @@ wpbot_test(
 	static function () {
 		wpbot_editor_session();
 
-		$request = wpbot_request( 'POST', '/wpbot/v1/posts', array(), array( 'Idempotency-Key' => 't22-empty' ) );
+		$request = wpbot_request( 'POST', wpbot_ns() . 'posts', array(), array( 'Idempotency-Key' => 't22-empty' ) );
 		$request->set_body( 'not-json' );
 		$result = wpbot_dispatch( new Posts_Controller(), 'permission_edit_posts', 'create_post', $request );
 		wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
 
-		$request = wpbot_request( 'POST', '/wpbot/v1/posts', array(), array( 'Idempotency-Key' => 't22-empty-body' ) );
+		$request = wpbot_request( 'POST', wpbot_ns() . 'posts', array(), array( 'Idempotency-Key' => 't22-empty-body' ) );
 		$result  = wpbot_dispatch( new Posts_Controller(), 'permission_edit_posts', 'create_post', $request );
 		wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
 
-		$request = wpbot_request( 'POST', '/wpbot/v1/posts', array(), array( 'Idempotency-Key' => 't22-array' ), null, '["a","b"]' );
+		$request = wpbot_request( 'POST', wpbot_ns() . 'posts', array(), array( 'Idempotency-Key' => 't22-array' ), null, '["a","b"]' );
 		$result  = wpbot_dispatch( new Posts_Controller(), 'permission_edit_posts', 'create_post', $request );
 		wpbot_assert_error( $result, $request, 'WP_INVALID_PARAM', 400 );
 	}
@@ -1145,7 +1154,7 @@ wpbot_test(
 );
 
 wpbot_test(
-	'T24 REST routes are registered under wpbot/v1',
+	'T24 REST routes are registered under the secret namespace',
 	static function () {
 		wpbot_test_reset();
 
@@ -1156,7 +1165,7 @@ wpbot_test(
 
 		$paths = array();
 		foreach ( $state['routes'] as $route ) {
-			wpbot_assert_same( 'wpbot/v1', $route['namespace'], 'route namespace' );
+			wpbot_assert_same( \WPBot\Assistant\Admin_Settings::route_namespace(), $route['namespace'], 'route namespace' );
 			wpbot_assert_true( isset( $route['args'][0]['callback'], $route['args'][0]['permission_callback'] ), 'route has callback and permission callback' );
 			$paths[] = $route['route'] . ' ' . strtoupper( (string) $route['args'][0]['methods'] );
 		}
@@ -1274,7 +1283,7 @@ wpbot_test(
 		wpbot_test_set_user( wpbot_test_subscriber_caps(), array( 'subscriber' ), 'Subscriber' );
 
 		$trace   = 'trace-28';
-		$request = wpbot_request( 'GET', '/wpbot/v1/posts', array(), array( 'X-WPBot-Request-Id' => $trace ) );
+		$request = wpbot_request( 'GET', wpbot_ns() . 'posts', array(), array( 'X-WPBot-Request-Id' => $trace ) );
 		$result  = wpbot_dispatch( new Posts_Controller(), 'permission_edit_posts', 'get_posts', $request );
 
 		wpbot_assert_true( $result instanceof WP_Error, 'permission callback returns WP_Error' );
@@ -1299,7 +1308,7 @@ wpbot_test(
 		wpbot_assert_same( $trace, $body['request_id'], 'request id preserved' );
 		wpbot_assert_same( $trace, wpbot_header( $response, 'X-Request-Id' ), 'header matches envelope' );
 		// A native core error has no documented WP_* code; it must be mapped by status.
-		$core_request = wpbot_request( 'GET', '/wpbot/v1/unknown' );
+		$core_request = wpbot_request( 'GET', wpbot_ns() . 'unknown' );
 		$core_payload = new WP_REST_Response(
 			array(
 				'code'    => 'rest_no_route',
@@ -1313,7 +1322,7 @@ wpbot_test(
 		wpbot_assert_same( 'WP_OBJECT_NOT_FOUND', $error['code'], 'core error mapped to documented code' );
 
 		// WP_Error without any data: conversion keeps a non-array `data` value.
-		$bare_request = wpbot_request( 'GET', '/wpbot/v1/unknown' );
+		$bare_request = wpbot_request( 'GET', wpbot_ns() . 'unknown' );
 		$bare_payload = new WP_REST_Response(
 			array(
 				'code'    => 'rest_forbidden',
@@ -2715,12 +2724,12 @@ wpbot_test(
 		wpbot_assert_same( '60', wpbot_header( $response, 'Retry-After' ), 'Retry-After header' );
 
 		// The bucket is per user, not per route: discovery endpoints share it.
-		list( $request, $result ) = wpbot_call_discovery( '/wpbot/v1/health', new Health_Controller(), 'get_health' );
+		list( $request, $result ) = wpbot_call_discovery( wpbot_ns() . 'health', new Health_Controller(), 'get_health' );
 		wpbot_assert_error( $result, $request, 'WP_RATE_LIMITED', 429 );
 
 		// The fixed window resets after it expires.
 		$clock += 61;
-		list( $request, $result ) = wpbot_call_discovery( '/wpbot/v1/health', new Health_Controller(), 'get_health' );
+		list( $request, $result ) = wpbot_call_discovery( wpbot_ns() . 'health', new Health_Controller(), 'get_health' );
 		wpbot_assert_success( $result, $request, 200 );
 	}
 );

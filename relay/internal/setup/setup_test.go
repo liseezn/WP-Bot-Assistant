@@ -219,7 +219,7 @@ func TestAdminSiteBindingFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
-	siteServer.clientFactory = func(string, string, string) (relay.WPClient, error) {
+	siteServer.clientFactory = func(string, string, string, string) (relay.WPClient, error) {
 		return &fakeWP{
 			health: wpclient.Health{OK: true, WPVersion: "6.8.2"},
 			site: wpclient.Site{
@@ -282,7 +282,7 @@ func TestSiteUnreachable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
-	server.clientFactory = func(string, string, string) (relay.WPClient, error) {
+	server.clientFactory = func(string, string, string, string) (relay.WPClient, error) {
 		return &fakeWP{err: &wpclient.Error{Code: "SITE_UNREACHABLE", Message: "down"}}, nil
 	}
 	httpServer := httptest.NewServer(server.Handler())

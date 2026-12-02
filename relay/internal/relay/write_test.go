@@ -190,7 +190,7 @@ func TestConfirmExpired(t *testing.T) {
 	svc := confirm.NewService(f.store, time.Second)
 	processor, err := NewProcessor(Options{
 		Store: f.store, Cipher: f.cipher, Config: f.processor.cfg, Logger: discardLogger(),
-		ClientFactory: func(string, string, string) (WPClient, error) { return f.fake, nil },
+		ClientFactory: func(string, string, string, string) (WPClient, error) { return f.fake, nil },
 		Confirmer:     svc,
 		Now:           f.processor.now,
 	})
@@ -217,7 +217,7 @@ func TestExecutorPublish(t *testing.T) {
 	f.fake.publish = wpclient.Post{PostSummary: wpclient.PostSummary{
 		ID: 11, Title: "季度更新", Status: "publish", ModifiedGMT: "2026-11-29T06:00:00Z",
 	}}
-	executor := NewExecutor(f.store, f.cipher, f.processor.cfg, discardLogger(), func(string, string, string) (WPClient, error) {
+	executor := NewExecutor(f.store, f.cipher, f.processor.cfg, discardLogger(), func(string, string, string, string) (WPClient, error) {
 		return f.fake, nil
 	})
 	task, created, err := f.store.CreateTask(context.Background(), store.CreateTaskInput{
