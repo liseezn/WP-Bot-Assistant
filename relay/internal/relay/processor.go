@@ -71,12 +71,17 @@ func (p *Processor) Handle(ctx context.Context, in Inbound) Reply {
 	if reply.ErrorCode != "" {
 		outcome = "failed"
 	}
+	duration := p.now().Sub(start)
+	p.recordTiming(Timing{
+		RequestID: requestID, Outcome: outcome, ErrorCode: reply.ErrorCode,
+		DurationMS: duration.Milliseconds(), At: start,
+	})
 	p.logger.Info("message processed",
 		"event", "message.processed",
 		"request_id", requestID,
 		"outcome", outcome,
 		"error_code", reply.ErrorCode,
-		"duration_ms", p.now().Sub(start).Milliseconds(),
+		"duration_ms", duration.Milliseconds(),
 	)
 	return reply
 }

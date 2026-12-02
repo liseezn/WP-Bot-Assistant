@@ -33,7 +33,7 @@ cd WP-Bot-Assistant
 
 从 Release 下载插件 zip（示例为 v0.0.4）：
 
-- https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.6
+- https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.7
 - 文件：`wpbot-assistant-0.5.0.zip`
 
 WordPress 后台 → 插件 → 安装插件 → 上传插件 → 启用。若要用配对自动创建应用密码，**此时不用手工建密码**；否则先创建专用账号并生成 Application Password。
@@ -84,12 +84,12 @@ ssh -L 8080:127.0.0.1:8080 <user>@<server>
 
 ## 5. 方式 B：1Panel 编排
 
-1. 拉取镜像：`ghcr.io/liseezn/wpbot-relay:0.0.6`（或 `:latest`）。首次使用前到 GitHub → Packages 把该包设为 **public**，或在 1Panel「容器 → 仓库」配置 GHCR 凭据（否则 401）。
+1. 拉取镜像：`ghcr.io/liseezn/wpbot-relay:0.0.7`（或 `:latest`）。首次使用前到 GitHub → Packages 把该包设为 **public**，或在 1Panel「容器 → 仓库」配置 GHCR 凭据（否则 401）。
 2. 1Panel → **容器 → 编排 → 创建编排**，粘贴 [deploy/1panel/docker-compose.yml](../deploy/1panel/docker-compose.yml) 全文。
 3. 在编排项目 `.env` 填写：
 
 ```ini
-IMAGE_TAG=0.0.6
+IMAGE_TAG=0.0.7
 HTTP_PORT=18080
 BIND_ADDR=127.0.0.1
 TZ=Asia/Shanghai
@@ -121,6 +121,8 @@ docker exec wpbot-relay cat /data/setup-token
 - **iLink**：获取二维码、轮询扫码、查看凭据与通道状态。
 - **WordPress 配对**：生成 `wpbot1:...` 一次性字符串（10 分钟、单次有效）。
 - **微信绑定**：生成一次性绑定码，在微信里发「绑定 XXXX-XXXX」；默认绑定当前管理员。
+- **站点列表**：已注册站点与状态。
+- **最近消息耗时**：定位回复慢；**测试 AI 连接**：验证模型配置。
 
 插件侧：WordPress 后台 → 设置 → WP Bot Assistant → 「连接 Relay」→ 粘贴字符串 → 连接。插件会自动创建专用 Application Password 并回调 `{Relay}/pair`；Relay 校验通过后站点入库，密码加密保存。失败时插件会撤销刚创建的密码。
 

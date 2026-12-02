@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -104,6 +105,9 @@ type Processor struct {
 	bindLimiter *rateLimiter
 	confirmer   *confirm.Service
 
+	timingMu sync.Mutex
+	timings  []Timing
+
 	runtimeFn func() config.Runtime
 	aiTools   *tool.Registry
 	assistant atomic.Pointer[assistant]
@@ -159,6 +163,37 @@ func NewProcessor(opts Options) (*Processor, error) {
 	}
 	processor.assistant.Store(assist)
 	return processor, nil
+}
+
+// Timing 是一条入站消息的处理耗时（管理台诊断用，最多保留最近 20 条）。
+type Timing struct {
+	RequestID  string    `json:"request_id"`
+	Outcome    string    `json:"outcome"`
+	ErrorCode  string    `json:"error_code,omitempty"`
+	DurationMS int64     `json:"duration_ms"`
+	At         time.Time `json:"at"`
+}
+
+// recordTiming 写入环形缓冲（固定 20 条）。
+func (p *Processor) recordTiming(timing Timing) {
+	p.timingMu.Lock()
+	defer p.timingMu.Unlock()
+	const capacity = 20
+	p.timings = append(p.timings, timing)
+	if len(p.timings) > capacity {
+		p.timings = p.timings[len(p.timings)-capacity:]
+	}
+}
+
+// RecentTimings 返回最近消息处理耗时（倒序）。
+func (p *Processor) RecentTimings() []Timing {
+	p.timingMu.Lock()
+	defer p.timingMu.Unlock()
+	out := make([]Timing, 0, len(p.timings))
+	for index := len(p.timings) - 1; index >= 0; index-- {
+		out = append(out, p.timings[index])
+	}
+	return out
 }
 
 // rt 返回当前热更新参数快照。

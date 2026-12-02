@@ -74,7 +74,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "0.0.6"
+	version   = "0.0.7"
 	commit    = ""
 	buildTime = ""
 )
@@ -412,6 +412,34 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		IlinkCredentialRef: ilinkCredentialFile,
 		IlinkSDK:           cfg.IlinkSDK,
 		IlinkController:    supervisor,
+		AITest: func(ctx context.Context, prompt string) (string, int64, error) {
+			runtime := settingsManager.Runtime()
+			provider, buildErr := buildAIProviderRuntime(runtime)
+			if buildErr != nil {
+				return runtime.AIModel, 0, buildErr
+			}
+			if provider == nil {
+				return runtime.AIModel, 0, errors.New("AI 未启用（ai.enabled=false）")
+			}
+			start := time.Now()
+			_, completeErr := provider.Complete(ctx, ai.Request{
+				System: "You are a connectivity test. Reply briefly.",
+				User:   prompt,
+			})
+			return runtime.AIModel, time.Since(start).Milliseconds(), completeErr
+		},
+		Timings: func() []admin.MessageTiming {
+			recent := processor.RecentTimings()
+			out := make([]admin.MessageTiming, 0, len(recent))
+			for _, timing := range recent {
+				out = append(out, admin.MessageTiming{
+					RequestID: timing.RequestID, Outcome: timing.Outcome,
+					ErrorCode: timing.ErrorCode, DurationMS: timing.DurationMS,
+					At: timing.At.UTC().Format(time.RFC3339),
+				})
+			}
+			return out
+		},
 	})
 	if err != nil {
 		logger.Error("build admin handler failed",
