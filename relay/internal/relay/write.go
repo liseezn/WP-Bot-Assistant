@@ -22,6 +22,7 @@ const (
 	actionCommentSpam    = "comment.spam"
 	actionCommentTrash   = "comment.trash"
 	actionMediaUpload    = "media.upload"
+	actionPostCreate     = "post.create"
 
 	targetTypePost    = "post"
 	targetTypeComment = "comment"
