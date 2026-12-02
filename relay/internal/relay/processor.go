@@ -134,6 +134,8 @@ func (p *Processor) process(
 		return p.handleUnbind(ctx, principal, requestID)
 	case cmdSites:
 		return p.handleListSites(ctx, principal, requestID)
+	case cmdTranscribe:
+		return p.handleTranscribe(ctx, cmd, principal, requestID)
 	case cmdWriteBlocked:
 		if p.aiAssistant() == nil {
 			return Reply{RequestID: requestID, Segments: splitSegments(writeBlockedText())}

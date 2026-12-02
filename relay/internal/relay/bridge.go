@@ -232,6 +232,11 @@ func (b *Bridge) sendSegments(ctx context.Context, envelope channel.Envelope, re
 		return
 	}
 	if result.Result == channel.OutcomeSent {
+		b.logger.Info("channel reply sent",
+			"event", "channel.sent",
+			"request_id", requestID,
+			"to", *envelope.ExternalUserID,
+		)
 		return
 	}
 

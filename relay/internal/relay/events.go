@@ -150,7 +150,8 @@ func (p *EventPoller) pollSite(ctx context.Context, site store.Site) (int, error
 		return 0, err
 	}
 	if !ok || since == "" {
-		since = p.now().UTC().Add(-p.lookback).Format(timeFormat)
+		// 插件对 since 严格校验为 YYYY-MM-DDTHH:MM:SSZ（秒级，不带毫秒）。
+		since = p.now().UTC().Add(-p.lookback).Format("2006-01-02T15:04:05Z")
 	}
 
 	list, err := client.ListEvents(ctx, wpclient.ListEventsParams{Since: since, Limit: eventBatchLimit})

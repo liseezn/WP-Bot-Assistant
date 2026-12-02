@@ -9,6 +9,22 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.18 — 2026-12-02
+
+### Fixed — 站点事件轮询 400（since 毫秒精度）
+
+- 事件轮询初始 `since` 从 `...SS.000Z`（毫秒）改为 `...SSZ`（秒），符合插件严格校验，消除新站点首轮 `site.events_poll_failed` 的 `WP_INVALID_PARAM` 刷屏。
+- 回复成功投递新增 `channel.sent` 日志（此前成功静默，无法确认是否已发出）。
+
+### Added — 语音转写基础（STT）
+
+- 新增 `internal/stt`（OpenAI 兼容 `/audio/transcriptions`，复用 AI BaseURL/APIKey，默认 `whisper-1`）。
+- 新命令 `转写 <音频URL>`（`语音转写`）：下载音频（SSRF 校验/≤25MiB）→ 转写 → 返回文本；未配置 STT 返回 `AI_DISABLED`。
+- 润色→预览→确认→发布复用既有草稿/发布确认流程；微信语音消息直传待 iLink 语音负载验证。
+- 测试：Go 352（新增 STT 客户端/校验、命令解析、转写处理）。
+
+
+
 ## 0.0.17 — 2026-12-02
 
 ### Added — Relay 媒体上传命令与工具
