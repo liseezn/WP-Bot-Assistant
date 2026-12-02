@@ -98,6 +98,8 @@ func (e *Executor) Execute(ctx context.Context, t store.Task) (string, error) {
 		return e.moderateComment(ctx, client, t)
 	case actionMediaUpload:
 		return e.uploadMedia(ctx, client, t)
+	case actionPostCreate:
+		return e.createDraft(ctx, client, t)
 	default:
 		return "", task.PermanentError(task.CodeToolNotAllowed,
 			fmt.Errorf("unsupported task action %q", t.Action))
@@ -133,6 +135,39 @@ func (e *Executor) uploadMedia(ctx context.Context, client WPClient, t store.Tas
 		return "", task.PermanentError(task.CodeInternal, err)
 	}
 	e.auditSuccess(ctx, t, fmt.Sprintf(`{"action":%q,"media_id":%d,"url":%q}`, t.Action, media.ID, media.URL))
+	return string(result), nil
+}
+
+type createDraftPayload struct {
+	Type          string `json:"type"`
+	Title         string `json:"title"`
+	Content       string `json:"content"`
+	Excerpt       string `json:"excerpt"`
+	Slug          string `json:"slug"`
+	ContentFormat string `json:"content_format"`
+}
+
+func (e *Executor) createDraft(ctx context.Context, client WPClient, t store.Task) (string, error) {
+	var payload createDraftPayload
+	if err := json.Unmarshal([]byte(t.PayloadJSON), &payload); err != nil {
+		return "", task.PermanentError("WP_INVALID_PARAM", fmt.Errorf("decode draft payload: %w", err))
+	}
+	post, err := client.CreatePost(ctx, wpclient.CreatePostRequest{
+		Type:          payload.Type,
+		Title:         payload.Title,
+		Content:       payload.Content,
+		Excerpt:       payload.Excerpt,
+		Slug:          payload.Slug,
+		ContentFormat: payload.ContentFormat,
+	}, t.IdempotencyKey)
+	if err != nil {
+		return "", classifyExecutionError(err)
+	}
+	result, err := json.Marshal(map[string]any{"id": post.ID, "status": post.Status, "title": post.Title})
+	if err != nil {
+		return "", task.PermanentError(task.CodeInternal, err)
+	}
+	e.auditSuccess(ctx, t, fmt.Sprintf(`{"action":%q,"post_id":%d,"status":%q}`, t.Action, post.ID, post.Status))
 	return string(result), nil
 }
 
