@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +98,9 @@ func newAdminFixture(t *testing.T, password string) *adminFixture {
 		},
 		IlinkCredentialRef: filepath.Join(t.TempDir(), "ilink-token.json"),
 		IlinkController:    control,
+		SiteCheck: func(ctx context.Context, siteID int64) (SiteCheckResult, error) {
+			return SiteCheckResult{Status: store.SiteStatusActive, PluginVersion: "0.5.0"}, nil
+		},
 		AITest: func(ctx context.Context, prompt string) (string, int64, error) {
 			return "test-model", 42, nil
 		},
@@ -547,5 +551,49 @@ func TestSitesTimingsAITestAPI(t *testing.T) {
 	response, payload = f.request(t, http.MethodPost, "/admin/api/ai/test", map[string]any{}, cookie, csrf)
 	if response.StatusCode != http.StatusOK || payload["ok"] != true || payload["model"] != "test-model" {
 		t.Fatalf("ai test = %d %v", response.StatusCode, payload)
+	}
+}
+
+func TestSiteCheckStatusTasksAuditAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	csrf, _ := loginPayload["csrf"].(string)
+
+	site, err := f.store.CreateSite(context.Background(), store.CreateSiteInput{
+		URL: "https://example.com", Name: "示例站点", CredentialRef: "v1:x", Status: store.SiteStatusActive,
+	})
+	if err != nil {
+		t.Fatalf("CreateSite() error = %v", err)
+	}
+	if response, _ := f.request(t, http.MethodPost, "/admin/api/sites/"+strconv.FormatInt(site.ID, 10)+"/check", map[string]any{}, cookie, ""); response.StatusCode != http.StatusForbidden {
+		t.Fatalf("check without csrf = %d", response.StatusCode)
+	}
+	response, payload := f.request(t, http.MethodPost, "/admin/api/sites/"+strconv.FormatInt(site.ID, 10)+"/check", map[string]any{}, cookie, csrf)
+	if response.StatusCode != http.StatusOK || payload["ok"] != true {
+		t.Fatalf("check = %d %v", response.StatusCode, payload)
+	}
+
+	response, payload = f.request(t, http.MethodPost, "/admin/api/sites/"+strconv.FormatInt(site.ID, 10)+"/status",
+		map[string]any{"status": "disabled"}, cookie, csrf)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d %v", response.StatusCode, payload)
+	}
+	updated, err := f.store.GetSite(context.Background(), site.ID)
+	if err != nil || updated.Status != store.SiteStatusDisabled {
+		t.Fatalf("site status = %+v, %v", updated, err)
+	}
+
+	_, tasks := f.request(t, http.MethodGet, "/admin/api/tasks", nil, cookie, "")
+	if _, ok := tasks["tasks"].([]any); !ok {
+		t.Fatalf("tasks = %v", tasks)
+	}
+	_, audit := f.request(t, http.MethodGet, "/admin/api/audit", nil, cookie, "")
+	if records, ok := audit["audit"].([]any); !ok || len(records) == 0 {
+		t.Fatalf("audit = %v", audit)
 	}
 }

@@ -1,5 +1,16 @@
 ## 未发布（Unreleased）
 
+## 0.0.9 — 2026-12-02
+
+### Added — 管理台站点操作、任务与审计
+
+- 站点列表新增「检查」「停用/启用」：检查会真实访问 `/health`、`/site` 并回写状态/版本/时区。
+- 新增「最近任务」（状态、尝试次数、错误码）与「最近审计」（事件、主体、结果、错误码）只读面板。
+- 新接口：`POST /admin/api/sites/{id}/check`、`POST /admin/api/sites/{id}/status`、`GET /admin/api/tasks`、`GET /admin/api/audit`（登录；写操作 + CSRF）。
+- 审计新增 `site.checked` / `site.check_failed` / `site.status_changed`；测试：Go 333。
+
+
+
 ## 0.0.8 — 2026-12-02
 
 ### Fixed — 容器重启后通道静默停止导致“不回复”

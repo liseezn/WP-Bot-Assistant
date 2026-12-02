@@ -171,3 +171,68 @@ func validSiteRole(role string) bool {
 		return false
 	}
 }
+
+// SiteCheckResult 是一次站点健康检查的结果（管理台展示用）。
+type SiteCheckResult struct {
+	Status        string
+	WPVersion     string
+	PluginVersion string
+	APIVersion    string
+	Timezone      string
+}
+
+// CheckSite 真实访问站点 /health 与 /site，并把结果写回 sites 表。
+//
+// 与 RegisterSite 不同：这里只校验已有站点，不创建/不授权；失败时把站点标记为
+// pending 并记录 error_code，便于管理台看到失效原因。
+func CheckSite(
+	ctx context.Context,
+	st *store.Store,
+	cipher *secret.Cipher,
+	cfg config.Config,
+	logger *slog.Logger,
+	factory ClientFactory,
+	site store.Site,
+) (SiteCheckResult, error) {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	username, appPassword, err := openCredential(cipher, site)
+	if err != nil {
+		return SiteCheckResult{}, provisionError("SITE_CREDENTIALS_INVALID", err)
+	}
+	if factory == nil {
+		factory = defaultClientFactory(cfg)
+	}
+	client, err := factory(site.URL, username, appPassword)
+	if err != nil {
+		return SiteCheckResult{}, err
+	}
+	health, err := client.Health(ctx)
+	if err != nil {
+		code := wpclient.CodeOfOr(err, "SITE_UNREACHABLE")
+		_ = st.MarkSiteChecked(ctx, store.MarkSiteCheckedInput{
+			ID: site.ID, Status: store.SiteStatusPending, ErrorCode: code,
+		})
+		return SiteCheckResult{}, provisionError(code, err)
+	}
+	info, err := client.Site(ctx)
+	if err != nil {
+		code := wpclient.CodeOfOr(err, "SITE_UNREACHABLE")
+		_ = st.MarkSiteChecked(ctx, store.MarkSiteCheckedInput{
+			ID: site.ID, Status: store.SiteStatusPending, ErrorCode: code,
+		})
+		return SiteCheckResult{}, provisionError(code, err)
+	}
+	result := SiteCheckResult{
+		Status: store.SiteStatusActive, WPVersion: health.WPVersion,
+		PluginVersion: info.PluginVersion, APIVersion: info.APIVersion, Timezone: info.Timezone,
+	}
+	_ = st.MarkSiteChecked(ctx, store.MarkSiteCheckedInput{
+		ID: site.ID, Status: result.Status, WPVersion: result.WPVersion,
+		PluginVersion: result.PluginVersion, APIVersion: result.APIVersion,
+		Timezone: result.Timezone,
+	})
+	logger.Info("site checked", "event", "site.checked", "site_id", site.ID, "status", result.Status)
+	return result, nil
+}

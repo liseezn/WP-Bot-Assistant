@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"testing"
 	"time"
@@ -125,8 +124,8 @@ func TestCreateGetAndListSitesForUser(t *testing.T) {
 		t.Fatalf("ListSitesForUser(owner) after disable = %+v, want only siteC", sites)
 	}
 
-	if _, err := st.GetSite(ctx, siteC.ID+9999); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("GetSite(unknown) error = %v, want errors.Is(err, sql.ErrNoRows)", err)
+	if _, err := st.GetSite(ctx, siteC.ID+9999); !errors.Is(err, ErrSiteNotFound) {
+		t.Fatalf("GetSite(unknown) error = %v, want errors.Is(err, ErrSiteNotFound)", err)
 	}
 }
 

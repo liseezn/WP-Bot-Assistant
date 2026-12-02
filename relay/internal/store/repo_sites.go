@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 )
 
@@ -185,8 +186,12 @@ func (s *Store) MarkSiteChecked(ctx context.Context, in MarkSiteCheckedInput) er
 
 // siteByID 读取单行站点，不做错误包装（由调用方补充操作上下文）。
 func (s *Store) siteByID(ctx context.Context, id int64) (Site, error) {
-	return scanSite(s.db.QueryRowContext(ctx,
+	site, err := scanSite(s.db.QueryRowContext(ctx,
 		`SELECT `+siteColumns+` FROM sites AS s WHERE s.id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Site{}, ErrSiteNotFound
+	}
+	return site, err
 }
 
 // scanSite 把一行 sites 记录扫描为 Site，NULL 文本列映射为空字符串或 nil 指针。
@@ -246,4 +251,29 @@ func (s *Store) ListSites(ctx context.Context, limit int) ([]Site, error) {
 		return nil, fmt.Errorf("store: iterate sites: %w", err)
 	}
 	return sites, nil
+}
+
+// ErrSiteNotFound 表示站点不存在。
+var ErrSiteNotFound = errors.New("store: site not found")
+
+// SetSiteStatus 更新站点状态（active/disabled），返回是否命中。
+func (s *Store) SetSiteStatus(ctx context.Context, siteID int64, status string) error {
+	switch status {
+	case SiteStatusPending, SiteStatusActive, SiteStatusDisabled:
+	default:
+		return fmt.Errorf("store: invalid site status %q", status)
+	}
+	result, err := s.db.ExecContext(ctx,
+		`UPDATE sites SET status = ?, updated_at = ? WHERE id = ?`, status, nowTimestamp(), siteID)
+	if err != nil {
+		return fmt.Errorf("store: update site status: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: update site status: %w", err)
+	}
+	if affected == 0 {
+		return ErrSiteNotFound
+	}
+	return nil
 }

@@ -73,6 +73,41 @@
         <th style="text-align:left;padding:6px">状态</th>
         <th style="text-align:left;padding:6px">插件</th>
         <th style="text-align:left;padding:6px">最近检查</th>
+        <th style="text-align:left;padding:6px">操作</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section id="tasksSection" class="hidden">
+    <h2>最近任务</h2>
+    <div class="hint" id="tasksHint">加载中…</div>
+    <button class="secondary" onclick="loadTasks()">刷新</button>
+    <table id="tasksTable" class="hidden" style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr>
+        <th style="text-align:left;padding:6px">ID</th>
+        <th style="text-align:left;padding:6px">站点</th>
+        <th style="text-align:left;padding:6px">动作</th>
+        <th style="text-align:left;padding:6px">状态</th>
+        <th style="text-align:left;padding:6px">尝试</th>
+        <th style="text-align:left;padding:6px">错误</th>
+        <th style="text-align:left;padding:6px">更新时间</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section id="auditSection" class="hidden">
+    <h2>最近审计</h2>
+    <div class="hint" id="auditHint">加载中…</div>
+    <button class="secondary" onclick="loadAudit()">刷新</button>
+    <table id="auditTable" class="hidden" style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr>
+        <th style="text-align:left;padding:6px">时间</th>
+        <th style="text-align:left;padding:6px">事件</th>
+        <th style="text-align:left;padding:6px">主体</th>
+        <th style="text-align:left;padding:6px">结果</th>
+        <th style="text-align:left;padding:6px">错误码</th>
       </tr></thead>
       <tbody></tbody>
     </table>
@@ -193,6 +228,8 @@ async function refresh() {
     document.getElementById('bindingSection').classList.toggle('hidden', !s.authenticated);
     document.getElementById('sitesSection').classList.toggle('hidden', !s.authenticated);
     document.getElementById('timingsSection').classList.toggle('hidden', !s.authenticated);
+    document.getElementById('tasksSection').classList.toggle('hidden', !s.authenticated);
+    document.getElementById('auditSection').classList.toggle('hidden', !s.authenticated);
     if (s.authenticated && s.user) document.getElementById('bindingUserId').textContent = s.user.id;
     if (s.authenticated) {
       csrf = s.csrf;
@@ -202,6 +239,8 @@ async function refresh() {
       loadIlinkStatus();
       loadSites();
       loadTimings();
+      loadTasks();
+      loadAudit();
     } else if (!s.has_credential) {
       document.getElementById('loginHint').innerHTML = '尚未设置管理口令：请先用安装向导或 <code>wpbot-relay admin set-password --user-id 1</code> 设置。';
     }
@@ -251,10 +290,86 @@ async function loadSites() {
         cell.textContent = value === null || value === undefined ? '-' : String(value);
         row.appendChild(cell);
       });
+      const actions = document.createElement('td');
+      actions.style.padding = '6px';
+      const check = document.createElement('button');
+      check.textContent = '检查';
+      check.className = 'secondary';
+      check.style.margin = '0 4px 0 0';
+      check.onclick = function () { checkSite(site.id); };
+      const toggle = document.createElement('button');
+      toggle.textContent = site.status === 'disabled' ? '启用' : '停用';
+      toggle.className = 'secondary';
+      toggle.onclick = function () { toggleSite(site.id, site.status === 'disabled' ? 'active' : 'disabled'); };
+      actions.appendChild(check);
+      actions.appendChild(toggle);
+      row.appendChild(actions);
       body.appendChild(row);
     });
     table.classList.toggle('hidden', sites.length === 0);
   } catch (e) { hint.textContent = '读取站点失败：' + e.message; }
+}
+
+async function checkSite(siteId) {
+  try {
+    const payload = await api('/admin/api/sites/' + siteId + '/check', {});
+    log('站点 ' + siteId + ' 检查通过：' + payload.site.status + ' / ' + (payload.site.plugin_version || ''));
+    loadSites();
+  } catch (e) { log('站点检查失败：' + e.message, true); loadSites(); }
+}
+
+async function toggleSite(siteId, status) {
+  try {
+    await api('/admin/api/sites/' + siteId + '/status', { status: status });
+    log('站点 ' + siteId + ' 已' + (status === 'disabled' ? '停用' : '启用'));
+    loadSites();
+  } catch (e) { log('更新站点状态失败：' + e.message, true); }
+}
+
+async function loadTasks() {
+  const hint = document.getElementById('tasksHint');
+  const table = document.getElementById('tasksTable');
+  try {
+    const payload = await api('/admin/api/tasks');
+    const tasks = payload.tasks || [];
+    hint.textContent = tasks.length ? '最近 ' + tasks.length + ' 条任务' : '还没有任务';
+    const body = table.querySelector('tbody');
+    body.innerHTML = '';
+    tasks.forEach(function (task) {
+      const row = document.createElement('tr');
+      [task.id, task.site_id, task.action, task.status, (task.attempt_count + '/' + task.max_attempts), task.last_error_code || '-', task.updated_at].forEach(function (value) {
+        const cell = document.createElement('td');
+        cell.style.padding = '6px';
+        cell.textContent = value === null || value === undefined ? '-' : String(value);
+        row.appendChild(cell);
+      });
+      body.appendChild(row);
+    });
+    table.classList.toggle('hidden', tasks.length === 0);
+  } catch (e) { hint.textContent = '读取任务失败：' + e.message; }
+}
+
+async function loadAudit() {
+  const hint = document.getElementById('auditHint');
+  const table = document.getElementById('auditTable');
+  try {
+    const payload = await api('/admin/api/audit');
+    const records = payload.audit || [];
+    hint.textContent = records.length ? '最近 ' + records.length + ' 条审计' : '还没有审计记录';
+    const body = table.querySelector('tbody');
+    body.innerHTML = '';
+    records.forEach(function (record) {
+      const row = document.createElement('tr');
+      [record.created_at, record.event_type, record.actor_type + (record.actor_id ? '#' + record.actor_id : ''), record.result, record.error_code || '-'].forEach(function (value) {
+        const cell = document.createElement('td');
+        cell.style.padding = '6px';
+        cell.textContent = value === null || value === undefined ? '-' : String(value);
+        row.appendChild(cell);
+      });
+      body.appendChild(row);
+    });
+    table.classList.toggle('hidden', records.length === 0);
+  } catch (e) { hint.textContent = '读取审计失败：' + e.message; }
 }
 
 async function loadTimings() {
