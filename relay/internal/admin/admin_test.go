@@ -97,6 +97,12 @@ func newAdminFixture(t *testing.T, password string) *adminFixture {
 		},
 		IlinkCredentialRef: filepath.Join(t.TempDir(), "ilink-token.json"),
 		IlinkController:    control,
+		AITest: func(ctx context.Context, prompt string) (string, int64, error) {
+			return "test-model", 42, nil
+		},
+		Timings: func() []MessageTiming {
+			return []MessageTiming{{RequestID: "req_test", Outcome: "success", DurationMS: 12, At: "2026-12-02T00:00:00Z"}}
+		},
 	})
 	if err != nil {
 		t.Fatalf("admin.New() error = %v", err)
@@ -496,5 +502,50 @@ func TestBindingCodeAPI(t *testing.T) {
 	if response, _ := f.request(t, http.MethodPost, "/admin/api/binding-code",
 		map[string]any{"user_id": 9999}, cookie, csrf); response.StatusCode != http.StatusBadRequest {
 		t.Fatalf("unknown user = %d, want 400", response.StatusCode)
+	}
+}
+
+func TestSitesTimingsAITestAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	csrf, _ := loginPayload["csrf"].(string)
+
+	// 空列表。
+	_, payload := f.request(t, http.MethodGet, "/admin/api/sites", nil, cookie, "")
+	if len(payload["sites"].([]any)) != 0 {
+		t.Fatalf("sites = %v", payload)
+	}
+
+	if _, err := f.store.CreateSite(context.Background(), store.CreateSiteInput{
+		URL: "https://example.com", Name: "示例站点", CredentialRef: "v1:secret", Status: store.SiteStatusActive,
+	}); err != nil {
+		t.Fatalf("CreateSite() error = %v", err)
+	}
+	_, payload = f.request(t, http.MethodGet, "/admin/api/sites", nil, cookie, "")
+	sites, _ := payload["sites"].([]any)
+	if len(sites) != 1 {
+		t.Fatalf("sites = %v", payload)
+	}
+	site := sites[0].(map[string]any)
+	if site["url"] != "https://example.com" || site["credential_ref"] != nil {
+		t.Fatalf("site = %v", site)
+	}
+
+	_, timingsPayload := f.request(t, http.MethodGet, "/admin/api/timings", nil, cookie, "")
+	if timings, _ := timingsPayload["timings"].([]any); len(timings) != 1 {
+		t.Fatalf("timings = %v", timingsPayload)
+	}
+
+	if response, _ := f.request(t, http.MethodPost, "/admin/api/ai/test", map[string]any{}, cookie, ""); response.StatusCode != http.StatusForbidden {
+		t.Fatalf("ai test without csrf = %d", response.StatusCode)
+	}
+	response, payload = f.request(t, http.MethodPost, "/admin/api/ai/test", map[string]any{}, cookie, csrf)
+	if response.StatusCode != http.StatusOK || payload["ok"] != true || payload["model"] != "test-model" {
+		t.Fatalf("ai test = %d %v", response.StatusCode, payload)
 	}
 }

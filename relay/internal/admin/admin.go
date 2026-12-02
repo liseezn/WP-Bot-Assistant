@@ -32,6 +32,18 @@ import (
 // LoginFunc 执行一次 iLink 扫码登录：拿到二维码后回调 onQR，再阻塞到确认或失败。
 type LoginFunc func(ctx context.Context, onQR func(scanURL, qrCode string)) error
 
+// MessageTiming 是最近一条消息的处理耗时（诊断用）。
+type MessageTiming struct {
+	RequestID  string `json:"request_id"`
+	Outcome    string `json:"outcome"`
+	ErrorCode  string `json:"error_code,omitempty"`
+	DurationMS int64  `json:"duration_ms"`
+	At         string `json:"at"`
+}
+
+// AITestFunc 用当前运行配置做一次最小模型调用，返回模型名、耗时与错误。
+type AITestFunc func(ctx context.Context, prompt string) (model string, latencyMS int64, err error)
+
 // IlinkController 是通道适配器的运行时启停接口（channelrt.Supervisor 实现）。
 type IlinkController interface {
 	Start(ctx context.Context) error
@@ -54,6 +66,11 @@ type Options struct {
 	IlinkSDK           string
 	// IlinkController 为空时管理台不提供启停按钮（只读状态）。
 	IlinkController IlinkController
+
+	// AITest 为空时管理台不提供 AI 测试按钮。
+	AITest func(ctx context.Context, prompt string) (model string, latencyMS int64, err error)
+	// Timings 返回最近消息处理耗时（可为空）。
+	Timings func() []MessageTiming
 }
 
 // ilinkSession 是一次扫码登录的进度。
@@ -80,6 +97,8 @@ type Handler struct {
 	ilinkRef      string
 	ilinkSDK      string
 	ilinkControl  IlinkController
+	aiTest        func(ctx context.Context, prompt string) (model string, latencyMS int64, err error)
+	timings       func() []MessageTiming
 	ilinkMu       sync.Mutex
 	ilinkSessions map[string]*ilinkSession
 }
@@ -100,6 +119,7 @@ func New(opts Options) (*Handler, error) {
 		logger: opts.Logger, now: opts.Now,
 		ilinkLogin: opts.IlinkLogin, ilinkRef: opts.IlinkCredentialRef,
 		ilinkSDK: opts.IlinkSDK, ilinkControl: opts.IlinkController,
+		aiTest: opts.AITest, timings: opts.Timings,
 		ilinkSessions: make(map[string]*ilinkSession),
 	}, nil
 }
@@ -124,6 +144,9 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/api/ilink/qr/{id}", h.handleIlinkQR)
 	mux.HandleFunc("POST /admin/api/pairing-code", h.handlePairingCode)
 	mux.HandleFunc("POST /admin/api/binding-code", h.handleBindingCode)
+	mux.HandleFunc("GET /admin/api/sites", h.handleSites)
+	mux.HandleFunc("GET /admin/api/timings", h.handleTimings)
+	mux.HandleFunc("POST /admin/api/ai/test", h.handleAITest)
 	return mux
 }
 
@@ -210,6 +233,83 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"user":       map[string]any{"id": session.UserID, "name": session.DisplayName},
 		"csrf":       session.CSRF,
 		"expires_at": session.ExpiresAt,
+	})
+}
+
+// handleSites 返回站点列表（不返回凭据引用）。
+func (h *Handler) handleSites(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAuth(w, r); !ok {
+		return
+	}
+	sites, err := h.store.ListSites(r.Context(), 200)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "读取站点列表失败")
+		return
+	}
+	out := make([]map[string]any, 0, len(sites))
+	for _, site := range sites {
+		out = append(out, map[string]any{
+			"id": site.ID, "name": site.Name, "url": site.URL,
+			"status": site.Status, "wp_version": site.WPVersion,
+			"plugin_version": site.PluginVersion, "api_version": site.APIVersion,
+			"timezone": site.Timezone, "last_checked_at": site.LastCheckedAt,
+			"last_error_code": site.LastErrorCode, "created_at": site.CreatedAt,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sites": out})
+}
+
+// handleTimings 返回最近消息处理耗时（诊断“回复慢”用）。
+func (h *Handler) handleTimings(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAuth(w, r); !ok {
+		return
+	}
+	timings := []MessageTiming{}
+	if h.timings != nil {
+		timings = h.timings()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"timings": timings})
+}
+
+// handleAITest 用当前运行配置做一次最小模型调用，验证 Key/端点/模型是否可用。
+func (h *Handler) handleAITest(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	if h.aiTest == nil {
+		writeError(w, http.StatusServiceUnavailable, "AI_DISABLED", "当前构建不支持 AI 测试")
+		return
+	}
+	var body struct {
+		Prompt string `json:"prompt"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "请求体不是合法 JSON")
+			return
+		}
+	}
+	prompt := strings.TrimSpace(body.Prompt)
+	if prompt == "" {
+		prompt = "只回复：pong"
+	}
+	if len(prompt) > 500 {
+		prompt = prompt[:500]
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	model, latency, err := h.aiTest(ctx, prompt)
+	if err != nil {
+		h.logger.Warn("ai test failed", "event", "ai.test_failed", "error", err)
+		writeError(w, http.StatusBadGateway, "AI_UPSTREAM_ERROR", "模型调用失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "model": model, "latency_ms": latency,
 	})
 }
 

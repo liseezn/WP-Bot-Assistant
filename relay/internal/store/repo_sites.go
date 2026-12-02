@@ -216,3 +216,34 @@ func scanSite(scanner rowScanner) (Site, error) {
 	site.LastErrorCode = stringPtrOrNil(lastErrorCode)
 	return site, nil
 }
+
+// ListSites 返回全部站点（管理台列表用）；limit<=0 使用 200。
+func (s *Store) ListSites(ctx context.Context, limit int) ([]Site, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, url, name, credential_ref, COALESCE(wp_version, ''), COALESCE(plugin_version, ''),
+		        COALESCE(api_version, ''), COALESCE(timezone, ''), status, last_checked_at, last_error_code,
+		        created_at, updated_at
+		   FROM sites ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: list sites: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var sites []Site
+	for rows.Next() {
+		var site Site
+		if err := rows.Scan(&site.ID, &site.URL, &site.Name, &site.CredentialRef,
+			&site.WPVersion, &site.PluginVersion, &site.APIVersion, &site.Timezone,
+			&site.Status, &site.LastCheckedAt, &site.LastErrorCode,
+			&site.CreatedAt, &site.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("store: scan site: %w", err)
+		}
+		sites = append(sites, site)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate sites: %w", err)
+	}
+	return sites, nil
+}

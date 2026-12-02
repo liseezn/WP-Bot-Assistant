@@ -61,6 +61,38 @@
     <div class="hint">扫码成功后凭据保存到 <code>/data/ilink/token.json</code>（0600），点「启动通道」即可开始收发，无需重启。设置 <code>ILINK_SDK</code> 后 Relay 启动时会自动启动通道。</div>
   </section>
 
+  <section id="sitesSection" class="hidden">
+    <h2>站点列表</h2>
+    <div class="hint" id="sitesHint">加载中…</div>
+    <button class="secondary" onclick="loadSites()">刷新</button>
+    <table id="sitesTable" class="hidden" style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr>
+        <th style="text-align:left;padding:6px">ID</th>
+        <th style="text-align:left;padding:6px">名称</th>
+        <th style="text-align:left;padding:6px">URL</th>
+        <th style="text-align:left;padding:6px">状态</th>
+        <th style="text-align:left;padding:6px">插件</th>
+        <th style="text-align:left;padding:6px">最近检查</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section id="timingsSection" class="hidden">
+    <h2>最近消息耗时（诊断回复慢）</h2>
+    <div class="hint">最新 20 条；duration_ms 大说明卡在模型或 WordPress 调用。</div>
+    <button class="secondary" onclick="loadTimings()">刷新</button>
+    <table id="timingsTable" class="hidden" style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr>
+        <th style="text-align:left;padding:6px">时间</th>
+        <th style="text-align:left;padding:6px">耗时 ms</th>
+        <th style="text-align:left;padding:6px">结果</th>
+        <th style="text-align:left;padding:6px">request_id</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
   <section id="bindingSection" class="hidden">
     <h2>微信绑定</h2>
     <p class="hint">微信提示「尚未绑定」时，生成一次性绑定码，然后在微信里发送「绑定 XXXX-XXXX」。默认绑定当前管理员账号（user_id <span id="bindingUserId">-</span>）。</p>
@@ -121,6 +153,8 @@
     <label><input id="ssrfPrivate" type="checkbox" style="width:auto"> 允许访问私网/环回站点（高风险，需评审依据）</label>
 
     <button onclick="saveSettings()">保存配置</button>
+    <button class="secondary" onclick="testAI()">测试 AI 连接</button>
+    <div class="hint" id="aiTestResult"></div>
     <div class="hint">敏感值保存后不会回显；保存后新请求立即使用新配置（监听地址、密钥等系统项仍需重启）。</div>
   </section>
 
@@ -157,6 +191,8 @@ async function refresh() {
     document.getElementById('ilinkSection').classList.toggle('hidden', !s.authenticated);
     document.getElementById('pairingSection').classList.toggle('hidden', !s.authenticated);
     document.getElementById('bindingSection').classList.toggle('hidden', !s.authenticated);
+    document.getElementById('sitesSection').classList.toggle('hidden', !s.authenticated);
+    document.getElementById('timingsSection').classList.toggle('hidden', !s.authenticated);
     if (s.authenticated && s.user) document.getElementById('bindingUserId').textContent = s.user.id;
     if (s.authenticated) {
       csrf = s.csrf;
@@ -164,6 +200,8 @@ async function refresh() {
       document.getElementById('expires').textContent = s.expires_at;
       loadSettings();
       loadIlinkStatus();
+      loadSites();
+      loadTimings();
     } else if (!s.has_credential) {
       document.getElementById('loginHint').innerHTML = '尚未设置管理口令：请先用安装向导或 <code>wpbot-relay admin set-password --user-id 1</code> 设置。';
     }
@@ -183,6 +221,63 @@ async function login() {
     refresh();
   } catch (e) { log('登录失败：' + e.message, true); refresh(); }
 }
+async function testAI() {
+  const el = document.getElementById('aiTestResult');
+  el.textContent = '测试中…';
+  try {
+    const payload = await api('/admin/api/ai/test', { prompt: '只回复：pong' });
+    el.textContent = 'AI 正常：model=' + payload.model + '，耗时 ' + payload.latency_ms + 'ms';
+    el.className = 'hint ok';
+  } catch (e) {
+    el.textContent = 'AI 测试失败：' + e.message;
+    el.className = 'hint error';
+  }
+}
+
+async function loadSites() {
+  const hint = document.getElementById('sitesHint');
+  const table = document.getElementById('sitesTable');
+  try {
+    const payload = await api('/admin/api/sites');
+    const sites = payload.sites || [];
+    hint.textContent = sites.length ? '共 ' + sites.length + ' 个站点' : '还没有站点：可用「WordPress 配对」或在向导/CLI 注册。';
+    const body = table.querySelector('tbody');
+    body.innerHTML = '';
+    sites.forEach(function (site) {
+      const row = document.createElement('tr');
+      [site.id, site.name, site.url, site.status, site.plugin_version || '-', site.last_checked_at || '-'].forEach(function (value) {
+        const cell = document.createElement('td');
+        cell.style.padding = '6px';
+        cell.textContent = value === null || value === undefined ? '-' : String(value);
+        row.appendChild(cell);
+      });
+      body.appendChild(row);
+    });
+    table.classList.toggle('hidden', sites.length === 0);
+  } catch (e) { hint.textContent = '读取站点失败：' + e.message; }
+}
+
+async function loadTimings() {
+  const table = document.getElementById('timingsTable');
+  try {
+    const payload = await api('/admin/api/timings');
+    const timings = payload.timings || [];
+    const body = table.querySelector('tbody');
+    body.innerHTML = '';
+    timings.forEach(function (item) {
+      const row = document.createElement('tr');
+      [item.at, item.duration_ms, (item.outcome || '') + (item.error_code ? ' / ' + item.error_code : ''), item.request_id].forEach(function (value) {
+        const cell = document.createElement('td');
+        cell.style.padding = '6px';
+        cell.textContent = value === null || value === undefined ? '-' : String(value);
+        row.appendChild(cell);
+      });
+      body.appendChild(row);
+    });
+    table.classList.toggle('hidden', timings.length === 0);
+  } catch (e) { log('读取耗时失败：' + e.message, true); }
+}
+
 async function createBindingCode() {
   try {
     const payload = await api('/admin/api/binding-code', { ttl_seconds: 600 });

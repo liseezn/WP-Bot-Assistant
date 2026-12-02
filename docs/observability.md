@@ -270,8 +270,9 @@
 | pairing.failed | 配对失败（码无效/站点不可达/凭据错误） | warn | source_ip、user_id、error_code | 是 |
 | channel.start_requested | 管理台请求启动通道 | info | source_ip、username | 是 |
 | channel.stop_requested | 管理台请求停止通道 | info | source_ip、username | 是 |
+| ai.test_failed | 管理台 AI 连接测试失败 | warn | error_code（模型返回） | 否 |
 
-共 87 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
+共 88 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
 
 ### 4.3 等级与审计判定
 
