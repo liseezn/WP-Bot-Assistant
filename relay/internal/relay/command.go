@@ -20,6 +20,8 @@ const (
 	cmdTrash
 	cmdConfirm
 	cmdCancel
+	cmdSites
+	cmdSwitchSite
 	cmdComments
 	cmdComment
 	cmdApprove
@@ -34,6 +36,7 @@ type command struct {
 	kind      commandKind
 	postID    int64
 	commentID int64
+	siteID    int64
 	code      string
 	hasCode   bool
 }
@@ -51,12 +54,17 @@ func parseCommand(text string) command {
 		return command{kind: cmdSite}
 	case "草稿", "草稿列表", "列出草稿", "drafts":
 		return command{kind: cmdDrafts}
+	case "站点列表", "列出站点", "sites":
+		return command{kind: cmdSites}
 	case "能力", "权限", "capabilities":
 		return command{kind: cmdCapabilities}
 	}
 
 	if id, ok := parseTrailingID(lower, "文章", "post"); ok {
 		return command{kind: cmdPost, postID: id}
+	}
+	if id, ok := parseTrailingID(lower, "切换站点", "使用站点", "switch"); ok {
+		return command{kind: cmdSwitchSite, siteID: id}
 	}
 	if id, ok := parseTrailingID(lower, "发布", "publish"); ok {
 		return command{kind: cmdPublish, postID: id}

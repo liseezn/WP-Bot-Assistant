@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -602,5 +603,67 @@ func TestNewProcessorValidation(t *testing.T) {
 	}
 	if _, err := NewProcessor(Options{Cipher: cipher}); err == nil {
 		t.Fatal("NewProcessor(no store) error = nil, want error")
+	}
+}
+
+func TestMultiSiteSwitch(t *testing.T) {
+	var lastBaseURL string
+	f := newFixtureWith(t, nil, func(options *Options) {
+		options.ClientFactory = func(baseURL, username, appPassword string) (WPClient, error) {
+			lastBaseURL = baseURL
+			return &fakeWP{}, nil
+		}
+	})
+	ctx := context.Background()
+
+	secondSealed, err := f.cipher.Seal([]byte("wpbot\napp-password-123"))
+	if err != nil {
+		t.Fatalf("Seal(second) error = %v", err)
+	}
+	second, err := f.store.CreateSite(ctx, store.CreateSiteInput{
+		URL: "https://second.example.com", Name: "第二站点",
+		CredentialRef: secondSealed, Status: store.SiteStatusActive,
+	})
+	if err != nil {
+		t.Fatalf("CreateSite(second) error = %v", err)
+	}
+	if err := f.store.UpsertMembership(ctx, second.ID, f.user.ID, store.RoleOwner); err != nil {
+		t.Fatalf("UpsertMembership(second) error = %v", err)
+	}
+
+	reply := f.processor.Handle(ctx, f.inbound("s1", "站点列表"))
+	if reply.ErrorCode != "" || len(reply.Segments) == 0 {
+		t.Fatalf("站点列表 reply = %+v", reply)
+	}
+	joined := strings.Join(reply.Segments, "")
+	if !strings.Contains(joined, "第一站点") && !strings.Contains(joined, "示例站点") {
+		t.Fatalf("站点列表 missing first site: %s", joined)
+	}
+	if !strings.Contains(joined, "第二站点") {
+		t.Fatalf("站点列表 missing second site: %s", joined)
+	}
+
+	switchReply := f.processor.Handle(ctx, f.inbound("s2", "切换站点 "+strconv.FormatInt(second.ID, 10)))
+	if switchReply.ErrorCode != "" {
+		t.Fatalf("switch reply = %+v", switchReply)
+	}
+	defaultID, ok, err := f.store.GetDefaultSiteID(ctx, f.user.ID)
+	if err != nil || !ok || defaultID != second.ID {
+		t.Fatalf("default site = %d/%t, %v", defaultID, ok, err)
+	}
+
+	// 之后的消息应路由到第二站点。
+	lastBaseURL = ""
+	_ = f.processor.Handle(ctx, f.inbound("s3", "草稿"))
+	if lastBaseURL != "https://second.example.com" {
+		t.Fatalf("routed baseURL = %q", lastBaseURL)
+	}
+
+	denied := f.processor.Handle(ctx, f.inbound("s4", "切换站点 9999"))
+	if denied.ErrorCode != "PERM_SITE_SCOPE_DENIED" {
+		t.Fatalf("switch unknown = %q", denied.ErrorCode)
+	}
+	if countAudit(t, f.store, "site.switched", store.AuditResultSuccess) != 1 {
+		t.Fatalf("site.switched audit missing")
 	}
 }

@@ -132,6 +132,8 @@ func (p *Processor) process(
 		return Reply{RequestID: requestID, Segments: splitSegments(helpText())}
 	case cmdUnbind:
 		return p.handleUnbind(ctx, principal, requestID)
+	case cmdSites:
+		return p.handleListSites(ctx, principal, requestID)
 	case cmdWriteBlocked:
 		if p.aiAssistant() == nil {
 			return Reply{RequestID: requestID, Segments: splitSegments(writeBlockedText())}
@@ -155,9 +157,16 @@ func (p *Processor) process(
 		p.auditDenied(ctx, &principal.UserID, nil, requestID, "PERM_SITE_SCOPE_DENIED", `{"reason":"no_site"}`)
 		return p.fail(requestID, "PERM_SITE_SCOPE_DENIED", friendlyError("PERM_SITE_SCOPE_DENIED"))
 	}
-	// V1.0 只支持单站点自动路由；多站点切换属于 P1。取最小 site_id 保证行为确定，
-	// 并在回复里明确告知用户当前使用的站点，避免误操作。
+	// 多站点：优先用户显式选择的默认站点；未设置时取最小 site_id（确定性）。
 	site := sites[0]
+	if defaultID, ok, _ := p.store.GetDefaultSiteID(ctx, principal.UserID); ok {
+		for _, candidate := range sites {
+			if candidate.ID == defaultID {
+				site = candidate
+				break
+			}
+		}
+	}
 
 	// 写路径：发布/删除先提案确认，确认与取消不访问 WordPress。
 	switch cmd.kind {
@@ -169,6 +178,8 @@ func (p *Processor) process(
 		return p.handleCancel(ctx, cmd, site, principal, requestID)
 	case cmdApprove, cmdSpam, cmdCommentTrash:
 		return p.handleCommentPropose(ctx, cmd, site, principal, requestID)
+	case cmdSwitchSite:
+		return p.handleSwitchSite(ctx, cmd, sites, principal, requestID)
 	}
 	siteNote := ""
 	if len(sites) > 1 {
