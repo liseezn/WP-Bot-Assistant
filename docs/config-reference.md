@@ -122,7 +122,7 @@
 | `ILINK_SESSION_FILE` | path | 否 | `/data/ilink/session.json` | 是 | 通道会话文件，含登录态。必须 `0600`，不得提交、不得烘焙进镜像。丢失需要重新授权；被他人读取等于账号被接管 |
 | `ILINK_RECONNECT_BACKOFF_MS` | int（毫秒） | 否 | `5000` | 否 | 建议 500 至 600000。过小会在断线时形成重连风暴，触发通道侧限流或封禁；过大导致断线后长时间不可用 |
 
-**实现状态：**通道可在管理台 `/admin` 运行时启停（无需重启）：扫码后点「启动通道」。`ILINK_SDK` 非空时 Relay 启动会自动尝试启动通道（`lib-x/ilink@v0.2.0`，见 [ADR-0009](adr/0009-ilink-sdk-selection.md)），失败只告警、不阻止服务启动；为空时仍可在管理台手动启动。凭据文件由管理台扫码或 `wpbot-relay channel login` 生成，必须是 0600 的 JSON（`bot_token` + 可选 `baseurl`）。
+**实现状态：**通道可在管理台 `/admin` 运行时启停（无需重启）：扫码后点「启动通道」。凭据文件已存在或 `ILINK_SDK` 非空时，Relay 启动会自动尝试启动通道（`lib-x/ilink@v0.2.0`，见 [ADR-0009](adr/0009-ilink-sdk-selection.md)），失败只告警、不阻止服务启动；为空时仍可在管理台手动启动。凭据文件由管理台扫码或 `wpbot-relay channel login` 生成，必须是 0600 的 JSON（`bot_token` + 可选 `baseurl`）。
 
 - `ILINK_SESSION_FILE` 当前为保留配置：上游 SDK 不持久化轮询游标，文件暂不被读写；重启补偿语义待 IL-05 验证。
 - `ILINK_RECONNECT_BACKOFF_MS` 当前为保留配置：上游 SDK 对轮询错误使用固定 2 秒退避，配置已校验但尚未接线。
