@@ -172,6 +172,8 @@ func (p *Processor) process(
 	switch cmd.kind {
 	case cmdPublish, cmdTrash, cmdSchedulePublish:
 		return p.handlePropose(ctx, cmd, site, principal, requestID)
+	case cmdUploadMedia:
+		return p.handleMediaPropose(ctx, cmd, site, principal, requestID)
 	case cmdConfirm:
 		return p.handleConfirm(ctx, cmd, site, principal, requestID)
 	case cmdCancel:

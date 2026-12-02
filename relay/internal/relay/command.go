@@ -24,6 +24,7 @@ const (
 	cmdSwitchSite
 	cmdSchedulePublish
 	cmdSiteEvents
+	cmdUploadMedia
 	cmdComments
 	cmdComment
 	cmdApprove
@@ -40,6 +41,7 @@ type command struct {
 	commentID   int64
 	siteID      int64
 	scheduleRaw string
+	mediaURL    string
 	code        string
 	hasCode     bool
 }
@@ -73,6 +75,11 @@ func parseCommand(text string) command {
 	}
 	if postID, schedule, ok := parseScheduledPublish(normalized, "定时发布", "schedule"); ok {
 		return command{kind: cmdSchedulePublish, postID: postID, scheduleRaw: schedule}
+	}
+	for _, prefix := range []string{"上传媒体 ", "上传图片 ", "upload "} {
+		if strings.HasPrefix(lower, prefix) {
+			return command{kind: cmdUploadMedia, mediaURL: strings.TrimSpace(normalized[len(prefix):])}
+		}
 	}
 	if id, ok := parseTrailingID(lower, "发布", "publish"); ok {
 		return command{kind: cmdPublish, postID: id}

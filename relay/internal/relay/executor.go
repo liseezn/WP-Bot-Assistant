@@ -2,10 +2,12 @@ package relay
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
@@ -94,10 +96,44 @@ func (e *Executor) Execute(ctx context.Context, t store.Task) (string, error) {
 		return e.update(ctx, client, t)
 	case actionCommentApprove, actionCommentSpam, actionCommentTrash:
 		return e.moderateComment(ctx, client, t)
+	case actionMediaUpload:
+		return e.uploadMedia(ctx, client, t)
 	default:
 		return "", task.PermanentError(task.CodeToolNotAllowed,
 			fmt.Errorf("unsupported task action %q", t.Action))
 	}
+}
+
+type mediaUploadPayload struct {
+	URL string `json:"url"`
+}
+
+func (e *Executor) uploadMedia(ctx context.Context, client WPClient, t store.Task) (string, error) {
+	var payload mediaUploadPayload
+	if err := json.Unmarshal([]byte(t.PayloadJSON), &payload); err != nil {
+		return "", task.PermanentError("WP_INVALID_PARAM", fmt.Errorf("decode media payload: %w", err))
+	}
+	if strings.TrimSpace(payload.URL) == "" {
+		return "", task.PermanentError("WP_INVALID_PARAM", errors.New("media payload has no url"))
+	}
+	data, filename, mime, err := downloadImage(ctx, payload.URL, e.cfg.SSRFAllowPrivateNetworks)
+	if err != nil {
+		return "", task.PermanentError("SITE_UNREACHABLE", err)
+	}
+	media, err := client.UploadMedia(ctx, wpclient.UploadMediaParams{
+		Filename: filename, MimeType: mime, DataBase64: base64.StdEncoding.EncodeToString(data),
+	}, t.IdempotencyKey)
+	if err != nil {
+		return "", classifyExecutionError(err)
+	}
+	result, err := json.Marshal(map[string]any{
+		"id": media.ID, "url": media.URL, "filename": media.Filename,
+	})
+	if err != nil {
+		return "", task.PermanentError(task.CodeInternal, err)
+	}
+	e.auditSuccess(ctx, t, fmt.Sprintf(`{"action":%q,"media_id":%d,"url":%q}`, t.Action, media.ID, media.URL))
+	return string(result), nil
 }
 
 func (e *Executor) publish(ctx context.Context, client WPClient, t store.Task) (string, error) {

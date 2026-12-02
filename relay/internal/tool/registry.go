@@ -55,6 +55,7 @@ const (
 	ToolListComments    = "wp_list_comments"
 	ToolGetComment      = "wp_get_comment"
 	ToolModerateComment = "wp_moderate_comment"
+	ToolUploadMedia     = "wp_upload_media"
 )
 
 // Definition 是一个工具的完整契约。
@@ -306,6 +307,22 @@ func Default() *Registry {
 				{Name: "comment_id", Kind: KindInteger, Required: true, Minimum: 1},
 				{Name: "action", Kind: KindString, Required: true,
 					Enum: []string{"approve", "spam", "trash"}},
+			}},
+		},
+		Definition{
+			Name:                 ToolUploadMedia,
+			Summary:              "上传图片到媒体库（高风险写，必须确认）",
+			Risk:                 RiskHighWrite,
+			RequiresConfirmation: true,
+			MinRole:              "editor",
+			Endpoint:             "POST /media",
+			Action:               "media.upload",
+			TargetType:           "media",
+			Available:            true,
+			Schema: Schema{Fields: []Field{
+				{Name: "url", Kind: KindString, Required: true, MaxLength: 2048},
+				{Name: "filename", Kind: KindString, MaxLength: 200},
+				{Name: "alt_text", Kind: KindString, MaxLength: 200},
 			}},
 		},
 	)

@@ -21,9 +21,11 @@ const (
 	actionCommentApprove = "comment.approve"
 	actionCommentSpam    = "comment.spam"
 	actionCommentTrash   = "comment.trash"
+	actionMediaUpload    = "media.upload"
 
 	targetTypePost    = "post"
 	targetTypeComment = "comment"
+	targetTypeMedia   = "media"
 )
 
 // handlePropose 处理「发布 <ID>」「删除 <ID>」：先读取真实状态生成摘要，再创建待确认记录。
@@ -267,6 +269,63 @@ func (p *Processor) handleCommentPropose(
 
 	targetType, targetID := targetTypeComment, strconv.FormatInt(comment.ID, 10)
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.created", &targetType, &targetID,
+		fmt.Sprintf(`{"action":%q,"confirmation_id":%d}`, action, confirmation.ID))
+
+	ttl := int(p.confirmer.TTLValue() / time.Second)
+	if ttl <= 0 {
+		ttl = int(confirm.DefaultTTL / time.Second)
+	}
+	return Reply{
+		RequestID: requestID,
+		Segments:  splitSegments(confirmationProposalText(summary, confirmation.ConfirmationCode, ttl)),
+	}
+}
+
+// handleMediaPropose 上传图片：先下载一次用于预览，再创建确认（执行时重新下载）。
+func (p *Processor) handleMediaPropose(
+	ctx context.Context,
+	cmd command,
+	site store.Site,
+	principal store.Principal,
+	requestID string,
+) Reply {
+	if strings.TrimSpace(cmd.mediaURL) == "" {
+		return p.fail(requestID, "INPUT_MISSING_FIELD", "请提供图片地址：上传媒体 <URL>")
+	}
+	data, filename, mime, err := p.fetchImage(ctx, cmd.mediaURL)
+	if err != nil {
+		p.logger.Warn("media fetch failed", "event", "media.fetch_failed",
+			"request_id", requestID, "error", err)
+		return p.fail(requestID, "SITE_UNREACHABLE", "下载图片失败："+err.Error())
+	}
+
+	action := actionMediaUpload
+	payloadJSON := fmt.Sprintf(`{"url":%q}`, cmd.mediaURL)
+	payloadHash, err := confirm.HashPayload(action, targetTypeMedia, cmd.mediaURL, payloadJSON)
+	if err != nil {
+		return p.internalError(requestID, "hash payload", err)
+	}
+	idempotencyKey := confirm.TaskIdempotencyKey(principal.ID, site.ID, action, payloadHash)
+	summary := fmt.Sprintf(
+		"将上传图片到媒体库\n站点：%s\n文件名：%s\n类型：%s\n大小：%d 字节",
+		siteLine(site.Name), filename, mime, len(data))
+
+	confirmation, err := p.confirmer.Propose(ctx, confirm.Proposal{
+		PrincipalID:    principal.ID,
+		RelayUserID:    principal.UserID,
+		SiteID:         site.ID,
+		ActionType:     action,
+		TargetType:     targetTypeMedia,
+		TargetID:       cmd.mediaURL,
+		PayloadJSON:    payloadJSON,
+		Summary:        summary,
+		IdempotencyKey: idempotencyKey,
+	})
+	if err != nil {
+		return p.internalError(requestID, "propose confirmation", err)
+	}
+
+	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.created", &[]string{targetTypeMedia}[0], &cmd.mediaURL,
 		fmt.Sprintf(`{"action":%q,"confirmation_id":%d}`, action, confirmation.ID))
 
 	ttl := int(p.confirmer.TTLValue() / time.Second)
