@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
 )
 
@@ -16,6 +17,7 @@ func helpText() string {
 		"支持的命令：",
 		"站点 — 查看站点连接与版本",
 		"站点列表 — 列出可用站点",
+		"站点事件 — 查看当前站点最近事件",
 		"切换站点 <ID> — 切换默认站点",
 		"草稿 — 列出最近 5 篇草稿",
 		"文章 <ID> — 查看文章摘要",
@@ -196,6 +198,33 @@ func renderSite(name string, health wpclient.Health, info wpclient.Site) string 
 		fmt.Sprintf("时区：%s", info.Timezone),
 	}
 	return strings.Join(lines, "\n")
+}
+
+func renderSiteEvents(name string, events []store.SiteEvent) string {
+	if len(events) == 0 {
+		return fmt.Sprintf("%s最近没有站点事件。", siteLine(name))
+	}
+	lines := []string{fmt.Sprintf("%s最近站点事件（%d 条）：", siteLine(name), len(events))}
+	for i, event := range events {
+		label := eventLabel(event.EventType)
+		line := fmt.Sprintf("%d. %s %s", i+1, label, event.Summary)
+		if event.OccurredAt != "" {
+			line += "（" + displayTime(event.OccurredAt) + "）"
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func eventLabel(eventType string) string {
+	switch eventType {
+	case "comment.pending":
+		return "待审评论："
+	case "post.updated":
+		return "文章更新："
+	default:
+		return eventType + "："
+	}
 }
 
 func renderDrafts(name string, list wpclient.PostList) string {
