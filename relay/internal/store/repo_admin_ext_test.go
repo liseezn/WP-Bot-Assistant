@@ -1,0 +1,73 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+func TestListUsersAndPrincipals(t *testing.T) {
+	st := openMigratedStore(t)
+	ctx := context.Background()
+	user, _ := st.CreateUser(ctx, "管理员")
+	account, _ := st.EnsureChannelAccount(ctx, "ilink", "default")
+	if _, err := st.BindPrincipal(ctx, account.ID, "wx_admin", user.ID); err != nil {
+		t.Fatalf("BindPrincipal() error = %v", err)
+	}
+
+	users, err := st.ListUsers(ctx, 50)
+	if err != nil || len(users) < 1 {
+		t.Fatalf("ListUsers() = %v, %v", users, err)
+	}
+	principals, err := st.ListPrincipals(ctx, 50)
+	if err != nil || len(principals) != 1 || principals[0].ExternalUserID != "wx_admin" {
+		t.Fatalf("ListPrincipals() = %+v, %v", principals, err)
+	}
+	if principals[0].DisplayName != "管理员" {
+		t.Fatalf("display name = %q", principals[0].DisplayName)
+	}
+
+	if err := st.RevokePrincipalByID(ctx, principals[0].ID); err != nil {
+		t.Fatalf("RevokePrincipalByID() error = %v", err)
+	}
+	principals, _ = st.ListPrincipals(ctx, 50)
+	if principals[0].Status != PrincipalStatusRevoked {
+		t.Fatalf("principal status = %q", principals[0].Status)
+	}
+	if err := st.RevokePrincipalByID(ctx, principals[0].ID); !errors.Is(err, ErrPrincipalNotFound) {
+		t.Fatalf("revoke again = %v", err)
+	}
+}
+
+func TestRetryTask(t *testing.T) {
+	st := openMigratedStore(t)
+	ctx := context.Background()
+	user, _ := st.CreateUser(ctx, "管理员")
+	site, _ := st.CreateSite(ctx, CreateSiteInput{URL: "https://example.com", Name: "站点", CredentialRef: "v1:x", Status: SiteStatusActive})
+
+	task, _, err := st.CreateTask(ctx, CreateTaskInput{
+		SiteID: site.ID, UserID: user.ID, Action: "post.publish",
+		PayloadJSON: "{}", PayloadHash: "h", IdempotencyKey: "k",
+	})
+	if err != nil {
+		t.Fatalf("CreateTask() error = %v", err)
+	}
+	// queued 不可重试（非失败/取消/待对账）。
+	if err := st.RetryTask(ctx, task.ID); !errors.Is(err, ErrTaskNotRetryable) {
+		t.Fatalf("retry queued = %v", err)
+	}
+	// 置为失败后可重试。
+	if _, err := st.DB().ExecContext(ctx, `UPDATE tasks SET status='failed' WHERE id=?`, task.ID); err != nil {
+		t.Fatalf("mark failed: %v", err)
+	}
+	if err := st.RetryTask(ctx, task.ID); err != nil {
+		t.Fatalf("RetryTask() error = %v", err)
+	}
+	got, _ := st.GetTask(ctx, task.ID)
+	if got.Status != TaskStatusQueued || got.AttemptCount != 0 {
+		t.Fatalf("task = %+v", got)
+	}
+	if err := st.RetryTask(ctx, task.ID+9999); !errors.Is(err, ErrTaskNotFound) {
+		t.Fatalf("retry missing = %v", err)
+	}
+}

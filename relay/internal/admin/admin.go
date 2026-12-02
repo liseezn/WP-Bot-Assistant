@@ -164,6 +164,10 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("PATCH /admin/api/sites/{id}", h.handleSiteUpdate)
 	mux.HandleFunc("DELETE /admin/api/sites/{id}", h.handleSiteDelete)
 	mux.HandleFunc("GET /admin/api/tasks", h.handleTasks)
+	mux.HandleFunc("POST /admin/api/tasks/{id}/retry", h.handleTaskRetry)
+	mux.HandleFunc("GET /admin/api/users", h.handleUsers)
+	mux.HandleFunc("GET /admin/api/principals", h.handlePrincipals)
+	mux.HandleFunc("POST /admin/api/principals/{id}/revoke", h.handlePrincipalRevoke)
 	mux.HandleFunc("GET /admin/api/audit", h.handleAudit)
 	mux.HandleFunc("GET /admin/api/timings", h.handleTimings)
 	mux.HandleFunc("POST /admin/api/ai/test", h.handleAITest)
@@ -457,6 +461,108 @@ func (h *Handler) handleTasks(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": out})
+}
+
+// handleUsers 返回用户列表。
+func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAuth(w, r); !ok {
+		return
+	}
+	users, err := h.store.ListUsers(r.Context(), 100)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "读取用户失败")
+		return
+	}
+	out := make([]map[string]any, 0, len(users))
+	for _, user := range users {
+		out = append(out, map[string]any{
+			"id": user.ID, "display_name": user.DisplayName,
+			"status": user.Status, "created_at": user.CreatedAt,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"users": out})
+}
+
+// handlePrincipals 返回已绑定的微信身份列表。
+func (h *Handler) handlePrincipals(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAuth(w, r); !ok {
+		return
+	}
+	principals, err := h.store.ListPrincipals(r.Context(), 100)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "读取身份失败")
+		return
+	}
+	out := make([]map[string]any, 0, len(principals))
+	for _, principal := range principals {
+		out = append(out, map[string]any{
+			"id": principal.ID, "user_id": principal.UserID,
+			"display_name":     principal.DisplayName,
+			"external_user_id": principal.ExternalUserID,
+			"status":           principal.Status, "bound_at": principal.BoundAt,
+			"revoked_at": principal.RevokedAt,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"principals": out})
+}
+
+// handlePrincipalRevoke 撤销（解绑）某个微信身份。
+func (h *Handler) handlePrincipalRevoke(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "身份 ID 不合法")
+		return
+	}
+	if err := h.store.RevokePrincipalByID(r.Context(), id); err != nil {
+		if errors.Is(err, store.ErrPrincipalNotFound) {
+			writeError(w, http.StatusNotFound, "AUTH_PRINCIPAL_UNBOUND", "身份不存在或已撤销")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "撤销身份失败")
+		return
+	}
+	h.auditMetadata(r.Context(), "principal.revoked", nil, map[string]any{
+		"source_ip": remoteIP(r), "principal_id": id,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "principal_id": id})
+}
+
+// handleTaskRetry 把失败/取消/待对账任务重置为 queued。
+func (h *Handler) handleTaskRetry(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "任务 ID 不合法")
+		return
+	}
+	if err := h.store.RetryTask(r.Context(), id); err != nil {
+		switch {
+		case errors.Is(err, store.ErrTaskNotFound):
+			writeError(w, http.StatusNotFound, "TASK_NOT_FOUND", "任务不存在")
+		case errors.Is(err, store.ErrTaskNotRetryable):
+			writeError(w, http.StatusConflict, "TASK_NOT_RETRYABLE", "该任务状态不允许重试")
+		default:
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "重试任务失败")
+		}
+		return
+	}
+	h.auditMetadata(r.Context(), "task.retried", nil, map[string]any{
+		"source_ip": remoteIP(r), "task_id": id,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "task_id": id})
 }
 
 // handleAudit 返回最近审计记录（只读）。

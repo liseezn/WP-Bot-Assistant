@@ -277,8 +277,10 @@
 | site.switched | 用户切换默认站点 | info | site_id、user_id | 是 |
 | site.updated | 管理台更新站点名称/备注 | info | site_id | 是 |
 | site.deleted | 管理台删除站点 | info | site_id | 是 |
+| principal.revoked | 管理台解绑微信身份 | info | principal_id | 是 |
+| task.retried | 管理台重试任务 | info | task_id | 是 |
 
-共 94 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
+共 96 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
 
 ### 4.3 等级与审计判定
 

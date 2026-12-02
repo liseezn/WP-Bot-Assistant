@@ -54,3 +54,90 @@ func (s *Store) userByID(ctx context.Context, id int64) (User, error) {
 	}
 	return user, nil
 }
+
+// ListUsers 返回用户列表（管理台）。
+func (s *Store) ListUsers(ctx context.Context, limit int) ([]User, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, display_name, status, created_at, updated_at
+		   FROM users ORDER BY id ASC LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: list users: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	users := make([]User, 0)
+	for rows.Next() {
+		var user User
+		if err := rows.Scan(&user.ID, &user.DisplayName, &user.Status, &user.CreatedAt, &user.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("store: scan user: %w", err)
+		}
+		users = append(users, user)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate users: %w", err)
+	}
+	return users, nil
+}
+
+// PrincipalRow 是身份列表行（含用户显示名）。
+type PrincipalRow struct {
+	ID               int64
+	UserID           int64
+	DisplayName      string
+	ChannelAccountID int64
+	ExternalUserID   string
+	Status           string
+	BoundAt          string
+	RevokedAt        *string
+}
+
+// ListPrincipals 返回最近绑定的微信身份（管理台）。
+func (s *Store) ListPrincipals(ctx context.Context, limit int) ([]PrincipalRow, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT p.id, p.user_id, u.display_name, p.channel_account_id,
+		        p.external_user_id, p.status, COALESCE(p.bound_at, ''), p.revoked_at
+		   FROM principals p
+		   JOIN users u ON u.id = p.user_id
+		  ORDER BY p.id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: list principals: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	principals := make([]PrincipalRow, 0)
+	for rows.Next() {
+		var row PrincipalRow
+		if err := rows.Scan(&row.ID, &row.UserID, &row.DisplayName, &row.ChannelAccountID,
+			&row.ExternalUserID, &row.Status, &row.BoundAt, &row.RevokedAt); err != nil {
+			return nil, fmt.Errorf("store: scan principal: %w", err)
+		}
+		principals = append(principals, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate principals: %w", err)
+	}
+	return principals, nil
+}
+
+// RevokePrincipalByID 按主键撤销身份（等价解绑），返回是否命中。
+func (s *Store) RevokePrincipalByID(ctx context.Context, principalID int64) error {
+	result, err := s.db.ExecContext(ctx,
+		`UPDATE principals SET status = ?, revoked_at = ?, updated_at = ?
+		  WHERE id = ? AND status = ?`,
+		PrincipalStatusRevoked, nowTimestamp(), nowTimestamp(), principalID, PrincipalStatusActive)
+	if err != nil {
+		return fmt.Errorf("store: revoke principal: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: revoke principal: %w", err)
+	}
+	if affected == 0 {
+		return ErrPrincipalNotFound
+	}
+	return nil
+}
