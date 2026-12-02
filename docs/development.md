@@ -17,7 +17,7 @@
 | 工程产物 | 当前状态 |
 |---|---|
 | Go Relay 源码与 `go.mod` | 已创建（config、store 仓储、迁移、wpclient、relay 业务层、AI 编排、工具注册表、Channel Adapter 接口与 Bridge、确认状态机、任务队列与 Worker、评论审核、站点事件轮询、审计、CLI；345 个 Go 顶层测试） |
-| WordPress 插件源码与插件 header | 已创建（15 个端点 + 按用户限流，60 个契约测试；未在真实站点验收） |
+| WordPress 插件源码与插件 header | 已创建（15 个端点 + 按用户限流，64 个契约测试；未在真实站点验收） |
 | `deploy/` 下 Dockerfile 与 Docker Compose | 已创建（单机 Compose + 健康检查；未在生产环境验收） |
 | `.env.example` | 已创建（纯占位符，未含真实值） |
 | `.gitignore`、`.gitattributes` | 已创建 |

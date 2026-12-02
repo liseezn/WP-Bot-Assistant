@@ -4,7 +4,7 @@
 
 本文是 `wpbot/v1` 的详细契约，与 [OpenAPI 规范](openapi/wpbot-v1.yaml) 一一对应。概览与设计原则见 [WordPress 插件 API 约定](wordpress-api.md)；错误码见 [错误码目录](error-codes.md)。
 
-**15 个端点已在插件 0.5.0 实现并通过契约测试，但尚未在真实 WordPress 站点验收。** 字段名、状态码与错误码自代码落地起按第 8 节规则演进，破坏性变更必须走版本升级。
+**16 个端点已在插件 0.7.0 实现并通过契约测试，但尚未在真实 WordPress 站点验收。** 字段名、状态码与错误码自代码落地起按第 8 节规则演进，破坏性变更必须走版本升级。
 
 ## 1. 基础约定
 
@@ -133,6 +133,7 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 | POST | `/comments/{id}/spam` | 标记垃圾评论 | `moderate_comments` | 必需 |
 | POST | `/comments/{id}/trash` | 删除（回收）评论 | `moderate_comments` | 必需 |
 | GET | `/events` | 站点事件轮询 | `read` + 事件级 capability | 否 |
+| POST | `/media` | 上传图片附件 | `upload_files` | 必需 |
 
 `delete_post` 是 WP 中区分 post type 的能力（文章为 `delete_post`，页面为 `delete_page`）；插件按目标 post type 解析实际能力名。
 
@@ -552,6 +553,34 @@ Relay 用 `url` 与 `https` 做站点身份校验（防止 Application Password 
 - Relay 必须持久化 `next_since` 游标；停机时间超过回溯窗口时不得静默跳段，应告警并在审计中标记「可能漏事件」，由管理员决定是否人工补查（见 [ADR-0003](adr/0003-relay-outbound-polling.md)）。
 
 **错误**：`WP_INVALID_PARAM`（`since` 非法或 `limit` 超限）、`WP_CAPABILITY_DENIED`（无任何可见事件类型时）。
+
+### 4.16 POST /media
+
+上传图片附件（微信图片 → WordPress 媒体库）。要求 `upload_files` 能力，按用户限流，幂等。
+
+**请求体（JSON）**
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| filename | string | 是 | 原始文件名，插件会 `sanitize_file_name` 规范化（≤200 字符） |
+| mime_type | string | 是 | 仅 `image/jpeg`、`image/png`、`image/gif`、`image/webp` |
+| data_base64 | string | 是 | 文件字节的 base64；解码后 ≤ 5 MiB |
+| alt_text | string | 否 | 无障碍替代文本 |
+
+**响应 201**
+
+```json
+{
+  "id": 201,
+  "url": "https://example.com/wp-content/uploads/2026/12/photo-one.png",
+  "mime_type": "image/png",
+  "size": 1024,
+  "filename": "photo-one.png"
+}
+```
+
+- 请求体上限为 `WPBOT_MAX_MEDIA_BYTES`（8 MiB，含 base64 膨胀）；解码后超 5 MiB 返回 `413 WP_BODY_TOO_LARGE`。
+- 未知字段、非法 MIME、非法 base64、空文件返回 `400 WP_INVALID_PARAM`；无 `upload_files` 返回 `403 WP_CAPABILITY_DENIED`。
 
 ## 5. 权限与数据边界
 

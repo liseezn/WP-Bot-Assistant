@@ -3,7 +3,7 @@ Contributors: liseezn
 Tags: rest-api, application-passwords, automation, bot, drafts
 Requires at least: 6.5
 Requires PHP: 8.1
-Stable tag: 0.6.0
+Stable tag: 0.7.0
 
 Controlled WordPress REST API (wpbot/v1) used by the WP Bot Assistant Relay.
 
@@ -83,6 +83,9 @@ Phase 1 is single-site focused. Multisite sites can activate it per site, but
 network-wide behaviour has not been validated.
 
 == Changelog ==
+
+= 0.7.0 =
+* 新增 POST /media：上传图片附件（base64），要求 upload_files，支持幂等与按用户限流。
 
 = 0.6.0 =
 * 安全：端点隐藏到 10 位随机路径前缀后（/wp-json/wpbot/v1/{route_secret}/...）；旧 /wpbot/v1/ 返回 404。

@@ -344,26 +344,6 @@ final class Comments_Controller extends Rest_Controller {
 	 * @param string          $request_hash Hash of the current request body.
 	 * @return \WP_REST_Response|\WP_Error
 	 */
-	private function replay_or_conflict( Request_Context $context, array $existing, $request_hash ) {
-		$stored_hash = isset( $existing['request_hash'] ) ? (string) $existing['request_hash'] : '';
-
-		if ( ! hash_equals( $stored_hash, (string) $request_hash ) ) {
-			return Error::make( 'WP_IDEMPOTENCY_CONFLICT', $context->request_id() );
-		}
-
-		$body = isset( $existing['response_body'] ) ? json_decode( (string) $existing['response_body'], true ) : null;
-		if ( ! is_array( $body ) ) {
-			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id() );
-		}
-
-		$status = isset( $existing['response_code'] ) ? (int) $existing['response_code'] : 0;
-		if ( $status < 200 || $status > 299 ) {
-			$status = 200;
-		}
-
-		return $this->success( $context, $body, $status, array( 'Idempotent-Replayed' => 'true' ) );
-	}
-
 	/**
 	 * Decode an optional JSON object body (an empty body is treated as {}).
 	 *

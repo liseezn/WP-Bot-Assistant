@@ -14,7 +14,7 @@
 
 ## Phase 1：WordPress 插件最小 API
 
-当前状态：15 个端点已实现（health、site、capabilities、posts 查询/草稿创建/详情/PATCH 更新/发布/回收站、comments 查询/审核、events），含错误信封、幂等、请求 ID 与按用户限流（默认 60/分钟），`php -l` 与 60 个契约测试通过；**尚未在真实测试站点验收**，媒体上传未实现。
+当前状态：15 个端点已实现（health、site、capabilities、posts 查询/草稿创建/详情/PATCH 更新/发布/回收站、comments 查询/审核、events），含错误信封、幂等、请求 ID 与按用户限流（默认 60/分钟），`php -l` 与 64 个契约测试通过；**尚未在真实测试站点验收**，媒体上传未实现。
 
 实现健康检查、站点信息、文章查询和草稿创建；使用原生认证与 capability；定义 API 版本、错误格式和请求 ID。
 

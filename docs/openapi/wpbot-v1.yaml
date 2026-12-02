@@ -556,6 +556,44 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /media:
+    post:
+      tags: [媒体]
+      operationId: uploadMedia
+      summary: 上传图片附件
+      description: 接收 base64 图片并创建 WordPress 附件；要求 upload_files 能力。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, mime_type, data_base64]
+              properties:
+                filename:
+                  type: string
+                mime_type:
+                  type: string
+                  enum: [image/jpeg, image/png, image/gif, image/webp]
+                data_base64:
+                  type: string
+                alt_text:
+                  type: string
+      responses:
+        '201':
+          description: 附件创建成功
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 components:
   securitySchemes:
     basicAuth:

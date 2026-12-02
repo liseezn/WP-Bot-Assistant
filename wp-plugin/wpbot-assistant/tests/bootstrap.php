@@ -2394,5 +2394,89 @@ function dbDelta( $sql ) {
 	return array();
 }
 
+/**
+ * @param string $name File name.
+ * @return string
+ */
+function sanitize_file_name( $name ) {
+	$name = strtolower( (string) $name );
+	$name = preg_replace( '/[^a-z0-9._-]+/', '-', $name );
+
+	return trim( $name, '.-' );
+}
+
+/**
+ * @param string      $name       File name.
+ * @param string|null $deprecated Unused.
+ * @param string      $bits       Binary content.
+ * @param mixed       $time       Unused.
+ * @return array{file:string,url:string,type:string,error:bool}
+ */
+function wp_upload_bits( $name, $deprecated, $bits, $time = null ) {
+	return array(
+		'file'  => (string) $name,
+		'url'   => 'https://example.com/wp-content/uploads/2026/12/' . (string) $name,
+		'type'  => 'image/png',
+		'error' => false,
+	);
+}
+
+/**
+ * @param array   $args    Attachment args.
+ * @param string  $file    File path.
+ * @param int     $parent  Parent post id.
+ * @param bool    $wp_error Unused.
+ * @return int
+ */
+function wp_insert_attachment( $args, $file, $parent = 0, $wp_error = false ) {
+	$id                                = (int) ( $GLOBALS['wpbot_attachment_id'] ?? 1000 ) + 1;
+	$GLOBALS['wpbot_attachment_id']    = $id;
+	$GLOBALS['wpbot_attachments'][ $id ] = array( 'file' => (string) $file, 'args' => (array) $args );
+
+	return $id;
+}
+
+/**
+ * @param int    $id   Attachment id.
+ * @param string $file File path.
+ * @return array<string,mixed>
+ */
+function wp_generate_attachment_metadata( $id, $file ) {
+	return array( 'width' => 100, 'height' => 100 );
+}
+
+/**
+ * @param int   $id   Attachment id.
+ * @param array $meta Metadata.
+ * @return bool
+ */
+function wp_update_attachment_metadata( $id, $meta ) {
+	$GLOBALS['wpbot_attachment_meta'][ $id ] = $meta;
+
+	return true;
+}
+
+/**
+ * @param int $id Attachment id.
+ * @return string
+ */
+function wp_get_attachment_url( $id ) {
+	$file = isset( $GLOBALS['wpbot_attachments'][ $id ]['file'] ) ? $GLOBALS['wpbot_attachments'][ $id ]['file'] : 'file.png';
+
+	return 'https://example.com/wp-content/uploads/2026/12/' . $file;
+}
+
+/**
+ * @param int    $id    Post id.
+ * @param string $key   Meta key.
+ * @param mixed  $value Meta value.
+ * @return bool
+ */
+function update_post_meta( $id, $key, $value ) {
+	$GLOBALS['wpbot_post_meta'][ $id ][ $key ] = $value;
+
+	return true;
+}
+
 // Load the plugin under test (defines constants, registers the autoloader and boots hooks).
 require_once dirname( __DIR__ ) . '/wpbot-assistant.php';
