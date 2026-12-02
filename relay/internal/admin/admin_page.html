@@ -197,6 +197,8 @@
       <button data-tab="pairing" onclick="showTab('pairing')">配对</button>
       <button data-tab="binding" onclick="showTab('binding')">绑定</button>
       <button data-tab="tasks" onclick="showTab('tasks')">任务</button>
+      <button data-tab="users" onclick="showTab('users')">用户</button>
+      <button data-tab="principals" onclick="showTab('principals')">身份</button>
       <button data-tab="audit" onclick="showTab('audit')">审计</button>
       <button data-tab="timings" onclick="showTab('timings')">诊断</button>
     </nav>
@@ -308,7 +310,29 @@
         </table></div>
       </section>
 
-      <section id="auditSection" class="panel card hidden">
+      <section id="usersSection" class="panel card hidden">
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <div><h2>用户</h2><p class="lead" id="usersHint" style="margin:0">加载中…</p></div>
+      <button class="btn secondary sm" onclick="loadUsers()">刷新</button>
+    </div>
+    <div class="table-wrap"><table id="usersTable">
+      <thead><tr><th>ID</th><th>显示名</th><th>状态</th><th>创建时间</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+
+  <section id="principalsSection" class="panel card hidden">
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <div><h2>微信身份</h2><p class="lead" id="principalsHint" style="margin:0">加载中…</p></div>
+      <button class="btn secondary sm" onclick="loadPrincipals()">刷新</button>
+    </div>
+    <div class="table-wrap"><table id="principalsTable">
+      <thead><tr><th>ID</th><th>用户</th><th>微信外部 ID</th><th>状态</th><th>绑定时间</th><th>操作</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+
+  <section id="auditSection" class="panel card hidden">
         <div style="display:flex;align-items:center;justify-content:space-between">
           <div><h2>最近审计</h2><p class="lead" id="auditHint" style="margin:0">加载中…</p></div>
           <button class="btn secondary sm" onclick="loadAudit()">刷新</button>
@@ -351,7 +375,7 @@ function showTab(name) {
   document.querySelectorAll('#tabs button').forEach(function (b) {
     b.classList.toggle('active', b.dataset.tab === name);
   });
-  ['ilinkSection','sitesSection','settingsSection','pairingSection','bindingSection','tasksSection','auditSection','timingsSection'].forEach(function (id) {
+  ['ilinkSection','sitesSection','settingsSection','pairingSection','bindingSection','tasksSection','usersSection','principalsSection','auditSection','timingsSection'].forEach(function (id) {
     document.getElementById(id).classList.toggle('hidden', id !== (name + 'Section'));
   });
 }
@@ -378,7 +402,7 @@ async function refresh() {
       document.getElementById('welcome').textContent = s.user.name;
       document.getElementById('expires').textContent = '会话到期 ' + s.expires_at;
       document.getElementById('bindingUserId').textContent = s.user.id;
-      loadSettings(); loadIlinkStatus(); loadSites(); loadTimings(); loadTasks(); loadAudit();
+      loadSettings(); loadIlinkStatus(); loadSites(); loadTimings(); loadTasks(); loadAudit(); loadUsers(); loadPrincipals();
       showTab(currentTab);
     } else if (!s.has_credential) {
       document.getElementById('loginHint').innerHTML = '尚未设置管理口令：请先用安装向导或 <code>wpbot-relay admin set-password --user-id 1</code> 设置。';
@@ -509,11 +533,87 @@ async function loadTasks() {
       row.appendChild(cell(task.attempt_count + '/' + task.max_attempts));
       row.appendChild(cell(task.last_error_code || '-'));
       row.appendChild(cell(task.updated_at));
+      const act = cell('');
+      if (['failed', 'cancelled', 'needs_reconciliation'].indexOf(task.status) >= 0) {
+        const btn = document.createElement('button');
+        btn.textContent = '重试'; btn.className = 'btn secondary sm';
+        btn.onclick = function () { retryTask(task.id); };
+        act.appendChild(btn);
+      }
+      row.appendChild(act);
       body.appendChild(row);
     });
     table.classList.toggle('hidden', tasks.length === 0);
   } catch (e) { hint.textContent = '读取任务失败：' + e.message; }
 }
+async function loadUsers() {
+  const hint = document.getElementById('usersHint');
+  const table = document.getElementById('usersTable');
+  try {
+    const payload = await api('/admin/api/users');
+    const users = payload.users || [];
+    hint.textContent = users.length ? '共 ' + users.length + ' 个用户' : '还没有用户';
+    const body = table.querySelector('tbody');
+    body.innerHTML = '';
+    users.forEach(function (user) {
+      const row = document.createElement('tr');
+      row.appendChild(cell(user.id));
+      row.appendChild(cell(user.display_name));
+      const st = cell(''); st.innerHTML = '<span class="badge ' + user.status + '">' + user.status + '</span>'; row.appendChild(st);
+      row.appendChild(cell(user.created_at));
+      body.appendChild(row);
+    });
+    table.classList.toggle('hidden', users.length === 0);
+  } catch (e) { hint.textContent = '读取用户失败：' + e.message; }
+}
+
+async function loadPrincipals() {
+  const hint = document.getElementById('principalsHint');
+  const table = document.getElementById('principalsTable');
+  try {
+    const payload = await api('/admin/api/principals');
+    const principals = payload.principals || [];
+    hint.textContent = principals.length ? '共 ' + principals.length + ' 个身份' : '还没有绑定身份';
+    const body = table.querySelector('tbody');
+    body.innerHTML = '';
+    principals.forEach(function (principal) {
+      const row = document.createElement('tr');
+      row.appendChild(cell(principal.id));
+      row.appendChild(cell(principal.display_name));
+      const ext = cell(principal.external_user_id); ext.className = 'mono'; row.appendChild(ext);
+      const st = cell(''); st.innerHTML = '<span class="badge ' + (principal.status === 'active' ? 'active' : 'disabled') + '">' + principal.status + '</span>'; row.appendChild(st);
+      row.appendChild(cell(principal.bound_at || '-'));
+      const act = cell('');
+      if (principal.status === 'active') {
+        const btn = document.createElement('button');
+        btn.textContent = '解绑'; btn.className = 'btn danger sm';
+        btn.onclick = function () { revokePrincipal(principal.id, principal.display_name); };
+        act.appendChild(btn);
+      }
+      row.appendChild(act);
+      body.appendChild(row);
+    });
+    table.classList.toggle('hidden', principals.length === 0);
+  } catch (e) { hint.textContent = '读取身份失败：' + e.message; }
+}
+
+async function revokePrincipal(principalId, name) {
+  if (!window.confirm('确认解绑「' + name + '」的这个微信身份？解绑后立即失去访问权限。')) return;
+  try {
+    await api('/admin/api/principals/' + principalId + '/revoke', {});
+    log('已解绑身份 ' + principalId);
+    loadPrincipals();
+  } catch (e) { log('解绑失败：' + e.message, true); }
+}
+
+async function retryTask(taskId) {
+  try {
+    await api('/admin/api/tasks/' + taskId + '/retry', {});
+    log('任务 ' + taskId + ' 已重新入队');
+    loadTasks();
+  } catch (e) { log('重试任务失败：' + e.message, true); }
+}
+
 async function loadAudit() {
   const hint = document.getElementById('auditHint');
   const table = document.getElementById('auditTable');

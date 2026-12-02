@@ -511,3 +511,39 @@ func scanTask(scanner rowScanner) (Task, error) {
 	task.ReconcileRequired = reconcileRequired != 0
 	return task, nil
 }
+
+// ErrTaskNotFound 表示任务不存在。
+var ErrTaskNotFound = errors.New("store: task not found")
+
+// ErrTaskNotRetryable 表示任务当前状态不允许手工重试。
+var ErrTaskNotRetryable = errors.New("store: task is not retryable")
+
+// RetryTask 把失败/取消/待对账任务重置为 queued，供管理台手工重试。
+func (s *Store) RetryTask(ctx context.Context, taskID int64) error {
+	result, err := s.db.ExecContext(ctx,
+		`UPDATE tasks
+		    SET status = ?, attempt_count = 0, last_error_code = NULL,
+		        next_run_at = NULL, started_at = NULL, finished_at = NULL,
+		        reconcile_required = 0, updated_at = ?
+		  WHERE id = ? AND status IN (?, ?, ?)`,
+		TaskStatusQueued, nowTimestamp(), taskID,
+		TaskStatusFailed, TaskStatusCancelled, TaskStatusNeedsReconciliation)
+	if err != nil {
+		return fmt.Errorf("store: retry task: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: retry task: %w", err)
+	}
+	if affected == 0 {
+		var exists int
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE id = ?`, taskID).Scan(&exists); err != nil {
+			return fmt.Errorf("store: retry task: %w", err)
+		}
+		if exists == 0 {
+			return ErrTaskNotFound
+		}
+		return ErrTaskNotRetryable
+	}
+	return nil
+}

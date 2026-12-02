@@ -640,3 +640,59 @@ func TestSiteUpdateDeleteAPI(t *testing.T) {
 		t.Fatalf("delete again = %d", response.StatusCode)
 	}
 }
+
+func TestUsersPrincipalsTaskRetryAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	csrf, _ := loginPayload["csrf"].(string)
+
+	account, err := f.store.EnsureChannelAccount(context.Background(), "ilink", "default")
+	if err != nil {
+		t.Fatalf("EnsureChannelAccount() error = %v", err)
+	}
+	if _, err := f.store.BindPrincipal(context.Background(), account.ID, "wx_admin", f.userID); err != nil {
+		t.Fatalf("BindPrincipal() error = %v", err)
+	}
+
+	_, users := f.request(t, http.MethodGet, "/admin/api/users", nil, cookie, "")
+	if len(users["users"].([]any)) < 1 {
+		t.Fatalf("users = %v", users)
+	}
+	_, principals := f.request(t, http.MethodGet, "/admin/api/principals", nil, cookie, "")
+	rows, _ := principals["principals"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("principals = %v", principals)
+	}
+	pid := int64(rows[0].(map[string]any)["id"].(float64))
+
+	if response, _ := f.request(t, http.MethodPost, "/admin/api/principals/"+strconv.FormatInt(pid, 10)+"/revoke", map[string]any{}, cookie, ""); response.StatusCode != http.StatusForbidden {
+		t.Fatalf("revoke without csrf = %d", response.StatusCode)
+	}
+	if response, _ := f.request(t, http.MethodPost, "/admin/api/principals/"+strconv.FormatInt(pid, 10)+"/revoke", map[string]any{}, cookie, csrf); response.StatusCode != http.StatusOK {
+		t.Fatalf("revoke = %d", response.StatusCode)
+	}
+
+	// task retry
+	site, _ := f.store.CreateSite(context.Background(), store.CreateSiteInput{
+		URL: "https://example.com", Name: "站点", CredentialRef: "v1:x", Status: store.SiteStatusActive,
+	})
+	task, _, _ := f.store.CreateTask(context.Background(), store.CreateTaskInput{
+		SiteID: site.ID, UserID: f.userID, Action: "post.publish",
+		PayloadJSON: "{}", PayloadHash: "h", IdempotencyKey: "k",
+	})
+	if _, err := f.store.DB().ExecContext(context.Background(), `UPDATE tasks SET status='failed' WHERE id=?`, task.ID); err != nil {
+		t.Fatalf("mark failed: %v", err)
+	}
+	if response, _ := f.request(t, http.MethodPost, "/admin/api/tasks/"+strconv.FormatInt(task.ID, 10)+"/retry", map[string]any{}, cookie, ""); response.StatusCode != http.StatusForbidden {
+		t.Fatalf("retry without csrf = %d", response.StatusCode)
+	}
+	response, payload := f.request(t, http.MethodPost, "/admin/api/tasks/"+strconv.FormatInt(task.ID, 10)+"/retry", map[string]any{}, cookie, csrf)
+	if response.StatusCode != http.StatusOK || payload["ok"] != true {
+		t.Fatalf("retry = %d %v", response.StatusCode, payload)
+	}
+}

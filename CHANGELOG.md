@@ -9,6 +9,18 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.15 — 2026-12-02
+
+### Added — 管理台用户/身份管理与任务重试
+
+- 新增「用户」「身份」标签页：查看用户列表与已绑定微信身份；身份可一键「解绑」（`principal.revoked` 审计）。
+- 任务列表失败/取消/待对账可点「重试」重新入队（`task.retried` 审计）。
+- 新接口：`GET /admin/api/users`、`GET /admin/api/principals`、`POST /admin/api/principals/{id}/revoke`、`POST /admin/api/tasks/{id}/retry`（登录 + CSRF）。
+- 仓储新增 `ListUsers`/`ListPrincipals`/`RevokePrincipalByID`/`RetryTask`（含不可重试/不存在状态码）。
+- 测试：Go 345（新增用户/身份/解绑/重试仓储与 API）。
+
+
+
 ## 0.0.14 — 2026-12-02
 
 ### Added — P1 站点事件查询
