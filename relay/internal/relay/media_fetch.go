@@ -97,3 +97,63 @@ func extensionForMime(mime string) string {
 		return ".jpg"
 	}
 }
+
+// maxAudioBytes 是语音转写音频下载上限（25 MiB）。
+const maxAudioBytes = 25 * 1024 * 1024
+
+// downloadAudio 下载音频并推断文件名与 MIME；仅用于语音转写。
+func downloadAudio(ctx context.Context, raw string, allowPrivate bool) ([]byte, string, string, error) {
+	raw = strings.TrimSpace(raw)
+	parsed, err := wpclient.ValidateSiteURL(raw, allowPrivate, nil)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("download: %w", err)
+	}
+	client := &http.Client{
+		Timeout: 60 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+	if err != nil {
+		return nil, "", "", err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, "", "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, "", "", fmt.Errorf("下载失败：HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAudioBytes+1))
+	if err != nil {
+		return nil, "", "", err
+	}
+	if len(body) == 0 {
+		return nil, "", "", errors.New("下载内容为空")
+	}
+	if len(body) > maxAudioBytes {
+		return nil, "", "", errors.New("音频超过 25 MiB 上限")
+	}
+	mime := strings.ToLower(strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0]))
+	filename := filenameFromURL(parsed)
+	if filename == "" {
+		filename = "audio"
+	}
+	if !strings.Contains(filename, ".") {
+		switch mime {
+		case "audio/wav", "audio/x-wav":
+			filename += ".wav"
+		case "audio/mpeg":
+			filename += ".mp3"
+		case "audio/webm":
+			filename += ".webm"
+		case "audio/ogg":
+			filename += ".ogg"
+		default:
+			filename += ".m4a"
+		}
+	}
+	return body, filename, mime, nil
+}

@@ -20,6 +20,7 @@ import (
 	"github.com/liseezn/wp-bot-assistant/relay/internal/confirm"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/stt"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/tool"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
 )
@@ -86,6 +87,8 @@ type Options struct {
 	AIProvider ai.Provider
 	// AITools 可注入自定义工具注册表（测试用）；为空时使用 tool.Default()。
 	AITools *tool.Registry
+	// STT 是语音转写客户端；为空时转写命令返回“未启用”。
+	STT stt.Transcriber
 	// Runtime 提供热更新参数；为空时使用 Config 的静态快照。
 	Runtime func() config.Runtime
 	// Confirmer 可注入自定义确认服务（测试用）；为空时按配置 TTL 创建。
@@ -112,6 +115,8 @@ type Processor struct {
 	runtimeFn  func() config.Runtime
 	aiTools    *tool.Registry
 	fetchImage func(ctx context.Context, raw string) ([]byte, string, string, error)
+	fetchAudio func(ctx context.Context, raw string) ([]byte, string, string, error)
+	sttClient  stt.Transcriber
 	assistant  atomic.Pointer[assistant]
 }
 
@@ -165,6 +170,10 @@ func NewProcessor(opts Options) (*Processor, error) {
 		fetchImage: func(ctx context.Context, raw string) ([]byte, string, string, error) {
 			return downloadImage(ctx, raw, runtimeFn().SSRFAllowPrivateNetworks)
 		},
+		fetchAudio: func(ctx context.Context, raw string) ([]byte, string, string, error) {
+			return downloadAudio(ctx, raw, runtimeFn().SSRFAllowPrivateNetworks)
+		},
+		sttClient: opts.STT,
 	}
 	processor.assistant.Store(assist)
 	return processor, nil
@@ -212,6 +221,11 @@ func (p *Processor) rt() config.Runtime {
 // aiAssistant 返回当前 AI 编排器；未启用时返回 nil。
 func (p *Processor) aiAssistant() *assistant {
 	return p.assistant.Load()
+}
+
+// SetSTT 热替换语音转写客户端；nil 表示停用转写。
+func (p *Processor) SetSTT(client stt.Transcriber) {
+	p.sttClient = client
 }
 
 // SetAIProvider 热替换模型客户端：nil 表示关闭 AI 编排（回落到固定命令）。

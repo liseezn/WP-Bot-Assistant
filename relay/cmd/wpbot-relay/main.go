@@ -40,6 +40,7 @@ import (
 	"github.com/liseezn/wp-bot-assistant/relay/internal/settings"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/setup"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/stt"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/task"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
 )
@@ -74,7 +75,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "0.0.17"
+	version   = "0.0.18"
 	commit    = ""
 	buildTime = ""
 )
@@ -330,6 +331,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		Config:        *cfg,
 		Logger:        logger,
 		AIProvider:    aiProvider,
+		STT:           buildSTTRuntime(settingsManager.Runtime()),
 		Runtime:       settingsManager.Runtime,
 		ClientFactory: runtimeFactory,
 	})
@@ -349,6 +351,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 			return
 		}
 		processor.SetAIProvider(provider)
+		processor.SetSTT(buildSTTRuntime(runtime))
 		logger.Info("runtime settings applied",
 			"event", "settings.applied",
 			"ai_enabled", runtime.AIEnabled,
@@ -645,6 +648,22 @@ func buildAIProviderRuntime(runtime config.Runtime) (ai.Provider, error) {
 	})
 }
 
+// buildSTTRuntime 用 AI 的端点与密钥构造 OpenAI 兼容转写客户端（模型默认 whisper-1）。
+func buildSTTRuntime(runtime config.Runtime) stt.Transcriber {
+	if !runtime.AIEnabled || runtime.AIAPIKey == "" {
+		return nil
+	}
+	client, err := stt.New(stt.Config{
+		BaseURL: runtime.ResolvedAIBaseURL(),
+		APIKey:  runtime.AIAPIKey,
+		Model:   "whisper-1",
+	})
+	if err != nil {
+		return nil
+	}
+	return client
+}
+
 // runtimeClientFactory 每次创建站点客户端时读取最新运行快照：
 // SSRF 私网开关与 WordPress 超时保存后立即生效。
 func runtimeClientFactory(getRuntime func() config.Runtime, cfg config.Config) relay.ClientFactory {
@@ -848,6 +867,7 @@ func runChannelStdio(args []string, stdout, stderr io.Writer) int {
 		Config:        *cfg,
 		Logger:        logger,
 		AIProvider:    aiProvider,
+		STT:           buildSTTRuntime(settingsManager.Runtime()),
 		Runtime:       settingsManager.Runtime,
 		ClientFactory: runtimeFactory,
 	})

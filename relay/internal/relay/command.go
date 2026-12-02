@@ -25,6 +25,7 @@ const (
 	cmdSchedulePublish
 	cmdSiteEvents
 	cmdUploadMedia
+	cmdTranscribe
 	cmdComments
 	cmdComment
 	cmdApprove
@@ -79,6 +80,11 @@ func parseCommand(text string) command {
 	for _, prefix := range []string{"上传媒体 ", "上传图片 ", "upload "} {
 		if strings.HasPrefix(lower, prefix) {
 			return command{kind: cmdUploadMedia, mediaURL: strings.TrimSpace(normalized[len(prefix):])}
+		}
+	}
+	for _, prefix := range []string{"转写 ", "语音转写 ", "transcribe "} {
+		if strings.HasPrefix(lower, prefix) {
+			return command{kind: cmdTranscribe, mediaURL: strings.TrimSpace(normalized[len(prefix):])}
 		}
 	}
 	if id, ok := parseTrailingID(lower, "发布", "publish"); ok {

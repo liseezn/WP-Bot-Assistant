@@ -22,7 +22,7 @@ func newPollerForFixture(t *testing.T, f *fixture) *EventPoller {
 
 func TestEventPollerStoresAndAdvancesCursor(t *testing.T) {
 	f := newFixture(t)
-	since := fixedClock().Add(-24 * time.Hour).Format("2006-01-02T15:04:05.000Z")
+	since := fixedClock().Add(-24 * time.Hour).Format("2006-01-02T15:04:05Z")
 	f.fake.events = wpclient.EventList{
 		Items: []wpclient.Event{
 			{
