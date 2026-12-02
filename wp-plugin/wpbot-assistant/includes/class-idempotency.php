@@ -54,6 +54,7 @@ final class Idempotency {
 	 * Scope for POST /comments/{id}/trash.
 	 */
 	public const SCOPE_COMMENTS_TRASH = 'comments.trash';
+	public const SCOPE_MEDIA_UPLOAD   = 'media.upload';
 
 	/**
 	 * Maximum accepted key length.

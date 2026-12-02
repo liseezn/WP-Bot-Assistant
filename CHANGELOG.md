@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.16 — 2026-12-02
+
+### Added — 插件图片上传端点 /media
+
+- 插件 0.7.0 新增 `POST /media`：接收 base64 图片（`image/jpeg|png|gif|webp`），要求 `upload_files`，创建 WordPress 附件并返回 id/url。
+- 支持幂等（`media.upload` scope）、按用户限流、请求体/解码尺寸双重校验；未知字段/非法 MIME/非法 base64 拒绝。
+- 仓储/管理台无改动；Relay 上传命令与微信图片接入后续版本接入。
+- 测试：插件 64（新增 T61–T64 成功/权限/校验/幂等）。
+
+
+
 ## 0.0.15 — 2026-12-02
 
 ### Added — 管理台用户/身份管理与任务重试

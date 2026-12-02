@@ -16,6 +16,7 @@ use WPBot\Assistant\Rest\Capabilities_Controller;
 use WPBot\Assistant\Rest\Comments_Controller;
 use WPBot\Assistant\Rest\Events_Controller;
 use WPBot\Assistant\Rest\Health_Controller;
+use WPBot\Assistant\Rest\Media_Controller;
 use WPBot\Assistant\Rest\Posts_Controller;
 use WPBot\Assistant\Rest\Rest_Controller;
 use WPBot\Assistant\Rest\Site_Controller;
@@ -1161,7 +1162,7 @@ wpbot_test(
 		WPBot\Assistant\Plugin::instance()->register_routes();
 
 		$state = &wpbot_test_state();
-		wpbot_assert_same( 15, count( $state['routes'] ), 'fifteen routes registered' );
+		wpbot_assert_same( 16, count( $state['routes'] ), 'sixteen routes registered' );
 
 		$paths = array();
 		foreach ( $state['routes'] as $route ) {
@@ -1186,6 +1187,7 @@ wpbot_test(
 			'/comments/(?P<id>\d+)/spam POST',
 			'/comments/(?P<id>\d+)/trash POST',
 			'/events GET',
+			'/media POST',
 		);
 
 		wpbot_assert_same( $expected, $paths, 'registered routes' );
@@ -2772,6 +2774,77 @@ wpbot_test(
 		$bad_code = 'wpbot1:' . rtrim( strtr( base64_encode( (string) wp_json_encode( array( 'u' => 'https://relay.example.com', 'c' => 'SHORT' ) ) ), '+/', '-_' ), '=' );
 		wpbot_assert_true( is_wp_error( Admin_Settings::parse_pairing_string( $bad_code ) ), 'short code rejected' );
 		wpbot_assert_true( is_wp_error( Admin_Settings::parse_pairing_string( 'not-a-pairing-string' ) ), 'prefix rejected' );
+	}
+);
+
+wpbot_test(
+	'T61 media upload creates an attachment',
+	static function () {
+		wpbot_test_set_user( wpbot_test_author_caps() );
+		$data = base64_encode( 'fake-image-bytes' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+		$request = wpbot_request(
+			'POST',
+			wpbot_ns() . 'media',
+			array(),
+			array( 'Idempotency-Key' => 'm61-upload' ),
+			array( 'filename' => 'Photo One.png', 'mime_type' => 'image/png', 'data_base64' => $data )
+		);
+		$result = wpbot_dispatch( new Media_Controller(), 'permission_upload_files', 'upload_media', $request );
+		list( $response, $body ) = wpbot_assert_success( $result, $request, 201 );
+		wpbot_assert_true( isset( $body['id'] ) && (int) $body['id'] > 0, 'attachment id present' );
+		wpbot_assert_true( false !== strpos( (string) $body['url'], 'photo-one.png' ), 'sanitized filename in url' );
+		wpbot_assert_same( 'image/png', $body['mime_type'], 'mime type' );
+	}
+);
+
+wpbot_test(
+	'T62 media upload requires upload_files capability',
+	static function () {
+		wpbot_test_set_user( wpbot_test_editor_caps() );
+		$request = wpbot_request(
+			'POST',
+			wpbot_ns() . 'media',
+			array(),
+			array( 'Idempotency-Key' => 'm62-no-cap' ),
+			array( 'filename' => 'a.png', 'mime_type' => 'image/png', 'data_base64' => base64_encode( 'x' ) ) // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+		);
+		$result = wpbot_dispatch( new Media_Controller(), 'permission_upload_files', 'upload_media', $request );
+		wpbot_assert_error( $result, $request, 'WP_CAPABILITY_DENIED', 403 );
+	}
+);
+
+wpbot_test(
+	'T63 media upload rejects invalid payload',
+	static function () {
+		wpbot_test_set_user( wpbot_test_author_caps() );
+
+		$bad_mime = wpbot_request( 'POST', wpbot_ns() . 'media', array(), array( 'Idempotency-Key' => 'm63-mime' ),
+			array( 'filename' => 'a.png', 'mime_type' => 'application/pdf', 'data_base64' => base64_encode( 'x' ) ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+		wpbot_assert_error( wpbot_dispatch( new Media_Controller(), 'permission_upload_files', 'upload_media', $bad_mime ), $bad_mime, 'WP_INVALID_PARAM', 400 );
+
+		$bad_b64 = wpbot_request( 'POST', wpbot_ns() . 'media', array(), array( 'Idempotency-Key' => 'm63-b64' ),
+			array( 'filename' => 'a.png', 'mime_type' => 'image/png', 'data_base64' => '!!!not-base64!!!' ) );
+		wpbot_assert_error( wpbot_dispatch( new Media_Controller(), 'permission_upload_files', 'upload_media', $bad_b64 ), $bad_b64, 'WP_INVALID_PARAM', 400 );
+	}
+);
+
+wpbot_test(
+	'T64 media upload idempotency replays and rejects conflict',
+	static function () {
+		wpbot_test_set_user( wpbot_test_author_caps() );
+		$data  = base64_encode( 'same-bytes' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+		$first = wpbot_request( 'POST', wpbot_ns() . 'media', array(), array( 'Idempotency-Key' => 'm64' ),
+			array( 'filename' => 'a.png', 'mime_type' => 'image/png', 'data_base64' => $data ) );
+		list( , $body1 ) = wpbot_assert_success( wpbot_dispatch( new Media_Controller(), 'permission_upload_files', 'upload_media', $first ), $first, 201 );
+
+		$replay = wpbot_request( 'POST', wpbot_ns() . 'media', array(), array( 'Idempotency-Key' => 'm64' ),
+			array( 'filename' => 'a.png', 'mime_type' => 'image/png', 'data_base64' => $data ) );
+		list( , $body2 ) = wpbot_assert_success( wpbot_dispatch( new Media_Controller(), 'permission_upload_files', 'upload_media', $replay ), $replay, 201 );
+		wpbot_assert_same( $body1['id'], $body2['id'], 'replay returns same attachment id' );
+
+		$conflict = wpbot_request( 'POST', wpbot_ns() . 'media', array(), array( 'Idempotency-Key' => 'm64' ),
+			array( 'filename' => 'a.png', 'mime_type' => 'image/png', 'data_base64' => base64_encode( 'different' ) ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+		wpbot_assert_error( wpbot_dispatch( new Media_Controller(), 'permission_upload_files', 'upload_media', $conflict ), $conflict, 'WP_IDEMPOTENCY_CONFLICT', 409 );
 	}
 );
 

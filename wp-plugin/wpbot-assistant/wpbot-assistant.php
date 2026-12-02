@@ -3,7 +3,7 @@
  * Plugin Name: WP Bot Assistant
  * Plugin URI: https://github.com/liseezn/WP-Bot-Assistant
  * Description: 为 WP Bot Assistant Relay 提供的受控 WordPress REST API（wpbot/v1）。包含连接检查、站点信息、能力发现、文章查询、草稿创建、PATCH 更新、发布/定时发布、移入回收站、评论审核、站点事件轮询与按用户限流。
- * Version: 0.6.0
+ * Version: 0.7.0
  * Requires at least: 6.5
  * Requires PHP: 8.1
  * Author: WP Bot Assistant Project
@@ -16,7 +16,7 @@
 defined( 'ABSPATH' ) || exit;
 
 if ( ! defined( 'WPBOT_ASSISTANT_VERSION' ) ) {
-	define( 'WPBOT_ASSISTANT_VERSION', '0.6.0' );
+	define( 'WPBOT_ASSISTANT_VERSION', '0.7.0' );
 }
 if ( ! defined( 'WPBOT_ASSISTANT_FILE' ) ) {
 	define( 'WPBOT_ASSISTANT_FILE', __FILE__ );
@@ -32,6 +32,9 @@ if ( ! defined( 'WPBOT_REST_NAMESPACE' ) ) {
 }
 if ( ! defined( 'WPBOT_MAX_BODY_BYTES' ) ) {
 	define( 'WPBOT_MAX_BODY_BYTES', 262144 );
+}
+if ( ! defined( 'WPBOT_MAX_MEDIA_BYTES' ) ) {
+	define( 'WPBOT_MAX_MEDIA_BYTES', 8 * 1024 * 1024 ); // 请求体上限，含 base64 膨胀。
 }
 if ( ! defined( 'WPBOT_MAX_PER_PAGE' ) ) {
 	define( 'WPBOT_MAX_PER_PAGE', 50 );

@@ -46,6 +46,7 @@ final class Plugin {
 			new Rest\Posts_Controller(),
 			new Rest\Comments_Controller(),
 			new Rest\Events_Controller(),
+			new Rest\Media_Controller(),
 		);
 	}
 
