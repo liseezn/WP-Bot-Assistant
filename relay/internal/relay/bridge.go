@@ -266,14 +266,18 @@ func (b *Bridge) sendSegments(ctx context.Context, envelope channel.Envelope, re
 		code = channel.CodeSendFailed
 	}
 	unknown := result.Result == channel.OutcomeUnknown
+	eventType := "channel.send_failed"
+	if unknown {
+		eventType = "channel.send_unknown"
+	}
 	b.logger.Warn("channel reply not delivered",
-		"event", "channel.send_failed",
+		"event", eventType,
 		"request_id", requestID,
 		"error_code", code,
 		"unknown_result", unknown,
 		"delivered_segments", result.DeliveredSegments,
 	)
-	b.processor.auditBridgeEvent(ctx, envelope, "channel.send_failed",
+	b.processor.auditBridgeEvent(ctx, envelope, eventType,
 		store.AuditResultFailure, code, map[string]any{
 			"result":             string(result.Result),
 			"delivered_segments": result.DeliveredSegments,

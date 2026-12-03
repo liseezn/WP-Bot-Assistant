@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.27 — 2026-12-03
+
+### Fixed — 移除 client_id（导致 invalid arguments）
+
+- 移除 sendmessage 请求体里的 `client_id`：该字段导致上游 `ret=-2 invalid arguments`。现与 lib-x/ilink SDK 请求形状一致。
+- `ret=0` 无 `message_id` 由「发送失败」改为「已发出但无法确认」（`channel.send_unknown`，不重试、不刷屏）。
+- 新增 `CHANNEL_INVALID_ARGUMENTS`（参数非法，不重试）。
+
+
+
 ## 0.0.26 — 2026-12-03
 
 ### Fixed — sendmessage 拒绝按语义分类（不再盲目重试）
