@@ -178,6 +178,8 @@ func (p *Processor) process(
 		return p.handleMediaPropose(ctx, cmd, site, principal, requestID)
 	case cmdVoiceDraft:
 		return p.handleVoiceDraft(ctx, cmd, site, principal, requestID)
+	case cmdShuoshuo:
+		return p.handleShuoshuo(ctx, cmd, site, principal, requestID)
 	case cmdConfirm:
 		return p.handleConfirm(ctx, cmd, site, principal, requestID)
 	case cmdCancel:

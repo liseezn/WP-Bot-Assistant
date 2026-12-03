@@ -2008,6 +2008,21 @@ function wpbot_test_post_types() {
 				'delete_post'        => 'delete_post',
 			),
 		),
+		'shuoshuo'    => (object) array(
+			'name'         => 'shuoshuo',
+			'label'        => '说说',
+			'rest_base'    => 'shuoshuo',
+			'show_in_rest' => false,
+			'public'       => true,
+			'cap'          => (object) array(
+				'create_posts'       => 'edit_posts',
+				'edit_posts'         => 'edit_posts',
+				'edit_post'          => 'edit_post',
+				'edit_others_posts'  => 'edit_others_posts',
+				'publish_posts'      => 'publish_posts',
+				'delete_post'        => 'delete_post',
+			),
+		),
 		'secret_type' => (object) array(
 			'name'         => 'secret_type',
 			'label'        => '内部类型',

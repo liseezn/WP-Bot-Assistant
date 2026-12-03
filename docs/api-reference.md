@@ -122,7 +122,7 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 | GET | `/site` | 站点信息、时区、版本 | `read` | 否 |
 | GET | `/capabilities` | 当前用户能力、post type、限额 | `read` | 否 |
 | GET | `/posts` | 文章列表 | `edit_posts` | 否 |
-| POST | `/posts` | 创建草稿 | `edit_posts` | 必需 |
+| POST | `/posts` | 创建草稿（支持公开/无标题类型，如 Argon `shuoshuo`） | `edit_posts` | 必需 |
 | GET | `/posts/{id}` | 文章详情 | `edit_post` | 否 |
 | PATCH | `/posts/{id}` | 更新文章（非发布字段） | `edit_post` | 必需 |
 | POST | `/posts/{id}/publish` | 发布或定时发布 | `publish_posts` | 必需 |

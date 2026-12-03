@@ -2848,6 +2848,23 @@ wpbot_test(
 	}
 );
 
+wpbot_test(
+	'T65 shuoshuo (public, no REST) can be created with empty title',
+	static function () {
+		wpbot_editor_session();
+		list( $request, $result ) = wpbot_call_create(
+			array(
+				'type'    => 'shuoshuo',
+				'content' => '<p>今天天气不错</p>',
+			),
+			array( 'Idempotency-Key' => 't65-shuoshuo' )
+		);
+		list( , $body ) = wpbot_assert_success( $result, $request, 201 );
+		wpbot_assert_same( 'shuoshuo', $body['type'], 'type' );
+		wpbot_assert_same( '', $body['title'], 'empty title' );
+	}
+);
+
 /* -------------------------------------------------------------------------
  * Runner
  * ---------------------------------------------------------------------- */
