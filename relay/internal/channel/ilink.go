@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -102,6 +104,16 @@ func NewIlinkAdapter(cfg IlinkConfig) (*IlinkAdapter, error) {
 }
 
 // Name 实现 Adapter。
+// randomUINHeader 生成防重放头：base64(随机 uint32 十进制串)，每次请求不同。
+func randomUINHeader() string {
+	var buffer [4]byte
+	if _, err := rand.Read(buffer[:]); err != nil {
+		return ""
+	}
+	value := binary.BigEndian.Uint32(buffer[:])
+	return base64.StdEncoding.EncodeToString([]byte(strconv.FormatUint(uint64(value), 10)))
+}
+
 func (a *IlinkAdapter) Name() string { return IlinkSDKVersion }
 
 // Run 启动上游长轮询，把消息转换后交给 handler。
@@ -168,6 +180,7 @@ func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 	body, err := json.Marshal(map[string]any{
 		"msg": map[string]any{
 			"to_user_id":    reply.To,
+			"client_id":     reply.RequestID, // 客户端生成、出站唯一
 			"message_type":  2,
 			"message_state": 2,
 			"context_token": reply.ConversationRef,
@@ -183,7 +196,9 @@ func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 		return Failed(CodeSendFailed, 0), nil
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("AuthorizationType", "ilink_bot_token")
 	req.Header.Set("Authorization", "Bearer "+a.token.BotToken)
+	req.Header.Set("X-WECHAT-UIN", randomUINHeader())
 
 	resp, err := a.http.Do(req)
 	if err != nil {

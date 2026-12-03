@@ -216,13 +216,19 @@ func TestIlinkAdapterSend(t *testing.T) {
 		t.Fatalf("Send() = %+v, %v", result, err)
 	}
 
-	_, _, body := fake.snapshot()
+	_, authType, body := fake.snapshot()
+	if authType != "ilink_bot_token" {
+		t.Fatalf("authType = %q", authType)
+	}
 	msg, ok := body["msg"].(map[string]any)
 	if !ok {
 		t.Fatalf("body = %v", body)
 	}
 	if msg["to_user_id"] != "user@im.wechat" || msg["context_token"] != "ctx-token-1" {
 		t.Fatalf("msg = %v", msg)
+	}
+	if msg["client_id"] != "req_1" {
+		t.Fatalf("client_id = %v", msg["client_id"])
 	}
 	if msg["message_type"] != float64(2) || msg["message_state"] != float64(2) {
 		t.Fatalf("msg type/state = %v/%v", msg["message_type"], msg["message_state"])

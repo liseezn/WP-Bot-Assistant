@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.22 — 2026-12-03
+
+### Fixed — 补齐 sendmessage 必需头与 client_id（定位 ret=0 无 message_id）
+
+- 发送补上 `AuthorizationType: ilink_bot_token` 与 `X-WECHAT-UIN`（防重放，每请求随机）——此前自行构造时漏掉，可能被上游 ack 后静默丢弃。
+- `msg` 增加 `client_id`（客户端生成、出站唯一，用 request_id）——协议要求，缺失时服务器 ack 但不签发 message_id。
+- `channel.sent` 的 `message_id` 现在是真实送达凭据。
+
+
+
 ## 0.0.21 — 2026-12-03
 
 ### Fixed — sendmessage 缺 message_id 判为未送达
