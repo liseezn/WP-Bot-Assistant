@@ -215,6 +215,15 @@ func (b *Bridge) sendSegments(ctx context.Context, envelope channel.Envelope, re
 	for _, text := range texts {
 		segments = append(segments, channel.Segment{Text: text})
 	}
+	hasContext := conversationRef(envelope) != ""
+	if !hasContext {
+		// iLink 回复依赖 context_token 路由到具体会话；缺失时上游可能“成功但不显示”。
+		b.logger.Warn("channel reply has no conversation context",
+			"event", "channel.reply_no_context",
+			"request_id", requestID,
+			"to", *envelope.ExternalUserID,
+		)
+	}
 	result, err := b.sender.Send(ctx, channel.Reply{
 		RequestID:        requestID,
 		To:               *envelope.ExternalUserID,
@@ -236,6 +245,7 @@ func (b *Bridge) sendSegments(ctx context.Context, envelope channel.Envelope, re
 			"event", "channel.sent",
 			"request_id", requestID,
 			"to", *envelope.ExternalUserID,
+			"has_context_token", hasContext,
 		)
 		return
 	}
