@@ -1,6 +1,6 @@
 # AI 工具契约
 
-**版本：1.0.0｜文档修订：2026-12-02｜状态：已实现（12 个工具全部接通）**
+**版本：1.0.0｜文档修订：2026-12-03｜状态：已实现（13 个工具全部接通）**
 
 本文定义 Relay 暴露给 AI 的白名单工具、参数 Schema、执行契约与失败映射。AI 只能提出工具调用意图；是否执行、以什么参数执行，由 Relay 服务端决定。端点细节见 [API 参考](api-reference.md)，错误码见 [错误码目录](error-codes.md)。
 
@@ -111,10 +111,11 @@ idempotency_key = base32(sha256(
 | `wp_get_comment` | 评论详情 | R0 | 否 | Reviewer | `moderate_comments` | 自然幂等 | GET /comments/{id} | Phase 2 |
 | `wp_moderate_comment` | 批准/垃圾/删除评论 | R2 | 默认**是**（站点策略可调） | Reviewer | `moderate_comments` | 必需 | POST /comments/{id}/approve （另含 /spam、/trash） | Phase 3 |
 | `wp_upload_media` | 上传图片到媒体库 | R2 | **是** | Editor | `upload_files` | 必需 | POST /media | Phase 4 |
+| `wp_create_shuoshuo` | 发布一条说说（无标题短文） | R1 | 否 | Editor | `edit_posts` | 必需 | POST /posts | Phase 4 |
 
 “Relay 角色下限”只说明某角色**可以**触发该工具；实际是否放行还需 WordPress capability 与站点策略同时满足（[权限模型](permissions.md)）。
 
-**实现状态：**12 个工具全部接通（插件 0.7.0 提供 `POST /media`）。未登记工具不进入系统提示词；模型若强行调用，按未登记工具拒绝（`PERM_TOOL_NOT_ALLOWED`）。
+**实现状态：**13 个工具全部接通（插件 0.8.0 支持 public 无标题类型）。未登记工具不进入系统提示词；模型若强行调用，按未登记工具拒绝（`PERM_TOOL_NOT_ALLOWED`）。
 
 **本版实现细节：**
 
@@ -432,6 +433,28 @@ idempotency_key = base32(sha256(
 - 确认摘要包含文件名、类型与大小；执行时重新下载并复用任务幂等键。
 
 **输出**：`{ "id": 201, "url": "...", "mime_type": "image/png", "size": 1024, "filename": "photo.png" }`。
+
+### 4.13 wp_create_shuoshuo（R1）
+
+**输入**
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "wp_create_shuoshuo.input",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["content"],
+  "properties": {
+    "content": { "type": "string", "minLength": 1, "maxLength": 2000 }
+  }
+}
+```
+
+- 以 `shuoshuo` 类型创建说说草稿（无标题），公开仍需 `wp_publish_post` 确认。
+- 自然语言「发一条说说：…」会映射到该工具。
+
+**输出**：草稿创建结果（含 ID 与编辑链接）。
 
 ## 5. 上下文与输出裁剪
 

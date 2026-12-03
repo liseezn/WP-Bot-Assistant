@@ -95,6 +95,42 @@ func TestClientComplete(t *testing.T) {
 	}
 }
 
+func TestCompleteSendsHistoryInOrder(t *testing.T) {
+	var gotMessages []any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &body)
+		gotMessages, _ = body["messages"].([]any)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"m","choices":[{"message":{"content":"ok"}}]}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, server.URL+"/v1")
+	_, err := client.Complete(context.Background(), Request{
+		System: "sys",
+		User:   "第二轮",
+		History: []Message{
+			{Role: "user", Content: "第一轮"},
+			{Role: "assistant", Content: "收到"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Complete() error = %v", err)
+	}
+	if len(gotMessages) != 4 {
+		t.Fatalf("messages = %+v", gotMessages)
+	}
+	want := []string{"system", "user", "assistant", "user"}
+	for i, role := range want {
+		item, _ := gotMessages[i].(map[string]any)
+		if item["role"] != role {
+			t.Fatalf("messages[%d] role = %v, want %s", i, item["role"], role)
+		}
+	}
+}
+
 func TestClientAcceptsFullEndpoint(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/custom/chat/completions" {

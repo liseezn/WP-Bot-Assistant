@@ -112,12 +112,13 @@ type Processor struct {
 	timingMu sync.Mutex
 	timings  []Timing
 
-	runtimeFn  func() config.Runtime
-	aiTools    *tool.Registry
-	fetchImage func(ctx context.Context, raw string) ([]byte, string, string, error)
-	fetchAudio func(ctx context.Context, raw string) ([]byte, string, string, error)
-	sttClient  stt.Transcriber
-	assistant  atomic.Pointer[assistant]
+	runtimeFn     func() config.Runtime
+	aiTools       *tool.Registry
+	fetchImage    func(ctx context.Context, raw string) ([]byte, string, string, error)
+	fetchAudio    func(ctx context.Context, raw string) ([]byte, string, string, error)
+	sttClient     stt.Transcriber
+	assistant     atomic.Pointer[assistant]
+	conversations *conversationStore
 }
 
 // NewProcessor 校验依赖并返回处理器。
@@ -173,7 +174,8 @@ func NewProcessor(opts Options) (*Processor, error) {
 		fetchAudio: func(ctx context.Context, raw string) ([]byte, string, string, error) {
 			return downloadAudio(ctx, raw, runtimeFn().SSRFAllowPrivateNetworks)
 		},
-		sttClient: opts.STT,
+		sttClient:     opts.STT,
+		conversations: newConversationStore(),
 	}
 	processor.assistant.Store(assist)
 	return processor, nil
