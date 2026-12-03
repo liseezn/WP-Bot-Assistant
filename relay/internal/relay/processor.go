@@ -136,6 +136,8 @@ func (p *Processor) process(
 		return p.handleListSites(ctx, principal, requestID)
 	case cmdTranscribe:
 		return p.handleTranscribe(ctx, cmd, principal, requestID)
+	case cmdNewChat:
+		return p.handleNewChat(ctx, principal, requestID)
 	case cmdWriteBlocked:
 		if p.aiAssistant() == nil {
 			return Reply{RequestID: requestID, Segments: splitSegments(writeBlockedText())}

@@ -73,9 +73,11 @@ func (p *Processor) handleNaturalLanguage(
 	if engine == nil {
 		return p.fail(requestID, "AI_DISABLED", friendlyError("AI_DISABLED"))
 	}
+	history := p.conversations.History(principal.UserID)
 	response, err := engine.provider.Complete(callCtx, ai.Request{
 		System:          assistantSystemPrompt(site.Name, engine.tools.Prompt()),
 		User:            userText,
+		History:         history,
 		MaxOutputTokens: p.rt().AIMaxOutputTokens,
 	})
 	if err != nil {
@@ -111,10 +113,23 @@ func (p *Processor) handleNaturalLanguage(
 		return p.fail(requestID, "AI_INVALID_OUTPUT", friendlyError("AI_INVALID_OUTPUT"))
 	}
 
+	var reply Reply
 	if output.ToolCall == nil {
-		return Reply{RequestID: requestID, Segments: splitSegments(output.Reply)}
+		reply = Reply{RequestID: requestID, Segments: splitSegments(output.Reply)}
+	} else {
+		reply = p.runToolCall(ctx, in, site, principal, requestID, output)
 	}
-	return p.runToolCall(ctx, in, site, principal, requestID, output)
+	p.conversations.Append(principal.UserID, userText, replyPlainText(reply))
+	return reply
+}
+
+// replyPlainText 把回复分段合并成单行文本，仅用于对话历史（不含格式）。
+func replyPlainText(reply Reply) string {
+	parts := make([]string, 0, len(reply.Segments))
+	for _, segment := range reply.Segments {
+		parts = append(parts, segment)
+	}
+	return strings.Join(parts, " ")
 }
 
 // runToolCall 校验模型提议的工具调用并按风险等级分流。
@@ -358,6 +373,19 @@ func (p *Processor) executeTool(
 			ContentFormat: args.String("content_format"),
 			Categories:    args.Ints("categories"),
 			Tags:          args.Ints("tags"),
+		}, toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID))
+		if err != nil {
+			code = errorCodeOf(err, "SITE_UNREACHABLE")
+			break
+		}
+		body = renderCreatedDraft(site.Name, post)
+
+	case tool.ToolCreateShuoshuo:
+		var post wpclient.Post
+		post, err = client.CreatePost(callCtx, wpclient.CreatePostRequest{
+			Type:    "shuoshuo",
+			Content: args.String("content"),
+			Status:  "draft",
 		}, toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID))
 		if err != nil {
 			code = errorCodeOf(err, "SITE_UNREACHABLE")

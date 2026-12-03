@@ -122,12 +122,17 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	if maxTokens <= 0 {
 		maxTokens = c.maxOutputTokens
 	}
+	messages := make([]chatMessage, 0, len(req.History)+2)
+	messages = append(messages, chatMessage{Role: "system", Content: req.System})
+	for _, m := range req.History {
+		if m.Role == "user" || m.Role == "assistant" {
+			messages = append(messages, chatMessage{Role: m.Role, Content: m.Content})
+		}
+	}
+	messages = append(messages, chatMessage{Role: "user", Content: req.User})
 	payload, err := json.Marshal(chatRequest{
-		Model: c.model,
-		Messages: []chatMessage{
-			{Role: "system", Content: req.System},
-			{Role: "user", Content: req.User},
-		},
+		Model:       c.model,
+		Messages:    messages,
 		MaxTokens:   maxTokens,
 		Temperature: 0,
 	})

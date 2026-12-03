@@ -28,6 +28,7 @@ const (
 	cmdTranscribe
 	cmdVoiceDraft
 	cmdShuoshuo
+	cmdNewChat
 	cmdComments
 	cmdComment
 	cmdApprove
@@ -97,6 +98,11 @@ func parseCommand(text string) command {
 	}
 	if strings.HasPrefix(lower, "说说 ") {
 		return command{kind: cmdShuoshuo, content: strings.TrimSpace(normalized[len("说说 "):])}
+	}
+	for _, exact := range []string{"新对话", "清除上下文", "重置对话", "new chat", "reset"} {
+		if lower == exact {
+			return command{kind: cmdNewChat}
+		}
 	}
 	if id, ok := parseTrailingID(lower, "发布", "publish"); ok {
 		return command{kind: cmdPublish, postID: id}

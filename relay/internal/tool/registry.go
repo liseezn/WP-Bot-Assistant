@@ -56,6 +56,7 @@ const (
 	ToolGetComment      = "wp_get_comment"
 	ToolModerateComment = "wp_moderate_comment"
 	ToolUploadMedia     = "wp_upload_media"
+	ToolCreateShuoshuo  = "wp_create_shuoshuo"
 )
 
 // Definition 是一个工具的完整契约。
@@ -210,7 +211,7 @@ func Default() *Registry {
 			Available: true,
 			Schema: Schema{Fields: []Field{
 				{Name: "type", Kind: KindString, MaxLength: 32, Default: "post", HasDefault: true},
-				{Name: "title", Kind: KindString, Required: true, MinLength: 1, MaxLength: 200},
+				{Name: "title", Kind: KindString, MinLength: 1, MaxLength: 200},
 				{Name: "content", Kind: KindString, Required: true, MinLength: 1, MaxLength: 20000},
 				{Name: "excerpt", Kind: KindString, MaxLength: 500},
 				{Name: "slug", Kind: KindString, MaxLength: 200},
@@ -323,6 +324,17 @@ func Default() *Registry {
 				{Name: "url", Kind: KindString, Required: true, MaxLength: 2048},
 				{Name: "filename", Kind: KindString, MaxLength: 200},
 				{Name: "alt_text", Kind: KindString, MaxLength: 200},
+			}},
+		},
+		Definition{
+			Name:      ToolCreateShuoshuo,
+			Summary:   "发布一条说说（Argon 主题 shuoshuo 无标题短文，先存草稿）",
+			Risk:      RiskLowWrite,
+			MinRole:   "editor",
+			Endpoint:  "POST /posts",
+			Available: true,
+			Schema: Schema{Fields: []Field{
+				{Name: "content", Kind: KindString, Required: true, MinLength: 1, MaxLength: 2000},
 			}},
 		},
 	)

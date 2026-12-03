@@ -66,6 +66,14 @@ type Request struct {
 	User string
 	// MaxOutputTokens 为 0 时使用客户端配置的上限。
 	MaxOutputTokens int
+	// History 是当前用户之前的对话轮次（不含本条 User），按时间正序。
+	History []Message
+}
+
+// Message 是对话历史里的一条（role ∈ system/user/assistant）。
+type Message struct {
+	Role    string
+	Content string
 }
 
 // Usage 是本次调用的 Token 用量，用于观测成本（docs/observability.md）。

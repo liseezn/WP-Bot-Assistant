@@ -44,3 +44,17 @@ func TestHandleShuoshuo(t *testing.T) {
 		t.Fatalf("CreatePost calls = %d, want 1", f.fake.calls)
 	}
 }
+
+func TestAssistantShuoshuoTool(t *testing.T) {
+	f, provider := newAIFixture(t, nil)
+	f.fake.created = wpclient.Post{PostSummary: wpclient.PostSummary{ID: 88, Type: "shuoshuo", Status: "draft"}}
+	provider.Responses = []string{`{"reply":"我来发一条说说。","tool_call":{"name":"wp_create_shuoshuo","arguments":{"content":"今天天气不错"}}}`}
+
+	reply := f.processor.Handle(context.Background(), f.inbound("a1", "帮我发一条说说：今天天气不错"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if f.fake.lastCreateReq.Type != "shuoshuo" || f.fake.lastCreateReq.Content != "今天天气不错" {
+		t.Fatalf("create req = %+v", f.fake.lastCreateReq)
+	}
+}
