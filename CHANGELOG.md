@@ -9,6 +9,14 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.20 — 2026-12-03
+
+### Changed — 回复投递诊断（排查“已发送但微信不显示”）
+
+- `channel.sent` 增加 `has_context_token`；回复缺少会话上下文时记录 `channel.reply_no_context`（iLink 依赖 context_token 路由到具体会话）。
+
+
+
 ## 0.0.19 — 2026-12-02
 
 ### Added — 语音输入完整链路（转写→润色→预览→确认→草稿）
