@@ -964,7 +964,9 @@ final class Posts_Controller extends Rest_Controller {
 		if ( null === $post_type ) {
 			return $this->invalid_param( $context, 'type' );
 		}
-		if ( empty( $post_type->show_in_rest ) ) {
+		// 允许“公开内容类型”创建：show_in_rest 或 public 任一即可（如 Argon 主题的
+		// shuoshuo 说说 CPT 仅 public、未开 REST）。
+		if ( empty( $post_type->show_in_rest ) && empty( $post_type->public ) ) {
 			return Error::make( 'WP_NOT_SUPPORTED', $context->request_id(), array( 'field' => 'type' ) );
 		}
 
@@ -973,15 +975,16 @@ final class Posts_Controller extends Rest_Controller {
 			return Error::make( 'WP_CAPABILITY_DENIED', $context->request_id(), array( 'capability' => $create_capability ) );
 		}
 
-		if ( ! array_key_exists( 'title', $payload ) ) {
-			return $this->invalid_param( $context, 'title' );
-		}
-		if ( ! is_string( $payload['title'] ) ) {
-			return $this->invalid_param( $context, 'title' );
-		}
-		$title = self::strip_control_characters( $payload['title'] );
-		if ( '' === $title ) {
-			return $this->invalid_param( $context, 'title' );
+		// title 可选：说说（shuoshuo）等无标题短文类型允许空标题。
+		$title = '';
+		if ( array_key_exists( 'title', $payload ) ) {
+			if ( ! is_string( $payload['title'] ) ) {
+				return $this->invalid_param( $context, 'title' );
+			}
+			$title = self::strip_control_characters( $payload['title'] );
+			if ( self::char_length( $title ) > WPBOT_TITLE_MAX_CHARS ) {
+				return $this->invalid_param( $context, 'title', WPBOT_TITLE_MAX_CHARS );
+			}
 		}
 		if ( self::char_length( $title ) > WPBOT_TITLE_MAX_CHARS ) {
 			return $this->invalid_param( $context, 'title', WPBOT_TITLE_MAX_CHARS );

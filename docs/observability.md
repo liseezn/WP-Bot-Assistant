@@ -283,12 +283,13 @@
 | channel.not_delivered | 上游 ret=0 但无 message_id（未送达） | warn | request_id、to | 否 |
 | channel.reply_no_context | 回复缺少会话上下文（可能“成功但不显示”） | warn | request_id、to | 否 |
 | channel.credential_expired_terminal | 会话过期进入终态（需重新扫码） | error | — | 否 |
+| shuoshuo.created | 说说草稿创建成功 | info | post_id、type | 否 |
 | voice.transcribed | 语音转写成功 | info | request_id、chars | 否 |
 | voice.fetch_failed | 语音音频下载失败 | warn | request_id | 否 |
 | voice.transcribe_failed | 语音转写失败 | warn | request_id | 否 |
 | voice.polish_failed | 语音润色失败 | warn | request_id | 否 |
 
-共 104 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
+共 105 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
 
 ### 4.3 等级与审计判定
 

@@ -27,6 +27,7 @@ const (
 	cmdUploadMedia
 	cmdTranscribe
 	cmdVoiceDraft
+	cmdShuoshuo
 	cmdComments
 	cmdComment
 	cmdApprove
@@ -44,6 +45,7 @@ type command struct {
 	siteID      int64
 	scheduleRaw string
 	mediaURL    string
+	content     string
 	code        string
 	hasCode     bool
 }
@@ -92,6 +94,9 @@ func parseCommand(text string) command {
 		if strings.HasPrefix(lower, prefix) {
 			return command{kind: cmdVoiceDraft, mediaURL: strings.TrimSpace(normalized[len(prefix):])}
 		}
+	}
+	if strings.HasPrefix(lower, "说说 ") {
+		return command{kind: cmdShuoshuo, content: strings.TrimSpace(normalized[len("说说 "):])}
 	}
 	if id, ok := parseTrailingID(lower, "发布", "publish"); ok {
 		return command{kind: cmdPublish, postID: id}
