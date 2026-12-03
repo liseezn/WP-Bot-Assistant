@@ -8,8 +8,8 @@ import (
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
 )
 
-// conversationMaxTurns 是每个用户保留的对话轮次（1 轮 = 1 user + 1 assistant）。
-const conversationMaxTurns = 6
+// defaultConversationTurns 是未配置时的默认保留轮次（1 轮 = 1 user + 1 assistant）。
+const defaultConversationTurns = 10
 
 // conversationStore 是进程内按用户维度的对话上下文缓存（“像聊天一样”）。
 //
@@ -33,17 +33,20 @@ func (c *conversationStore) History(userID int64) []ai.Message {
 	return out
 }
 
-// Append 记录一轮对话；超出上限丢弃最旧一轮。
-func (c *conversationStore) Append(userID int64, user, assistant string) {
+// Append 记录一轮对话；超出 maxTurns 上限丢弃最旧一轮。
+func (c *conversationStore) Append(userID int64, user, assistant string, maxTurns int) {
 	if user == "" && assistant == "" {
 		return
+	}
+	if maxTurns <= 0 {
+		maxTurns = defaultConversationTurns
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	turns := c.turns[userID]
 	turns = append(turns, ai.Message{Role: "user", Content: user})
 	turns = append(turns, ai.Message{Role: "assistant", Content: assistant})
-	max := conversationMaxTurns * 2
+	max := maxTurns * 2
 	if len(turns) > max {
 		turns = turns[len(turns)-max:]
 	}

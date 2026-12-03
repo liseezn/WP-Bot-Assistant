@@ -47,7 +47,9 @@ const (
 	CodeRateLimited       = "CHANNEL_RATE_LIMITED"
 	CodeSendFailed        = "CHANNEL_SEND_FAILED"
 	// CodeNotDelivered 表示上游返回成功但缺少 message_id（实际未送达），不可自动重试。
-	CodeNotDelivered       = "CHANNEL_NOT_DELIVERED"
+	CodeNotDelivered = "CHANNEL_NOT_DELIVERED"
+	// CodeQuotaExhausted 表示会话窗口出站配额耗尽（ret=-2 prepare failed），立即弃投不重试。
+	CodeQuotaExhausted     = "CHANNEL_QUOTA_EXHAUSTED"
 	CodeUnsupportedMessage = "CHANNEL_UNSUPPORTED_MESSAGE"
 	CodeMessageInvalid     = "CHANNEL_MESSAGE_INVALID"
 )

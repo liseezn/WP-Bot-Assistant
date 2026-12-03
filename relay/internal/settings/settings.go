@@ -31,6 +31,7 @@ const (
 	KeyAIModel           = "ai.model"
 	KeyAITimeoutMS       = "ai.timeout_ms"
 	KeyAIMaxOutputTokens = "ai.max_output_tokens"
+	KeyAIContextTurns    = "ai.context_turns"
 
 	KeyRateLimitPerMinute     = "rate_limit.per_minute"
 	KeyConfirmationTTLSeconds = "confirmation.ttl_seconds"
@@ -50,7 +51,7 @@ var SecretKeys = map[string]bool{KeyAIAPIKey: true}
 // AllKeys 是允许热更新的全部键（顺序稳定，便于文档与测试）。
 var AllKeys = []string{
 	KeyAIEnabled, KeyAIProvider, KeyAIBaseURL, KeyAIAPIKey, KeyAIModel,
-	KeyAITimeoutMS, KeyAIMaxOutputTokens,
+	KeyAITimeoutMS, KeyAIMaxOutputTokens, KeyAIContextTurns,
 	KeyRateLimitPerMinute, KeyConfirmationTTLSeconds, KeyDedupRetentionHours,
 	KeyWPHTTPTimeoutMS, KeyWPPerPageMax, KeySSRFAllowPrivate, KeySiteEventPollSeconds,
 }
@@ -136,6 +137,7 @@ func (m *Manager) Values() map[string]any {
 		KeyAIModel:                runtime.AIModel,
 		KeyAITimeoutMS:            runtime.AITimeoutMS,
 		KeyAIMaxOutputTokens:      runtime.AIMaxOutputTokens,
+		KeyAIContextTurns:         runtime.AIContextTurns,
 		KeyRateLimitPerMinute:     runtime.RateLimitPerMinute,
 		KeyConfirmationTTLSeconds: runtime.ConfirmationTTLSeconds,
 		KeyDedupRetentionHours:    runtime.DedupRetentionHours,
@@ -296,6 +298,8 @@ func apply(runtime *config.Runtime, key string, value any) error {
 		runtime.AITimeoutMS, ok = asInt(value)
 	case KeyAIMaxOutputTokens:
 		runtime.AIMaxOutputTokens, ok = asInt(value)
+	case KeyAIContextTurns:
+		runtime.AIContextTurns, ok = asInt(value)
 	case KeyRateLimitPerMinute:
 		runtime.RateLimitPerMinute, ok = asInt(value)
 	case KeyConfirmationTTLSeconds:

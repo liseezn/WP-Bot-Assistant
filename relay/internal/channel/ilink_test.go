@@ -444,6 +444,49 @@ func TestIlinkEnvelopeValidation(t *testing.T) {
 	}
 }
 
+func TestClassifySendFailure(t *testing.T) {
+	cases := []struct {
+		code   int
+		errmsg string
+		want   string
+	}{
+		{-14, "session expired", CodeCredentialExpired},
+		{-2, "prepare failed", CodeQuotaExhausted},
+		{-2, "unknown error", CodeQuotaExhausted},
+		{-12, "", CodeRateLimited},
+		{-2, "rate limited", CodeRateLimited},
+		{-1, "something", CodeSendFailed},
+	}
+	for _, tc := range cases {
+		if got := classifySendFailure(tc.code, tc.errmsg); got != tc.want {
+			t.Fatalf("classify(%d,%q) = %q, want %q", tc.code, tc.errmsg, got, tc.want)
+		}
+	}
+}
+
+func TestIlinkAdapterSendQuotaExhausted(t *testing.T) {
+	fake := newFakeIlinkServer(t)
+	adapter := newTestIlinkAdapter(t, writeIlinkToken(t, "test-token"), fake.server.URL)
+	fake.mu.Lock()
+	fake.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ilink/bot/sendmessage" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ret":-2,"errmsg":"prepare failed"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	fake.mu.Unlock()
+
+	result, err := adapter.Send(context.Background(), Reply{
+		RequestID: "req_1", To: "user@im.wechat", ReplyToMessageID: "1",
+		Format: FormatText, Segments: []Segment{{Text: "hello"}},
+	})
+	if err != nil || result.Result != OutcomeFailed || result.ErrorCodeOf() != CodeQuotaExhausted {
+		t.Fatalf("result = %+v, %v", result, err)
+	}
+}
+
 func TestIlinkAdapterSendMissingMessageID(t *testing.T) {
 	fake := newFakeIlinkServer(t)
 	adapter := newTestIlinkAdapter(t, writeIlinkToken(t, "test-token"), fake.server.URL)

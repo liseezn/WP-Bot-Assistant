@@ -76,7 +76,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "0.0.25"
+	version   = "0.0.26"
 	commit    = ""
 	buildTime = ""
 )
@@ -451,7 +451,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 			recent := logring.Recent(200)
 			out := make([]admin.LogEntry, 0, len(recent))
 			for _, entry := range recent {
-				out = append(out, admin.LogEntry{Ts: entry.Ts, Level: entry.Level, Message: entry.Message})
+				out = append(out, admin.LogEntry{Ts: entry.Ts, Level: entry.Level, Message: entry.Message, Fields: entry.Fields})
 			}
 			return out
 		},

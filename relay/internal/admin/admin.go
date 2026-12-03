@@ -45,9 +45,10 @@ type MessageTiming struct {
 
 // LogEntry 是一条日志（管理台「日志」标签页展示）。
 type LogEntry struct {
-	Ts      string `json:"ts"`
-	Level   string `json:"level"`
-	Message string `json:"message"`
+	Ts      string            `json:"ts"`
+	Level   string            `json:"level"`
+	Message string            `json:"message"`
+	Fields  map[string]string `json:"fields,omitempty"`
 }
 
 // SiteCheckResult 是一次站点健康检查的结果。

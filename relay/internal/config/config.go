@@ -62,6 +62,7 @@ const (
 	// AI 编排默认值（docs/config-reference.md 3.9）。
 	defaultAITimeoutMS       = 30000
 	defaultAIMaxOutputTokens = 1024
+	defaultAIContextTurns    = 10
 
 	// iLink 通道默认值（docs/config-reference.md 3.4）。
 	defaultIlinkSessionFile        = "/data/ilink/session.json"
@@ -96,6 +97,8 @@ const (
 	MaxAITimeoutMS             = 120000
 	MinAIMaxOutputTokens       = 128
 	MaxAIMaxOutputTokens       = 8192
+	MinAIContextTurns          = 1
+	MaxAIContextTurns          = 50
 
 	// encryptionKeyBytes 是 AES-256 密钥的字节长度。
 	encryptionKeyBytes = 32
@@ -137,6 +140,7 @@ const (
 	envAIModel           = "AI_MODEL"
 	envAITimeoutMS       = "AI_TIMEOUT_MS"
 	envAIMaxOutputTokens = "AI_MAX_OUTPUT_TOKENS"
+	envAIContextTurns    = "AI_CONTEXT_TURNS"
 )
 
 // ErrInvalid 是配置非法的哨兵错误，调用方可用 errors.Is 判定。
@@ -192,6 +196,7 @@ type Config struct {
 	AIModel           string
 	AITimeoutMS       int
 	AIMaxOutputTokens int
+	AIContextTurns    int
 }
 
 // ResolvedAIBaseURL 返回实际使用的模型端点：显式配置优先，否则用 Provider 官方端点。
@@ -302,6 +307,8 @@ func Load(getenv func(string) string) (*Config, error) {
 	cfg.AITimeoutMS = parseIntSetting(envAITimeoutMS, getenv(envAITimeoutMS), defaultAITimeoutMS, &found)
 	cfg.AIMaxOutputTokens = parseIntSetting(
 		envAIMaxOutputTokens, getenv(envAIMaxOutputTokens), defaultAIMaxOutputTokens, &found)
+	cfg.AIContextTurns = parseIntSetting(
+		envAIContextTurns, getenv(envAIContextTurns), defaultAIContextTurns, &found)
 
 	if err := cfg.Validate(); err != nil {
 		var invalid *ValidationError
@@ -387,6 +394,7 @@ func validateAI(found *problems, c *Config) {
 		[]string{AIProviderOpenAI, AIProviderDeepSeek, AIProviderCompatible}, true)
 	checkRange(found, envAITimeoutMS, c.AITimeoutMS, MinAITimeoutMS, MaxAITimeoutMS)
 	checkRange(found, envAIMaxOutputTokens, c.AIMaxOutputTokens, MinAIMaxOutputTokens, MaxAIMaxOutputTokens)
+	checkRange(found, envAIContextTurns, c.AIContextTurns, MinAIContextTurns, MaxAIContextTurns)
 
 	if c.AIAPIKey == "" {
 		found.add(envAIAPIKey, "required when AI_ENABLED=true")

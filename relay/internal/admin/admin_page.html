@@ -76,6 +76,23 @@
   nav.tabs button:hover { color: var(--text); background: rgba(255,255,255,.04); }
   nav.tabs button.active { color: #fff; background: var(--accent-2); }
 
+  .mobile-tabs { display: none; }
+
+  @media (max-width: 720px) {
+    header.top { padding: 10px 14px; gap: 10px; flex-wrap: wrap; }
+    .brand .sub { display: none; }
+    .session { gap: 8px; font-size: 12px; }
+    #expires { display: none; }
+    nav.tabs { display: none; }
+    .mobile-tabs {
+      display: block; width: 100%; margin-bottom: 20px; padding: 10px 12px;
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px;
+      color: var(--text); font-size: 14px;
+    }
+    .mobile-tabs optgroup { color: var(--muted); }
+    .mobile-tabs option { color: var(--text); background: var(--panel-2); }
+  }
+
   .panel { animation: fade .18s ease; }
   @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; } }
 
@@ -131,6 +148,9 @@
   td { padding: 9px 10px; border-bottom: 1px solid rgba(34,48,74,.6); vertical-align: middle; }
   tbody tr:hover { background: rgba(255,255,255,.025); }
   td.mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--muted); }
+  .muted { color: var(--muted); }
+  .small { font-size: 11px; }
+  .mono { font-family: ui-monospace, Menlo, monospace; }
   .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
   .table-wrap table { margin: 0; }
   .table-wrap th, .table-wrap td { padding: 10px 12px; }
@@ -192,6 +212,25 @@
   </section>
 
   <section id="appSection" class="hidden">
+    <select id="tabSelect" class="mobile-tabs" onchange="showTab(this.value)">
+      <option value="ilink">通道</option>
+      <option value="sites">站点</option>
+      <option value="settings">配置</option>
+      <optgroup label="微信">
+        <option value="pairing">配对</option>
+        <option value="binding">绑定</option>
+      </optgroup>
+      <optgroup label="账号">
+        <option value="users">用户</option>
+        <option value="principals">身份</option>
+        <option value="audit">审计</option>
+      </optgroup>
+      <optgroup label="运维">
+        <option value="tasks">任务</option>
+        <option value="timings">诊断</option>
+        <option value="logs">日志</option>
+      </optgroup>
+    </select>
     <nav class="tabs" id="tabs">
       <button data-tab="ilink" class="active" onclick="showTab('ilink')">通道</button>
       <button data-tab="sites" onclick="showTab('sites')">站点</button>
@@ -255,9 +294,10 @@
         <input id="aiBaseURL" placeholder="https://api.openai.com/v1">
         <label for="aiAPIKey">API Key（留空表示不修改）</label>
         <input id="aiAPIKey" type="password" autocomplete="new-password" placeholder="已配置则留空">
-        <div class="field-row">
+        <div class="field-row three">
           <div><label for="aiTimeout">超时（毫秒）</label><input id="aiTimeout" type="number" min="1000" max="120000"></div>
           <div><label for="aiTokens">最大输出 tokens</label><input id="aiTokens" type="number" min="128" max="8192"></div>
+          <div><label for="aiContextTurns">对话上下文（轮）</label><input id="aiContextTurns" type="number" min="1" max="50"></div>
         </div>
 
         <h3>限流、确认与去重</h3>
@@ -349,7 +389,11 @@
       <section id="logsSection" class="panel card hidden">
     <div style="display:flex;align-items:center;justify-content:space-between">
       <div><h2>最近日志</h2><p class="lead" style="margin:0">实时查看 Relay 运行日志（最多 200 条，每 3 秒刷新）。</p></div>
-      <button class="btn secondary sm" onclick="loadLogs()">刷新</button>
+      <div style="display:flex;gap:8px">
+        <button class="btn secondary sm" onclick="loadLogs()">刷新</button>
+        <button class="btn secondary sm" onclick="copyLogs()">复制</button>
+        <button class="btn secondary sm" onclick="downloadLogs()">下载</button>
+      </div>
     </div>
     <div class="table-wrap"><table id="logsTable">
       <thead><tr><th>时间</th><th>级别</th><th>内容</th></tr></thead>
@@ -666,14 +710,52 @@ async function loadLogs() {
       const row = document.createElement('tr');
       const t = cell(item.ts); t.className = 'mono'; row.appendChild(t);
       const level = cell(item.level);
-      level.className = item.level === 'ERROR' ? 'error' : (item.level === 'WARN' ? '' : '');
       level.innerHTML = '<span class="badge ' + (item.level === 'ERROR' ? 'error' : (item.level === 'WARN' ? 'pending' : 'active')) + '">' + item.level + '</span>';
       row.appendChild(level);
-      row.appendChild(cell(item.message));
+      const c = document.createElement('td');
+      c.appendChild(document.createTextNode(item.message));
+      if (item.fields) {
+        const keys = Object.keys(item.fields);
+        if (keys.length) {
+          const extra = document.createElement('div');
+          extra.className = 'muted mono small';
+          extra.textContent = keys.map(function (k) { return k + '=' + item.fields[k]; }).join('  ');
+          c.appendChild(extra);
+        }
+      }
+      row.appendChild(c);
       body.appendChild(row);
     });
     table.classList.toggle('hidden', logs.length === 0);
+    lastLogs = logs;
   } catch (e) { log('读取日志失败：' + e.message, true); }
+}
+
+let lastLogs = [];
+function logLines() {
+  return lastLogs.map(function (item) {
+    const fields = item.fields ? '  ' + Object.keys(item.fields).map(function (k) { return k + '=' + item.fields[k]; }).join(' ') : '';
+    return item.ts + '  ' + item.level + '  ' + item.message + fields;
+  }).join('\n');
+}
+function copyLogs() {
+  const text = logLines();
+  if (!text) { log('暂无日志可复制', true); return; }
+  navigator.clipboard.writeText(text).then(function () { log('已复制 ' + lastLogs.length + ' 条日志'); },
+    function () { log('复制失败：浏览器未授权剪贴板', true); });
+}
+function downloadLogs() {
+  const text = logLines();
+  if (!text) { log('暂无日志可下载', true); return; }
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'wpbot-relay-logs-' + new Date().toISOString().replace(/[:.]/g, '-') + '.txt';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 async function loadTimings() {
@@ -772,6 +854,7 @@ async function loadSettings() {
     document.getElementById('aiAPIKey').value = '';
     document.getElementById('aiTimeout').value = v['ai.timeout_ms'] || 30000;
     document.getElementById('aiTokens').value = v['ai.max_output_tokens'] || 1024;
+    document.getElementById('aiContextTurns').value = v['ai.context_turns'] || 10;
     document.getElementById('rateLimit').value = v['rate_limit.per_minute'] || 30;
     document.getElementById('confirmationTTL').value = v['confirmation.ttl_seconds'] || 300;
     document.getElementById('dedupHours').value = v['dedup.retention_hours'] || 72;
@@ -795,6 +878,7 @@ async function saveSettings() {
       'ai.model': document.getElementById('aiModel').value.trim(),
       'ai.timeout_ms': intValue('aiTimeout'),
       'ai.max_output_tokens': intValue('aiTokens'),
+      'ai.context_turns': intValue('aiContextTurns'),
       'rate_limit.per_minute': intValue('rateLimit'),
       'confirmation.ttl_seconds': intValue('confirmationTTL'),
       'dedup.retention_hours': intValue('dedupHours'),
