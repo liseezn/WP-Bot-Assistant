@@ -281,8 +281,8 @@ func TestIlinkAdapterSessionTimeoutEmitsCredentialExpired(t *testing.T) {
 	err := adapter.Run(context.Background(), func(envelope Envelope) {
 		events = append(events, envelope)
 	})
-	if !errors.Is(err, ilink.ErrSessionTimeout) {
-		t.Fatalf("Run() error = %v, want ErrSessionTimeout", err)
+	if !errors.Is(err, ErrSessionExpired) {
+		t.Fatalf("Run() error = %v, want ErrSessionExpired", err)
 	}
 	if len(events) != 1 || events[0].EventType != EventSessionCredentialExpired {
 		t.Fatalf("events = %+v", events)

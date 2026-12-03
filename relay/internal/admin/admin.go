@@ -68,6 +68,8 @@ type IlinkController interface {
 	Stop(ctx context.Context) error
 	Running() bool
 	LastError() string
+	// CredentialExpired 报告是否处于“会话过期，需要重新扫码”的终态。
+	CredentialExpired() bool
 }
 
 // Options 是管理台的依赖。
@@ -851,17 +853,20 @@ func (h *Handler) ilinkStatusPayload() map[string]any {
 	}
 	running := h.ilinkControl != nil && h.ilinkControl.Running()
 	lastError := ""
+	credentialExpired := false
 	if h.ilinkControl != nil {
 		lastError = h.ilinkControl.LastError()
+		credentialExpired = h.ilinkControl.CredentialExpired()
 	}
 	return map[string]any{
-		"credential_ref":    h.ilinkRef,
-		"credential_exists": exists,
-		"sdk_configured":    strings.TrimSpace(h.ilinkSDK) != "",
-		"controllable":      h.ilinkControl != nil,
-		"running":           running,
-		"enabled":           running,
-		"last_error":        lastError,
+		"credential_ref":     h.ilinkRef,
+		"credential_exists":  exists,
+		"sdk_configured":     strings.TrimSpace(h.ilinkSDK) != "",
+		"controllable":       h.ilinkControl != nil,
+		"running":            running,
+		"enabled":            running,
+		"last_error":         lastError,
+		"credential_expired": credentialExpired,
 	}
 }
 

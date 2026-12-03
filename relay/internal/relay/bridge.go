@@ -75,9 +75,15 @@ func (b *Bridge) Run(ctx context.Context) error {
 			"adapter", b.adapter.Name(),
 			"error", err,
 		)
+		if errors.Is(err, channel.ErrSessionExpired) {
+			return ErrSessionExpired
+		}
 	}
 	return err
 }
+
+// ErrSessionExpired 表示通道会话过期（errcode -14），需要重新扫码；监督器据此进入终态。
+var ErrSessionExpired = errors.New("relay: channel session expired")
 
 // pausedState 报告是否处于凭据失效后的暂停状态。
 func (b *Bridge) pausedState() bool { return b.paused.Load() }

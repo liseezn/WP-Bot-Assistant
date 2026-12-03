@@ -104,6 +104,9 @@ func (e *Error) Error() string {
 // Unwrap 保留底层原因。
 func (e *Error) Unwrap() error { return e.Cause }
 
+// ErrSessionExpired 表示上游会话过期；适配器检测到后返回，供上层进入“需要重新扫码”终态。
+var ErrSessionExpired = errors.New("channel: session expired")
+
 // RetryableCodes 返回可自动重试的通道错误码（docs/channel-contract.md 6.5）。
 func RetryableCodes() []string {
 	return []string{CodeSendFailed, CodeRateLimited, CodeNotConnected}
