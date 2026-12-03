@@ -227,9 +227,6 @@ func TestIlinkAdapterSend(t *testing.T) {
 	if msg["to_user_id"] != "user@im.wechat" || msg["context_token"] != "ctx-token-1" {
 		t.Fatalf("msg = %v", msg)
 	}
-	if msg["client_id"] != "req_1" {
-		t.Fatalf("client_id = %v", msg["client_id"])
-	}
 	if msg["message_type"] != float64(2) || msg["message_state"] != float64(2) {
 		t.Fatalf("msg type/state = %v/%v", msg["message_type"], msg["message_state"])
 	}
@@ -455,6 +452,7 @@ func TestClassifySendFailure(t *testing.T) {
 		{-2, "unknown error", CodeQuotaExhausted},
 		{-12, "", CodeRateLimited},
 		{-2, "rate limited", CodeRateLimited},
+		{-2, "invalid arguments", CodeInvalidArguments},
 		{-1, "something", CodeSendFailed},
 	}
 	for _, tc := range cases {
@@ -510,8 +508,8 @@ func TestIlinkAdapterSendMissingMessageID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Send() error = %v", err)
 	}
-	if result.Result != OutcomeFailed || result.ErrorCodeOf() != CodeNotDelivered {
-		t.Fatalf("result = %+v, want CodeNotDelivered", result)
+	if result.Result != OutcomeUnknown || result.ErrorCodeOf() != CodeNotDelivered {
+		t.Fatalf("result = %+v, want unknown/CodeNotDelivered", result)
 	}
 }
 

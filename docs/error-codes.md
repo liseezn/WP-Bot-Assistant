@@ -104,6 +104,7 @@ Relay 对上层只暴露一个主错误码；底层原因放在 `details.cause`�
 | `CHANNEL_MESSAGE_INVALID` | 400 | 否 | 事件缺必填字段或字段非法 | 无法处理该消息 | 记 `message.rejected`；不猜测补全 |
 | `CHANNEL_QUOTA_EXHAUSTED` | 429 | 否 | 会话窗口出站配额耗尽（ret=-2 prepare failed） | 发送配额用尽，请再发一条消息后重试 | 立即弃投，不重试；等待下一条入站消息重置窗口 |
 | `CHANNEL_NOT_DELIVERED` | 502 | 否 | 上游 ack（ret=0）但无 message_id | 消息未被送达，请重新扫码或换账号 | 不重试；记录 ret/errmsg |
+| `CHANNEL_INVALID_ARGUMENTS` | 400 | 否 | 请求参数非法（ret=-2 invalid arguments） | 发送参数异常 | 不重试；核对协议字段 |
 
 ## 4. 身份域 `AUTH_`
 

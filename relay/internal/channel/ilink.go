@@ -180,7 +180,6 @@ func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 	body, err := json.Marshal(map[string]any{
 		"msg": map[string]any{
 			"to_user_id":    reply.To,
-			"client_id":     reply.RequestID, // 客户端生成、出站唯一
 			"message_type":  2,
 			"message_state": 2,
 			"context_token": reply.ConversationRef,
@@ -240,11 +239,13 @@ func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 		return Failed(failureCode, 0), nil
 	}
 	if strings.TrimSpace(parsed.MessageID) == "" {
-		a.logger.Warn("ilink: sendmessage accepted but no message_id (not delivered)",
-			"event", "channel.send_failed", "request_id", reply.RequestID,
+		// ret=0 只是 ack，不代表客户端已渲染；无 message_id 时按“已发出但无法确认”处理，不重试。
+		a.logger.Warn("ilink: sendmessage acked without message_id",
+			"event", "channel.send_unknown", "request_id", reply.RequestID,
 			"error_code", CodeNotDelivered, "to", reply.To,
 		)
-		return Failed(CodeNotDelivered, 0), nil
+		code := CodeNotDelivered
+		return Result{Result: OutcomeUnknown, ErrorCode: &code}, nil
 	}
 	return Sent(parsed.MessageID), nil
 }
@@ -258,6 +259,9 @@ func classifySendFailure(code int, errmsg string) string {
 		return CodeCredentialExpired
 	}
 	msg := strings.ToLower(errmsg)
+	if strings.Contains(msg, "invalid") || strings.Contains(msg, "argument") {
+		return CodeInvalidArguments
+	}
 	if code == -2 && (strings.Contains(msg, "prepare") || strings.Contains(msg, "unknown")) {
 		return CodeQuotaExhausted
 	}
