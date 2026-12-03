@@ -137,6 +137,8 @@
 
   .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
   .error { color: var(--red); }
+  .banner { padding: 10px 12px; border-radius: 8px; font-size: 13px; line-height: 1.5; }
+  .banner.error { background: rgba(248,113,113,.12); border: 1px solid rgba(248,113,113,.35); color: var(--red); }
   .ok { color: #4ade80; }
   pre.code {
     background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px;
@@ -715,11 +717,17 @@ async function createPairing() {
 async function loadIlinkStatus() {
   try {
     const s = await api('/admin/api/ilink/status');
-    document.getElementById('ilinkState').innerHTML =
+    let html =
       '<span class="dot ' + (s.running ? 'on' : 'off') + '"></span>' +
       '凭据：' + (s.credential_exists ? '已保存' : '未登录') +
       ' ｜ 通道：' + (s.running ? '运行中' : '已停止') +
       (s.last_error ? ' ｜ 最近错误：' + s.last_error : '');
+    if (s.credential_expired) {
+      html += '<div class="banner error" style="margin-top:8px">' +
+        '<strong>会话已过期，需要重新扫码</strong>：点「获取登录二维码」重新扫码，再点「启动通道」。' +
+        '在重新扫码前请勿反复点「启动通道」，旧凭据会持续失败。</div>';
+    }
+    document.getElementById('ilinkState').innerHTML = html;
   } catch (e) { document.getElementById('ilinkState').textContent = '读取 iLink 状态失败：' + e.message; }
 }
 async function startChannel() {

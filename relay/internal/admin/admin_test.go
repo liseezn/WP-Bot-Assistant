@@ -36,9 +36,10 @@ type adminFixture struct {
 }
 
 type fakeController struct {
-	running  bool
-	lastErr  string
-	startErr error
+	running           bool
+	lastErr           string
+	startErr          error
+	credentialExpired bool
 }
 
 func (f *fakeController) Start(context.Context) error {
@@ -52,6 +53,7 @@ func (f *fakeController) Start(context.Context) error {
 func (f *fakeController) Stop(context.Context) error { f.running = false; return nil }
 func (f *fakeController) Running() bool              { return f.running }
 func (f *fakeController) LastError() string          { return f.lastErr }
+func (f *fakeController) CredentialExpired() bool    { return f.credentialExpired }
 
 func newAdminFixture(t *testing.T, password string) *adminFixture {
 	t.Helper()

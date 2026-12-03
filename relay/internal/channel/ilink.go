@@ -153,7 +153,7 @@ func (a *IlinkAdapter) Run(ctx context.Context, handler Handler) error {
 
 	if errors.Is(err, ilink.ErrSessionTimeout) {
 		handler(a.sessionEnvelope(EventSessionCredentialExpired, "session_timeout"))
-		return err
+		return ErrSessionExpired
 	}
 	if ctx.Err() != nil {
 		return nil

@@ -31,6 +31,17 @@ func (f *fakeAdapter) Run(ctx context.Context, _ channel.Handler) error {
 	return nil
 }
 
+type sessionExpiredAdapter struct{ started chan struct{} }
+
+func (f *sessionExpiredAdapter) Name() string { return "expired" }
+func (f *sessionExpiredAdapter) Send(context.Context, channel.Reply) (channel.Result, error) {
+	return channel.Result{}, nil
+}
+func (f *sessionExpiredAdapter) Run(ctx context.Context, _ channel.Handler) error {
+	close(f.started)
+	return channel.ErrSessionExpired
+}
+
 func newFakeBridge(t *testing.T, adapter channel.Adapter) *relay.Bridge {
 	t.Helper()
 	bridge, err := relay.NewBridge(relay.BridgeOptions{
@@ -100,6 +111,37 @@ func TestSupervisorStartStop(t *testing.T) {
 	}
 	if err := supervisor.Stop(context.Background()); err != nil {
 		t.Fatalf("Stop(second) error = %v", err)
+	}
+}
+
+func TestSupervisorCredentialExpiredTerminal(t *testing.T) {
+	adapter := &sessionExpiredAdapter{started: make(chan struct{})}
+	supervisor, err := New(context.Background(), func() (*relay.Bridge, error) {
+		return newFakeBridge(t, adapter), nil
+	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	if err := supervisor.Start(context.Background()); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	select {
+	case <-adapter.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("adapter did not start")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for supervisor.Running() {
+		if time.Now().After(deadline) {
+			t.Fatal("Running() stayed true after session expiry")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !supervisor.CredentialExpired() {
+		t.Fatal("CredentialExpired() = false, want true")
+	}
+	if supervisor.LastError() == "" {
+		t.Fatal("LastError() empty")
 	}
 }
 

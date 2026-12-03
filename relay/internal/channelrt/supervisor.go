@@ -26,12 +26,13 @@ type Supervisor struct {
 	build  BuildFunc
 	logger *slog.Logger
 
-	mu      sync.Mutex
-	runCtx  context.Context
-	cancel  context.CancelFunc
-	done    chan struct{}
-	running bool
-	lastErr string
+	mu                sync.Mutex
+	runCtx            context.Context
+	cancel            context.CancelFunc
+	done              chan struct{}
+	running           bool
+	lastErr           string
+	credentialExpired bool
 }
 
 // New 构造 Supervisor；parent 只用于推导运行上下文（测试可传 context.Background）。
@@ -67,6 +68,7 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	s.done = done
 	s.running = true
 	s.lastErr = ""
+	s.credentialExpired = false
 	go func() {
 		err := bridge.Run(runCtx)
 		close(done)
@@ -76,14 +78,30 @@ func (s *Supervisor) Start(ctx context.Context) error {
 		s.done = nil
 		if err != nil && runCtx.Err() == nil {
 			s.lastErr = err.Error()
+			if errors.Is(err, relay.ErrSessionExpired) {
+				s.credentialExpired = true
+				s.lastErr = "会话已过期，请重新扫码登录"
+			}
 		}
 		s.mu.Unlock()
 		if err != nil && runCtx.Err() == nil {
-			s.logger.Error("channel stopped unexpectedly",
-				"event", "channel.adapter_stopped", "error", err)
+			if errors.Is(err, relay.ErrSessionExpired) {
+				s.logger.Error("channel credential expired (re-scan required)",
+					"event", "channel.credential_expired_terminal", "error", err)
+			} else {
+				s.logger.Error("channel stopped unexpectedly",
+					"event", "channel.adapter_stopped", "error", err)
+			}
 		}
 	}()
 	return nil
+}
+
+// CredentialExpired 报告是否处于“会话过期，需要重新扫码”的终态。
+func (s *Supervisor) CredentialExpired() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.credentialExpired
 }
 
 // Stop 停止适配器并等待退出；未运行返回 nil。

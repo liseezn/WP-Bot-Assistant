@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.23 — 2026-12-03
+
+### Changed — 会话过期进入终态并提示重新扫码
+
+- 适配器检测到 iLink 会话过期（errcode -14）后返回 `ErrSessionExpired`；监督器进入「凭据过期」终态，不再当作「意外停止」刷屏。
+- `/admin` 通道页显示红色横幅「会话已过期，需要重新扫码」，并提示先扫码再启动。
+- `GET /admin/api/ilink/status` 增加 `credential_expired` 字段；审计事件 `channel.credential_expired_terminal`。
+- 测试：Go 358（新增监督器终态用例）。
+
+
+
 ## 0.0.22 — 2026-12-03
 
 ### Fixed — 补齐 sendmessage 必需头与 client_id（定位 ret=0 无 message_id）
