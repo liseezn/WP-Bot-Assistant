@@ -34,6 +34,7 @@ import (
 	"github.com/liseezn/wp-bot-assistant/relay/internal/channelrt"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/config"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/httpapi"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/logring"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/pairing"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/relay"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/secret"
@@ -75,7 +76,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "0.0.20"
+	version   = "0.0.21"
 	commit    = ""
 	buildTime = ""
 )
@@ -191,6 +192,7 @@ func newLogger(w io.Writer, cfg *config.Config) *slog.Logger {
 	} else {
 		handler = slog.NewJSONHandler(w, options)
 	}
+	handler = logring.Wrap(handler, 500)
 
 	return slog.New(handler).With(
 		"service", serviceName,
@@ -444,6 +446,14 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 				User:   prompt,
 			})
 			return runtime.AIModel, time.Since(start).Milliseconds(), completeErr
+		},
+		Logs: func() []admin.LogEntry {
+			recent := logring.Recent(200)
+			out := make([]admin.LogEntry, 0, len(recent))
+			for _, entry := range recent {
+				out = append(out, admin.LogEntry{Ts: entry.Ts, Level: entry.Level, Message: entry.Message})
+			}
+			return out
 		},
 		Timings: func() []admin.MessageTiming {
 			recent := processor.RecentTimings()

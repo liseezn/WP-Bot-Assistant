@@ -42,10 +42,12 @@ const (
 
 // 通道域错误码（docs/error-codes.md 第 3 节）。
 const (
-	CodeNotConnected       = "CHANNEL_NOT_CONNECTED"
-	CodeCredentialExpired  = "CHANNEL_CREDENTIAL_EXPIRED"
-	CodeRateLimited        = "CHANNEL_RATE_LIMITED"
-	CodeSendFailed         = "CHANNEL_SEND_FAILED"
+	CodeNotConnected      = "CHANNEL_NOT_CONNECTED"
+	CodeCredentialExpired = "CHANNEL_CREDENTIAL_EXPIRED"
+	CodeRateLimited       = "CHANNEL_RATE_LIMITED"
+	CodeSendFailed        = "CHANNEL_SEND_FAILED"
+	// CodeNotDelivered 表示上游返回成功但缺少 message_id（实际未送达），不可自动重试。
+	CodeNotDelivered       = "CHANNEL_NOT_DELIVERED"
 	CodeUnsupportedMessage = "CHANNEL_UNSUPPORTED_MESSAGE"
 	CodeMessageInvalid     = "CHANNEL_MESSAGE_INVALID"
 )
