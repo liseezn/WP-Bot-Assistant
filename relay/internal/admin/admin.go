@@ -43,6 +43,13 @@ type MessageTiming struct {
 	At         string `json:"at"`
 }
 
+// LogEntry 是一条日志（管理台「日志」标签页展示）。
+type LogEntry struct {
+	Ts      string `json:"ts"`
+	Level   string `json:"level"`
+	Message string `json:"message"`
+}
+
 // SiteCheckResult 是一次站点健康检查的结果。
 type SiteCheckResult struct {
 	Status        string `json:"status"`
@@ -84,6 +91,8 @@ type Options struct {
 	AITest func(ctx context.Context, prompt string) (model string, latencyMS int64, err error)
 	// Timings 返回最近消息处理耗时（可为空）。
 	Timings func() []MessageTiming
+	// Logs 返回最近日志（可为空）。
+	Logs func() []LogEntry
 }
 
 // ilinkSession 是一次扫码登录的进度。
@@ -113,6 +122,7 @@ type Handler struct {
 	aiTest        func(ctx context.Context, prompt string) (model string, latencyMS int64, err error)
 	siteCheck     func(ctx context.Context, siteID int64) (SiteCheckResult, error)
 	timings       func() []MessageTiming
+	logs          func() []LogEntry
 	ilinkMu       sync.Mutex
 	ilinkSessions map[string]*ilinkSession
 }
@@ -133,7 +143,7 @@ func New(opts Options) (*Handler, error) {
 		logger: opts.Logger, now: opts.Now,
 		ilinkLogin: opts.IlinkLogin, ilinkRef: opts.IlinkCredentialRef,
 		ilinkSDK: opts.IlinkSDK, ilinkControl: opts.IlinkController,
-		aiTest: opts.AITest, siteCheck: opts.SiteCheck, timings: opts.Timings,
+		aiTest: opts.AITest, siteCheck: opts.SiteCheck, timings: opts.Timings, logs: opts.Logs,
 		ilinkSessions: make(map[string]*ilinkSession),
 	}, nil
 }
@@ -170,6 +180,7 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/api/principals/{id}/revoke", h.handlePrincipalRevoke)
 	mux.HandleFunc("GET /admin/api/audit", h.handleAudit)
 	mux.HandleFunc("GET /admin/api/timings", h.handleTimings)
+	mux.HandleFunc("GET /admin/api/logs", h.handleLogs)
 	mux.HandleFunc("POST /admin/api/ai/test", h.handleAITest)
 	return mux
 }
@@ -585,6 +596,18 @@ func (h *Handler) handleAudit(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"audit": out})
+}
+
+// handleLogs 返回最近日志（倒序）。
+func (h *Handler) handleLogs(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAuth(w, r); !ok {
+		return
+	}
+	entries := []LogEntry{}
+	if h.logs != nil {
+		entries = h.logs()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"logs": entries})
 }
 
 // handleTimings 返回最近消息处理耗时（诊断“回复慢”用）。

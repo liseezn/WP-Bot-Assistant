@@ -81,7 +81,7 @@ func newFakeIlinkServer(t *testing.T) *fakeIlinkServer {
 				w.WriteHeader(status)
 				return
 			}
-			_, _ = w.Write([]byte(`{"ret":0}`))
+			_, _ = w.Write([]byte(`{"ret":0,"message_id":"msg-123"}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -435,5 +435,56 @@ func TestIlinkEnvelopeValidation(t *testing.T) {
 	}
 	if err := envelope.Validate(); err != nil {
 		t.Fatalf("envelope must satisfy contract: %v", err)
+	}
+}
+
+func TestIlinkAdapterSendMissingMessageID(t *testing.T) {
+	fake := newFakeIlinkServer(t)
+	adapter := newTestIlinkAdapter(t, writeIlinkToken(t, "test-token"), fake.server.URL)
+
+	// 覆盖默认响应，模拟 ret=0 但无 message_id。
+	fake.mu.Lock()
+	fake.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ilink/bot/sendmessage" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ret":0}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	fake.mu.Unlock()
+
+	result, err := adapter.Send(context.Background(), Reply{
+		RequestID: "req_1", To: "user@im.wechat", ReplyToMessageID: "1",
+		Format: FormatText, Segments: []Segment{{Text: "hello"}},
+	})
+	if err != nil {
+		t.Fatalf("Send() error = %v", err)
+	}
+	if result.Result != OutcomeFailed || result.ErrorCodeOf() != CodeNotDelivered {
+		t.Fatalf("result = %+v, want CodeNotDelivered", result)
+	}
+}
+
+func TestIlinkAdapterSendCredentialExpired(t *testing.T) {
+	fake := newFakeIlinkServer(t)
+	adapter := newTestIlinkAdapter(t, writeIlinkToken(t, "test-token"), fake.server.URL)
+	fake.mu.Lock()
+	fake.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ilink/bot/sendmessage" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ret":-14,"errmsg":"expired"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	fake.mu.Unlock()
+
+	result, err := adapter.Send(context.Background(), Reply{
+		RequestID: "req_1", To: "user@im.wechat", ReplyToMessageID: "1",
+		Format: FormatText, Segments: []Segment{{Text: "hello"}},
+	})
+	if err != nil || result.Result != OutcomeFailed || result.ErrorCodeOf() != CodeCredentialExpired {
+		t.Fatalf("result = %+v, %v", result, err)
 	}
 }

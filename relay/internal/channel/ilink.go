@@ -1,12 +1,14 @@
 package channel
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -39,15 +41,21 @@ type IlinkConfig struct {
 
 // IlinkAdapter 把上游 lib-x/ilink SDK 接到 channel 契约。
 //
-// 它只做协议适配：入站消息转统一事件、回复转 sendmessage 调用；
-// 身份、权限、确认、任务与审计仍由 Relay 处理。
+// 入站消息转统一事件、回复转 sendmessage 调用；发送不依赖 SDK 的 Send，
+// 以便校验 message_id：上游 ret=0 但没有 message_id 时视为未送达。
 type IlinkAdapter struct {
 	client    *ilink.Client
+	token     ilink.Token
+	baseURL   string
+	http      *http.Client
 	accountID string
 	logger    *slog.Logger
 
 	connectedOnce sync.Once
 }
+
+// defaultIlinkBase 是 lib-x/ilink 的默认 API 基址。
+const defaultIlinkBase = "https://ilinkai.weixin.qq.com"
 
 // NewIlinkAdapter 读取凭据并构造适配器；凭据文件缺失、权限过宽或内容非法都直接失败。
 func NewIlinkAdapter(cfg IlinkConfig) (*IlinkAdapter, error) {
@@ -64,6 +72,18 @@ func NewIlinkAdapter(cfg IlinkConfig) (*IlinkAdapter, error) {
 		accountID = "default"
 	}
 
+	base := token.BaseURL
+	if strings.TrimSpace(base) == "" {
+		base = defaultIlinkBase
+	}
+	if cfg.BaseURL != "" {
+		base = cfg.BaseURL
+	}
+	httpClient := cfg.HTTPClient
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 45 * time.Second}
+	}
+
 	options := []ilink.Option{ilink.WithLogger(logger)}
 	if cfg.BaseURL != "" {
 		options = append(options, ilink.WithBaseURL(cfg.BaseURL))
@@ -73,6 +93,9 @@ func NewIlinkAdapter(cfg IlinkConfig) (*IlinkAdapter, error) {
 	}
 	return &IlinkAdapter{
 		client:    ilink.NewClient(token, options...),
+		token:     token,
+		baseURL:   strings.TrimRight(base, "/"),
+		http:      httpClient,
 		accountID: accountID,
 		logger:    logger,
 	}, nil
@@ -126,38 +149,85 @@ func (a *IlinkAdapter) Run(ctx context.Context, handler Handler) error {
 	return err
 }
 
-// Send 把回复转成上游 sendmessage 调用。
+// Send 把回复转成上游 sendmessage 调用，并校验 message_id。
+//
+// lib-x/ilink 的 Client.Send 只检查 ret，把 ret=0 当成功；但 iLink 协议真正的
+// 送达标志是响应里有 message_id。这里自行构造请求，缺失 message_id 判为未送达。
 func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 	if err := reply.Validate(); err != nil {
 		return Failed(CodeMessageInvalid, 0), nil
 	}
-	items := make([]ilink.Item, 0, len(reply.Segments))
+
+	items := make([]map[string]any, 0, len(reply.Segments))
 	for _, segment := range reply.Segments {
-		items = append(items, ilink.TextMessage(segment.Text))
+		items = append(items, map[string]any{
+			"type":      1,
+			"text_item": map[string]any{"text": segment.Text},
+		})
+	}
+	body, err := json.Marshal(map[string]any{
+		"msg": map[string]any{
+			"to_user_id":    reply.To,
+			"message_type":  2,
+			"message_state": 2,
+			"context_token": reply.ConversationRef,
+			"item_list":     items,
+		},
+	})
+	if err != nil {
+		return Failed(CodeMessageInvalid, 0), nil
 	}
 
-	err := a.client.Send(ctx, &ilink.OutboundMessage{
-		To:           reply.To,
-		ContextToken: reply.ConversationRef,
-		Items:        items,
-	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.baseURL+"/ilink/bot/sendmessage", bytes.NewReader(body))
+	if err != nil {
+		return Failed(CodeSendFailed, 0), nil
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+a.token.BotToken)
+
+	resp, err := a.http.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			code := CodeSendFailed
 			return Result{Result: OutcomeUnknown, ErrorCode: &code}, nil
 		}
-		if errors.Is(err, ilink.ErrSessionTimeout) {
-			return Failed(CodeCredentialExpired, 0), nil
-		}
 		a.logger.Warn("ilink: send failed",
-			"event", "channel.send_failed",
-			"request_id", reply.RequestID,
-			"error_code", CodeSendFailed,
-			"error", err,
+			"event", "channel.send_failed", "request_id", reply.RequestID,
+			"error_code", CodeSendFailed, "error", err,
 		)
 		return Failed(CodeSendFailed, 0), nil
 	}
-	return Sent(""), nil
+	defer func() { _ = resp.Body.Close() }()
+
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	var parsed struct {
+		Ret       int    `json:"ret"`
+		MessageID string `json:"message_id"`
+		ErrMsg    string `json:"errmsg"`
+	}
+	_ = json.Unmarshal(raw, &parsed)
+
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return Failed(CodeSendFailed, 0), nil
+	}
+	if parsed.Ret != 0 {
+		if parsed.Ret == -14 {
+			return Failed(CodeCredentialExpired, 0), nil
+		}
+		a.logger.Warn("ilink: sendmessage rejected",
+			"event", "channel.send_failed", "request_id", reply.RequestID,
+			"ret", parsed.Ret, "errmsg", parsed.ErrMsg,
+		)
+		return Failed(CodeSendFailed, 0), nil
+	}
+	if strings.TrimSpace(parsed.MessageID) == "" {
+		a.logger.Warn("ilink: sendmessage accepted but no message_id (not delivered)",
+			"event", "channel.send_failed", "request_id", reply.RequestID,
+			"error_code", CodeNotDelivered, "to", reply.To,
+		)
+		return Failed(CodeNotDelivered, 0), nil
+	}
+	return Sent(parsed.MessageID), nil
 }
 
 // envelopeFromMessage 把上游消息转换为统一事件；无法识别时返回 false。

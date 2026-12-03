@@ -201,6 +201,7 @@
       <button data-tab="principals" onclick="showTab('principals')">身份</button>
       <button data-tab="audit" onclick="showTab('audit')">审计</button>
       <button data-tab="timings" onclick="showTab('timings')">诊断</button>
+      <button data-tab="logs" onclick="showTab('logs')">日志</button>
     </nav>
 
     <div class="grid">
@@ -343,7 +344,18 @@
         </table></div>
       </section>
 
-      <section id="timingsSection" class="panel card hidden">
+      <section id="logsSection" class="panel card hidden">
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <div><h2>最近日志</h2><p class="lead" style="margin:0">实时查看 Relay 运行日志（最多 200 条，每 3 秒刷新）。</p></div>
+      <button class="btn secondary sm" onclick="loadLogs()">刷新</button>
+    </div>
+    <div class="table-wrap"><table id="logsTable">
+      <thead><tr><th>时间</th><th>级别</th><th>内容</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+
+  <section id="timingsSection" class="panel card hidden">
         <div style="display:flex;align-items:center;justify-content:space-between">
           <div><h2>最近消息耗时</h2><p class="lead" style="margin:0">最新 20 条；duration_ms 大说明卡在模型或 WordPress 调用。</p></div>
           <button class="btn secondary sm" onclick="loadTimings()">刷新</button>
@@ -370,14 +382,20 @@ function log(message, isError) {
   clearTimeout(el._t);
   el._t = setTimeout(function () { el.classList.remove('show'); }, 4000);
 }
+let logTimer = null;
 function showTab(name) {
   currentTab = name;
   document.querySelectorAll('#tabs button').forEach(function (b) {
     b.classList.toggle('active', b.dataset.tab === name);
   });
-  ['ilinkSection','sitesSection','settingsSection','pairingSection','bindingSection','tasksSection','usersSection','principalsSection','auditSection','timingsSection'].forEach(function (id) {
+  ['ilinkSection','sitesSection','settingsSection','pairingSection','bindingSection','tasksSection','usersSection','principalsSection','auditSection','timingsSection','logsSection'].forEach(function (id) {
     document.getElementById(id).classList.toggle('hidden', id !== (name + 'Section'));
   });
+  if (logTimer) clearInterval(logTimer);
+  if (name === 'logs') {
+    loadLogs();
+    logTimer = setInterval(loadLogs, 3000);
+  }
 }
 async function api(path, body, method) {
   const response = await fetch(path, {
@@ -402,7 +420,7 @@ async function refresh() {
       document.getElementById('welcome').textContent = s.user.name;
       document.getElementById('expires').textContent = '会话到期 ' + s.expires_at;
       document.getElementById('bindingUserId').textContent = s.user.id;
-      loadSettings(); loadIlinkStatus(); loadSites(); loadTimings(); loadTasks(); loadAudit(); loadUsers(); loadPrincipals();
+      loadSettings(); loadIlinkStatus(); loadSites(); loadTimings(); loadTasks(); loadAudit(); loadUsers(); loadPrincipals(); loadLogs();
       showTab(currentTab);
     } else if (!s.has_credential) {
       document.getElementById('loginHint').innerHTML = '尚未设置管理口令：请先用安装向导或 <code>wpbot-relay admin set-password --user-id 1</code> 设置。';
@@ -635,6 +653,27 @@ async function loadAudit() {
     table.classList.toggle('hidden', records.length === 0);
   } catch (e) { hint.textContent = '读取审计失败：' + e.message; }
 }
+async function loadLogs() {
+  const table = document.getElementById('logsTable');
+  try {
+    const payload = await api('/admin/api/logs');
+    const logs = payload.logs || [];
+    const body = table.querySelector('tbody');
+    body.innerHTML = '';
+    logs.forEach(function (item) {
+      const row = document.createElement('tr');
+      const t = cell(item.ts); t.className = 'mono'; row.appendChild(t);
+      const level = cell(item.level);
+      level.className = item.level === 'ERROR' ? 'error' : (item.level === 'WARN' ? '' : '');
+      level.innerHTML = '<span class="badge ' + (item.level === 'ERROR' ? 'error' : (item.level === 'WARN' ? 'pending' : 'active')) + '">' + item.level + '</span>';
+      row.appendChild(level);
+      row.appendChild(cell(item.message));
+      body.appendChild(row);
+    });
+    table.classList.toggle('hidden', logs.length === 0);
+  } catch (e) { log('读取日志失败：' + e.message, true); }
+}
+
 async function loadTimings() {
   const table = document.getElementById('timingsTable');
   try {

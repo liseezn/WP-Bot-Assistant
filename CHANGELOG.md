@@ -9,6 +9,20 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.21 — 2026-12-03
+
+### Fixed — sendmessage 缺 message_id 判为未送达
+
+- iLink 适配器不再用 SDK 的 Send（只查 ret），改为自行构造 `sendmessage` 并校验响应：`ret=0` 但缺 `message_id` 视为未送达（`CHANNEL_NOT_DELIVERED`，不自动重试）；`ret=-14` 判凭据过期。
+- `channel.sent` 增加 `message_id`；上游 `ret!=0` 记录 `errmsg`。
+
+### Added — 管理台日志标签页
+
+- 新增内存日志环形缓冲（`internal/logring`，最近 500 条）与 `GET /admin/api/logs`；`/admin` 新增「日志」标签页，实时展示最近 200 条、每 3 秒刷新。
+- 测试：Go 357（新增 message_id 判定、凭据过期、日志捕获、日志 API）。
+
+
+
 ## 0.0.20 — 2026-12-03
 
 ### Changed — 回复投递诊断（排查“已发送但微信不显示”）

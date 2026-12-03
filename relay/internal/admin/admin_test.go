@@ -107,6 +107,9 @@ func newAdminFixture(t *testing.T, password string) *adminFixture {
 		Timings: func() []MessageTiming {
 			return []MessageTiming{{RequestID: "req_test", Outcome: "success", DurationMS: 12, At: "2026-12-02T00:00:00Z"}}
 		},
+		Logs: func() []LogEntry {
+			return []LogEntry{{Ts: "2026-12-03T00:00:00Z", Level: "INFO", Message: "hello"}}
+		},
 	})
 	if err != nil {
 		t.Fatalf("admin.New() error = %v", err)
@@ -694,5 +697,22 @@ func TestUsersPrincipalsTaskRetryAPI(t *testing.T) {
 	response, payload := f.request(t, http.MethodPost, "/admin/api/tasks/"+strconv.FormatInt(task.ID, 10)+"/retry", map[string]any{}, cookie, csrf)
 	if response.StatusCode != http.StatusOK || payload["ok"] != true {
 		t.Fatalf("retry = %d %v", response.StatusCode, payload)
+	}
+}
+
+func TestLogsAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	_ = loginPayload
+
+	_, payload := f.request(t, http.MethodGet, "/admin/api/logs", nil, cookie, "")
+	logs, _ := payload["logs"].([]any)
+	if len(logs) != 1 {
+		t.Fatalf("logs = %v", payload)
 	}
 }
