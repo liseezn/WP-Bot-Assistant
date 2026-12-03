@@ -19,6 +19,7 @@ type Runtime struct {
 	AIModel           string
 	AITimeoutMS       int
 	AIMaxOutputTokens int
+	AIContextTurns    int
 
 	RateLimitPerMinute     int
 	ConfirmationTTLSeconds int
@@ -42,6 +43,7 @@ func (c Config) BaseRuntime() Runtime {
 		AIModel:                  c.AIModel,
 		AITimeoutMS:              c.AITimeoutMS,
 		AIMaxOutputTokens:        c.AIMaxOutputTokens,
+		AIContextTurns:           c.AIContextTurns,
 		RateLimitPerMinute:       c.RateLimitPerMinute,
 		ConfirmationTTLSeconds:   c.ConfirmationTTLSeconds,
 		DedupRetentionHours:      c.DedupRetentionHours,

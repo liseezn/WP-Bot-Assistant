@@ -62,6 +62,7 @@ func TestLoadMinimalValidSet(t *testing.T) {
 		IlinkReconnectBackoffMS:  defaultIlinkReconnectBackoffMS,
 		AITimeoutMS:              30000,
 		AIMaxOutputTokens:        1024,
+		AIContextTurns:           10,
 	}
 	if *cfg != want {
 		t.Fatalf("Load() = %+v, want %+v", *cfg, want)

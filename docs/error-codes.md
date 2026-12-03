@@ -102,6 +102,8 @@ Relay 对上层只暴露一个主错误码；底层原因放在 `details.cause`�
 | `CHANNEL_SEND_FAILED` | 502 | 是 | 出站消息发送失败 | 消息发送失败，稍后重试 | 指数退避；最终失败通知管理员 |
 | `CHANNEL_UNSUPPORTED_MESSAGE` | 415 | 否 | 消息类型未经 IL 验证 | 暂不支持该消息类型 | 记录样本；能力矩阵仍标待验证 |
 | `CHANNEL_MESSAGE_INVALID` | 400 | 否 | 事件缺必填字段或字段非法 | 无法处理该消息 | 记 `message.rejected`；不猜测补全 |
+| `CHANNEL_QUOTA_EXHAUSTED` | 429 | 否 | 会话窗口出站配额耗尽（ret=-2 prepare failed） | 发送配额用尽，请再发一条消息后重试 | 立即弃投，不重试；等待下一条入站消息重置窗口 |
+| `CHANNEL_NOT_DELIVERED` | 502 | 否 | 上游 ack（ret=0）但无 message_id | 消息未被送达，请重新扫码或换账号 | 不重试；记录 ret/errmsg |
 
 ## 4. 身份域 `AUTH_`
 

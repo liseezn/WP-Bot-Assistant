@@ -119,7 +119,7 @@ func (p *Processor) handleNaturalLanguage(
 	} else {
 		reply = p.runToolCall(ctx, in, site, principal, requestID, output)
 	}
-	p.conversations.Append(principal.UserID, userText, replyPlainText(reply))
+	p.conversations.Append(principal.UserID, userText, replyPlainText(reply), p.rt().AIContextTurns)
 	return reply
 }
 

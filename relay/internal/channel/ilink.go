@@ -217,6 +217,7 @@ func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var parsed struct {
 		Ret       int    `json:"ret"`
+		Errcode   int    `json:"errcode"`
 		MessageID string `json:"message_id"`
 		ErrMsg    string `json:"errmsg"`
 	}
@@ -225,15 +226,18 @@ func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return Failed(CodeSendFailed, 0), nil
 	}
-	if parsed.Ret != 0 {
-		if parsed.Ret == -14 {
-			return Failed(CodeCredentialExpired, 0), nil
-		}
+	code := parsed.Ret
+	if code == 0 {
+		code = parsed.Errcode
+	}
+	if code != 0 {
+		failureCode := classifySendFailure(code, parsed.ErrMsg)
 		a.logger.Warn("ilink: sendmessage rejected",
 			"event", "channel.send_failed", "request_id", reply.RequestID,
-			"ret", parsed.Ret, "errmsg", parsed.ErrMsg,
+			"ret", parsed.Ret, "errcode", parsed.Errcode, "errmsg", parsed.ErrMsg,
+			"error_code", failureCode,
 		)
-		return Failed(CodeSendFailed, 0), nil
+		return Failed(failureCode, 0), nil
 	}
 	if strings.TrimSpace(parsed.MessageID) == "" {
 		a.logger.Warn("ilink: sendmessage accepted but no message_id (not delivered)",
@@ -243,6 +247,24 @@ func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 		return Failed(CodeNotDelivered, 0), nil
 	}
 	return Sent(parsed.MessageID), nil
+}
+
+// classifySendFailure 按 iLink 错误语义分类（docs/channel-contract.md 6.5）：
+//   - -14             会话过期（需重新扫码）
+//   - -2 prepare failed / unknown error  会话窗口配额耗尽（立即弃投，不重试）
+//   - -12 或含 rate/freq                 限流（退避重试）
+func classifySendFailure(code int, errmsg string) string {
+	if code == -14 {
+		return CodeCredentialExpired
+	}
+	msg := strings.ToLower(errmsg)
+	if code == -2 && (strings.Contains(msg, "prepare") || strings.Contains(msg, "unknown")) {
+		return CodeQuotaExhausted
+	}
+	if code == -12 || strings.Contains(msg, "rate") || strings.Contains(msg, "freq") {
+		return CodeRateLimited
+	}
+	return CodeSendFailed
 }
 
 // envelopeFromMessage 把上游消息转换为统一事件；无法识别时返回 false。

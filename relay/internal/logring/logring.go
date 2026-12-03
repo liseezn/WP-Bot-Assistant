@@ -10,9 +10,10 @@ import (
 
 // Entry 是一条可展示的日志。
 type Entry struct {
-	Ts      string `json:"ts"`
-	Level   string `json:"level"`
-	Message string `json:"message"`
+	Ts      string            `json:"ts"`
+	Level   string            `json:"level"`
+	Message string            `json:"message"`
+	Fields  map[string]string `json:"fields,omitempty"`
 }
 
 var ring = struct {
@@ -46,6 +47,11 @@ func Recent(limit int) []Entry {
 	return out
 }
 
+// excludedAttrs 是每行都重复的进程级属性，不进入单条展示字段。
+var excludedAttrs = map[string]bool{
+	"service": true, "env": true, "version": true,
+}
+
 type captureHandler struct {
 	next slog.Handler
 }
@@ -55,11 +61,26 @@ func (h *captureHandler) Enabled(ctx context.Context, level slog.Level) bool {
 }
 
 func (h *captureHandler) Handle(ctx context.Context, record slog.Record) error {
+	fields := map[string]string{}
+	record.Attrs(func(attr slog.Attr) bool {
+		if excludedAttrs[attr.Key] {
+			return true
+		}
+		switch attr.Value.Kind() {
+		case slog.KindString, slog.KindInt64, slog.KindBool, slog.KindFloat64:
+			fields[attr.Key] = attr.Value.String()
+		}
+		return true
+	})
+	if len(fields) == 0 {
+		fields = nil
+	}
 	ring.Lock()
 	ring.buf = append(ring.buf, Entry{
 		Ts:      record.Time.Format(time.RFC3339),
 		Level:   record.Level.String(),
 		Message: record.Message,
+		Fields:  fields,
 	})
 	if len(ring.buf) > ring.cap {
 		ring.buf = ring.buf[len(ring.buf)-ring.cap:]

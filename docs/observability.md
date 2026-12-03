@@ -284,6 +284,7 @@
 | channel.reply_no_context | 回复缺少会话上下文（可能“成功但不显示”） | warn | request_id、to | 否 |
 | channel.credential_expired_terminal | 会话过期进入终态（需重新扫码） | error | — | 否 |
 | shuoshuo.created | 说说草稿创建成功 | info | post_id、type | 否 |
+| channel.send_failed（含 ret/errcode/errmsg） | 出站发送失败（含配额/限流/会话分类） | warn | request_id、ret、errmsg、error_code | 否 |
 | voice.transcribed | 语音转写成功 | info | request_id、chars | 否 |
 | voice.fetch_failed | 语音音频下载失败 | warn | request_id | 否 |
 | voice.transcribe_failed | 语音转写失败 | warn | request_id | 否 |

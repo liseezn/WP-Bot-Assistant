@@ -9,6 +9,21 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.26 — 2026-12-03
+
+### Fixed — sendmessage 拒绝按语义分类（不再盲目重试）
+
+- 发送拒绝按 errmsg 分类：`ret=-2 prepare failed/unknown error` → `CHANNEL_QUOTA_EXHAUSTED`（立即弃投不重试）；`-12/rate/freq` → 限流（退避）；`-14` → 会话过期。日志带 `ret/errcode/errmsg`。
+
+### Added — 后台日志增强 + 移动端 + AI 上下文可配
+
+- 管理台「日志」显示结构化字段（ret/errmsg/error_code 等），并加「复制」「下载」按钮。
+- 导航在移动端切换为下拉分组（微信/账号/运维），头部自适应。
+- AI 多轮上下文轮数可配（`AI_CONTEXT_TURNS` 或后台「配置」页 `ai.context_turns`，默认 10，范围 1–50）；回复语气改为自然口语化。
+- 测试：Go 366（新增发送失败分类、配额用例）。
+
+
+
 ## 0.0.25 — 2026-12-03
 
 ### Added — AI 自然语言多轮上下文 + 说说工具
