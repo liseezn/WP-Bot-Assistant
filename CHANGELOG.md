@@ -9,6 +9,14 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.31 — 2026-12-04
+
+### Changed — 发送拒绝日志带完整请求
+
+- `ilink: sendmessage rejected` 日志增加 `base_url`、`to`、`has_context_token` 与 `request_body`（完整请求 JSON），便于逐字段核对协议差异。
+
+
+
 ## 0.0.30 — 2026-12-04
 
 ### Fixed — 补齐 bot_agent + 修正 ret=0 语义（对照腾讯官方协议）

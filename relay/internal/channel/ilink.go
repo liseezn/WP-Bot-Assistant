@@ -267,10 +267,15 @@ func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 	}
 	if code != 0 {
 		failureCode := classifySendFailure(code, parsed.ErrMsg)
+		// 拒绝时把完整请求体与端点打出来（含 base_url），便于逐字段核对协议。
 		a.logger.Warn("ilink: sendmessage rejected",
 			"event", "channel.send_failed", "request_id", reply.RequestID,
 			"ret", parsed.Ret, "errcode", parsed.Errcode, "errmsg", parsed.ErrMsg,
 			"error_code", failureCode,
+			"base_url", a.baseURL,
+			"to", reply.To,
+			"has_context_token", strings.TrimSpace(reply.ConversationRef) != "",
+			"request_body", string(body),
 		)
 		return Failed(failureCode, 0), nil
 	}
