@@ -102,8 +102,9 @@ func (b *Bridge) dispatch(envelope channel.Envelope) {
 	switch envelope.EventType {
 	case channel.EventMessageText:
 		b.handleText(ctx, envelope)
-	case channel.EventMessageImage, channel.EventMessageFile,
-		channel.EventMessageVoice, channel.EventMessageUnknown:
+	case channel.EventMessageImage, channel.EventMessageVoice, channel.EventMessageFile:
+		b.handleMedia(ctx, envelope)
+	case channel.EventMessageUnknown:
 		b.handleUnsupported(ctx, envelope)
 	case channel.EventSessionConnected:
 		b.paused.Store(false)
@@ -176,7 +177,30 @@ func (b *Bridge) handleUnsupported(ctx context.Context, envelope channel.Envelop
 	if envelope.ExternalUserID == nil || envelope.ExternalMessageID == nil {
 		return
 	}
-	b.sendNotice(ctx, envelope, "暂不支持图片、文件或语音消息，请发送文字指令。")
+	b.sendNotice(ctx, envelope, "暂不支持该消息类型，请发送文字、图片或语音。")
+}
+
+// handleMedia 把原生图片/语音消息交给 Processor（下载解密 → 上传媒体库 / 转写草稿）。
+func (b *Bridge) handleMedia(ctx context.Context, envelope channel.Envelope) {
+	if b.pausedState() {
+		return
+	}
+	if envelope.ExternalUserID == nil || envelope.ExternalMessageID == nil {
+		return
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(envelope.Payload, &payload); err != nil {
+		b.sendNotice(ctx, envelope, "无法解析媒体消息，请重发。")
+		return
+	}
+	reply := b.processor.HandleMedia(ctx, Inbound{
+		ExternalUserID:    *envelope.ExternalUserID,
+		ExternalMessageID: *envelope.ExternalMessageID,
+	}, envelope.EventType, payload)
+	if reply.Replayed || len(reply.Segments) == 0 {
+		return
+	}
+	b.sendSegments(ctx, envelope, reply.RequestID, reply.Segments)
 }
 
 // reject 记录被拒收的事件（message.rejected 属于安全边界判定，必须审计）。

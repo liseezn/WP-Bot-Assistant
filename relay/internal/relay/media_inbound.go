@@ -1,0 +1,145 @@
+package relay
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/liseezn/wp-bot-assistant/relay/internal/channel"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
+)
+
+// HandleMedia 处理微信原生图片/语音/文件消息：下载解密后上传媒体库或转写为草稿。
+func (p *Processor) HandleMedia(ctx context.Context, in Inbound, kind string, payload map[string]any) Reply {
+	requestID := newRequestID()
+	p.logger.Info("media message received",
+		"event", "message.received", "request_id", requestID,
+		"external_message_id", in.ExternalMessageID, "message_type", kind)
+
+	account, err := p.store.EnsureChannelAccount(ctx, ProviderDefault, ChannelAccountDefault)
+	if err != nil {
+		return p.internalError(requestID, "ensure channel account", err)
+	}
+	_, duplicate, err := p.store.RecordInbound(ctx, store.RecordInboundInput{
+		ChannelAccountID:  account.ID,
+		ExternalMessageID: in.ExternalMessageID,
+		ExternalUserID:    in.ExternalUserID,
+		MessageType:       kind,
+		PayloadSHA256:     sha256Hex(fmt.Sprintf("%v", payload)),
+		DedupExpiresAt: p.now().UTC().
+			Add(time.Duration(p.rt().DedupRetentionHours) * time.Hour).
+			Format(timeFormat),
+	})
+	if err != nil {
+		return p.internalError(requestID, "record inbound", err)
+	}
+	if duplicate {
+		return Reply{RequestID: requestID, Replayed: true}
+	}
+
+	principal, found, err := p.store.FindPrincipal(ctx, account.ID, in.ExternalUserID)
+	if err != nil {
+		return p.internalError(requestID, "find principal", err)
+	}
+	if !found || principal.Status != store.PrincipalStatusActive {
+		code := "AUTH_PRINCIPAL_UNBOUND"
+		if found {
+			code = "AUTH_PRINCIPAL_REVOKED"
+		}
+		return p.fail(requestID, code, friendlyError(code))
+	}
+	sites, err := p.store.ListSitesForUser(ctx, principal.UserID)
+	if err != nil || len(sites) == 0 {
+		return p.fail(requestID, "PERM_SITE_SCOPE_DENIED", friendlyError("PERM_SITE_SCOPE_DENIED"))
+	}
+	site := sites[0]
+	if defaultID, ok, _ := p.store.GetDefaultSiteID(ctx, principal.UserID); ok {
+		for _, candidate := range sites {
+			if candidate.ID == defaultID {
+				site = candidate
+				break
+			}
+		}
+	}
+
+	media := channel.ParseInboundMedia(payload)
+	if media.FullURL == "" && media.MediaRef == "" {
+		return p.fail(requestID, "CHANNEL_UNSUPPORTED_MESSAGE", "未能解析该媒体消息，请重发或改用文字。")
+	}
+	data, err := channel.DownloadInboundMedia(ctx, media)
+	if err != nil {
+		p.logger.Warn("inbound media download failed", "event", "media.download_failed",
+			"request_id", requestID, "error", err)
+		return p.fail(requestID, "SITE_UNREACHABLE", "下载媒体失败，请重发。")
+	}
+
+	switch kind {
+	case channel.EventMessageImage:
+		return p.handleInboundImage(ctx, data, site, principal, requestID)
+	case channel.EventMessageVoice:
+		return p.handleInboundVoice(ctx, data, site, principal, requestID)
+	default:
+		return p.fail(requestID, "CHANNEL_UNSUPPORTED_MESSAGE", "暂不支持该文件类型，请发图片、语音或文字。")
+	}
+}
+
+func (p *Processor) handleInboundImage(ctx context.Context, data []byte, site store.Site, principal store.Principal, requestID string) Reply {
+	mime := http.DetectContentType(data)
+	ext := ".png"
+	switch mime {
+	case "image/jpeg":
+		ext = ".jpg"
+	case "image/png":
+		ext = ".png"
+	case "image/gif":
+		ext = ".gif"
+	case "image/webp":
+		ext = ".webp"
+	default:
+		return p.fail(requestID, "CHANNEL_UNSUPPORTED_MESSAGE", "图片格式不支持（仅 JPEG/PNG/GIF/WebP）。")
+	}
+	username, appPassword, err := p.credentials(site)
+	if err != nil {
+		return p.fail(requestID, "SITE_CREDENTIALS_INVALID", friendlyError("SITE_CREDENTIALS_INVALID"))
+	}
+	client, err := p.factory(site.URL, username, appPassword, site.RouteSecret)
+	if err != nil {
+		code := errorCodeOf(err, "SITE_SSRF_BLOCKED")
+		return p.fail(requestID, code, friendlyError(code))
+	}
+	writeCtx, cancel := context.WithTimeout(ctx, time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
+	defer cancel()
+	media, err := client.UploadMedia(writeCtx, wpclient.UploadMediaParams{
+		Filename: "wechat-" + requestID + ext, MimeType: mime, DataBase64: string(data),
+	}, "wechat-image-"+requestID)
+	if err != nil {
+		code := errorCodeOf(err, "SITE_UNREACHABLE")
+		return p.fail(requestID, code, friendlyError(code))
+	}
+	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "media.uploaded", &[]string{"media"}[0], nil,
+		fmt.Sprintf(`{"media_id":%d,"mime":%q}`, media.ID, media.MimeType))
+	return Reply{RequestID: requestID, Segments: splitSegments(fmt.Sprintf(
+		"图片已上传到媒体库（ID %d）：\n%s\n\n可回复「创建文章 标题|<img src=\"%s\">」把图片插入草稿。",
+		media.ID, media.URL, media.URL))}
+}
+
+func (p *Processor) handleInboundVoice(ctx context.Context, data []byte, site store.Site, principal store.Principal, requestID string) Reply {
+	if p.sttClient == nil {
+		return p.fail(requestID, "AI_DISABLED", "语音转写未启用：请先配置 STT Provider。")
+	}
+	if !p.aiEnabled() {
+		return p.fail(requestID, "AI_DISABLED", "语音成文需要启用 AI（转写 + 润色）。")
+	}
+	text, err := p.sttClient.Transcribe(ctx, data, "wechat-"+requestID+".m4a")
+	if err != nil {
+		p.logger.Warn("voice transcribe failed", "event", "voice.transcribe_failed", "request_id", requestID, "error", err)
+		return p.fail(requestID, "AI_UPSTREAM_ERROR", "语音转写失败，请重发或改用文字。")
+	}
+	title, content, err := p.polishTranscript(ctx, text)
+	if err != nil {
+		return p.fail(requestID, "AI_UPSTREAM_ERROR", "润色失败："+err.Error())
+	}
+	return p.proposeVoiceDraft(ctx, title, content, site, principal, requestID)
+}

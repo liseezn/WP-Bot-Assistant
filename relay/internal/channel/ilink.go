@@ -372,6 +372,9 @@ func ilinkEventFromMessage(msg *ilink.Message) (string, map[string]any, bool) {
 			if item.Image != nil {
 				return EventMessageImage, map[string]any{
 					"media_ref": truncateRef(ilinkMediaRef(item.Image.Media, item.Image.URL), 256),
+					"full_url":  mediaFullURL(item.Image.Media),
+					"aes_key":   mediaAESKey(item.Image.Media),
+					"aeskey":    item.Image.AESKey,
 					"width":     item.Image.ThumbWidth,
 					"height":    item.Image.ThumbHeight,
 				}, true
@@ -380,6 +383,8 @@ func ilinkEventFromMessage(msg *ilink.Message) (string, map[string]any, bool) {
 			if item.Voice != nil {
 				return EventMessageVoice, map[string]any{
 					"media_ref":   truncateRef(ilinkMediaRef(item.Voice.Media, ""), 256),
+					"full_url":    mediaFullURL(item.Voice.Media),
+					"aes_key":     mediaAESKey(item.Voice.Media),
 					"duration_ms": item.Voice.PlaytimeMs,
 					"encode_type": int(item.Voice.EncodeType),
 				}, true
@@ -388,6 +393,8 @@ func ilinkEventFromMessage(msg *ilink.Message) (string, map[string]any, bool) {
 			if item.File != nil {
 				return EventMessageFile, map[string]any{
 					"media_ref":  truncateRef(ilinkMediaRef(item.File.Media, ""), 256),
+					"full_url":   mediaFullURL(item.File.Media),
+					"aes_key":    mediaAESKey(item.File.Media),
 					"file_name":  truncateRef(item.File.FileName, 128),
 					"size_bytes": item.File.Size,
 				}, true
@@ -408,6 +415,20 @@ func ilinkMediaRef(media *ilink.CDNMedia, fallbackURL string) string {
 		return media.EncryptQueryParam
 	}
 	return fallbackURL
+}
+
+func mediaFullURL(media *ilink.CDNMedia) string {
+	if media == nil {
+		return ""
+	}
+	return media.FullURL
+}
+
+func mediaAESKey(media *ilink.CDNMedia) string {
+	if media == nil {
+		return ""
+	}
+	return media.AESKey
 }
 
 // sessionEnvelope 构造会话事件（无消息 ID）。

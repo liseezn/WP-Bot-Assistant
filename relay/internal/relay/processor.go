@@ -182,6 +182,8 @@ func (p *Processor) process(
 		return p.handleVoiceDraft(ctx, cmd, site, principal, requestID)
 	case cmdShuoshuo:
 		return p.handleShuoshuo(ctx, cmd, site, principal, requestID)
+	case cmdCreatePost:
+		return p.handleCreatePost(ctx, cmd, site, principal, requestID)
 	case cmdConfirm:
 		return p.handleConfirm(ctx, cmd, site, principal, requestID)
 	case cmdCancel:

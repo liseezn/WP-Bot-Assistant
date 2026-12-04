@@ -165,7 +165,7 @@ func TestBridgeUnsupportedMessage(t *testing.T) {
 	envelope := channel.Envelope{
 		EventID:           "evt_image",
 		SchemaVersion:     channel.SchemaVersion,
-		EventType:         channel.EventMessageImage,
+		EventType:         channel.EventMessageUnknown,
 		ChannelAccountID:  ChannelAccountDefault,
 		ExternalUserID:    &user,
 		ExternalMessageID: &message,
