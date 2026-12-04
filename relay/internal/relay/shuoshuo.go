@@ -66,10 +66,13 @@ func (p *Processor) handleShuoshuo(
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "shuoshuo.created", &[]string{targetTypePost}[0], nil,
 		fmt.Sprintf(`{"post_id":%d,"type":%q}`, post.ID, post.Type))
 
-	return Reply{
-		RequestID: requestID,
-		Segments: splitSegments(fmt.Sprintf(
-			"说说草稿已创建（ID %d，站点：%s）。\n回复「发布 %d」发布，或「删除 %d」丢弃。",
-			post.ID, siteLine(site.Name), post.ID, post.ID)),
+	lines := []string{fmt.Sprintf("说说草稿已创建（ID %d）", post.ID), "站点：" + siteLine(site.Name)}
+	if post.EditLink != "" {
+		lines = append(lines, "编辑："+post.EditLink)
 	}
+	lines = append(lines,
+		fmt.Sprintf("发布：发布 %d", post.ID),
+		fmt.Sprintf("查看：文章 %d", post.ID),
+	)
+	return Reply{RequestID: requestID, Segments: splitSegments(strings.Join(lines, "\n"))}
 }

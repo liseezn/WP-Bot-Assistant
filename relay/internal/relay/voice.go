@@ -67,6 +67,13 @@ func (p *Processor) handleVoiceDraft(
 		return p.fail(requestID, "AI_UPSTREAM_ERROR", "润色失败："+err.Error())
 	}
 
+	return p.proposeVoiceDraft(ctx, title, content, site, principal, requestID)
+}
+
+// proposeVoiceDraft 把润色后的标题/正文转换为待确认的草稿创建。
+func (p *Processor) proposeVoiceDraft(
+	ctx context.Context, title, content string, site store.Site, principal store.Principal, requestID string,
+) Reply {
 	payloadJSON, _ := json.Marshal(map[string]any{
 		"type": "post", "title": title, "content": content,
 	})

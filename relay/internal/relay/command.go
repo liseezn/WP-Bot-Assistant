@@ -28,6 +28,7 @@ const (
 	cmdTranscribe
 	cmdVoiceDraft
 	cmdShuoshuo
+	cmdCreatePost
 	cmdNewChat
 	cmdComments
 	cmdComment
@@ -98,6 +99,16 @@ func parseCommand(text string) command {
 	}
 	if strings.HasPrefix(lower, "说说 ") {
 		return command{kind: cmdShuoshuo, content: strings.TrimSpace(normalized[len("说说 "):])}
+	}
+	for _, prefix := range []string{"说说草稿 ", "创建说说 "} {
+		if strings.HasPrefix(lower, prefix) {
+			return command{kind: cmdShuoshuo, content: strings.TrimSpace(normalized[len(prefix):])}
+		}
+	}
+	for _, prefix := range []string{"创建文章 ", "新建文章 ", "写文章 "} {
+		if strings.HasPrefix(lower, prefix) {
+			return command{kind: cmdCreatePost, content: strings.TrimSpace(normalized[len(prefix):])}
+		}
 	}
 	for _, exact := range []string{"新对话", "清除上下文", "重置对话", "new chat", "reset"} {
 		if lower == exact {
