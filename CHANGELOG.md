@@ -9,6 +9,18 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.38 — 2026-12-05
+
+### Fixed — 管理台登录后白屏（生产级改造）
+
+- **根因**：`Icon` 组件按 `[tag, attrs]` 解析 Lucide 图标，而 Lucide 实际结构是 `[tag, attrs, children]`，导致 React 渲染抛出 minified #130（element type invalid）→ 无错误边界 → 整页白屏。
+- 修正图标解析（兼容两种结构），并加 **ErrorBoundary + 全局 error 兜底**：出错显示错误信息而不是白屏。
+- **生产级构建**：JSX 在构建期预编译为 `static/admin_app.js`，运行时不再加载 Babel（-2.8MB）也不依赖 `unsafe-eval`；CSP 收紧为 `script-src 'self'`。
+- 新增 `scripts/build-admin.sh`（改动前端时重新编译）；已用 jsdom 冒烟测试 11 个页面 + 登录页，全部渲染正常。
+- 测试：Go 377、插件 66。
+
+
+
 ## 0.0.37 — 2026-12-05
 
 ### Changed — token/上下文可设 0 不限制 + 管理台静态资源本地化
