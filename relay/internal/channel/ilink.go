@@ -187,21 +187,37 @@ func (a *IlinkAdapter) Run(ctx context.Context, handler Handler) error {
 //
 // lib-x/ilink 的 Client.Send 只检查 ret，把 ret=0 当成功；但 iLink 协议真正的
 // 送达标志是响应里有 message_id。这里自行构造请求，缺失 message_id 判为未送达。
+// Send 投递回复：iLink 协议要求“出站单条 item 一条消息”，
+// 多分段回复逐条发送（每请求只带 1 个 item），任何一条失败即返回失败。
 func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 	if err := reply.Validate(); err != nil {
 		return Failed(CodeMessageInvalid, 0), nil
 	}
-
-	items := make([]map[string]any, 0, len(reply.Segments))
+	delivered := 0
 	for _, segment := range reply.Segments {
-		items = append(items, map[string]any{
-			"type":      1,
-			"text_item": map[string]any{"text": segment.Text},
-		})
+		result, err := a.sendSegment(ctx, reply, segment)
+		if err != nil {
+			if ctx.Err() != nil {
+				code := CodeSendFailed
+				return Result{Result: OutcomeUnknown, ErrorCode: &code, DeliveredSegments: delivered}, nil
+			}
+			return Failed(CodeSendFailed, delivered), nil
+		}
+		if result.Result != OutcomeSent {
+			result.DeliveredSegments = delivered
+			return result, nil
+		}
+		delivered++
 	}
-	// 按 iLink 协议：msg 带 from_user_id（bot 外发为空）、client_id（出站唯一）、
-	// message_type=2（BOT）、message_state=2（FINISH）、context_token、item_list；
-	// 顶层带 base_info.channel_version（与 getupdates 一致，缺失会被判 invalid arguments）。
+	return Sent(""), nil
+}
+
+// sendSegment 发送单条文本 item 的 sendmessage 请求。
+//
+// 按 iLink 协议：msg 带 from_user_id（bot 外发为空）、client_id（出站唯一）、
+// message_type=2（BOT）、message_state=2（FINISH）、context_token、单条 item_list；
+// 顶层带 base_info（channel_version + bot_agent，官方客户端始终携带）。
+func (a *IlinkAdapter) sendSegment(ctx context.Context, reply Reply, segment Segment) (Result, error) {
 	body, err := json.Marshal(map[string]any{
 		"msg": map[string]any{
 			"from_user_id":  "",
@@ -210,7 +226,12 @@ func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 			"message_type":  2,
 			"message_state": 2,
 			"context_token": reply.ConversationRef,
-			"item_list":     items,
+			"item_list": []map[string]any{
+				{
+					"type":      1,
+					"text_item": map[string]any{"text": segment.Text},
+				},
+			},
 		},
 		"base_info": map[string]string{
 			"channel_version": ilinkChannelVersion,
@@ -237,15 +258,7 @@ func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 
 	resp, err := a.http.Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			code := CodeSendFailed
-			return Result{Result: OutcomeUnknown, ErrorCode: &code}, nil
-		}
-		a.logger.Warn("ilink: send failed",
-			"event", "channel.send_failed", "request_id", reply.RequestID,
-			"error_code", CodeSendFailed, "error", err,
-		)
-		return Failed(CodeSendFailed, 0), nil
+		return Failed(CodeSendFailed, 0), err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
