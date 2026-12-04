@@ -95,10 +95,10 @@ const (
 	MaxIlinkReconnectBackoffMS = 600000
 	MinAITimeoutMS             = 1000
 	MaxAITimeoutMS             = 120000
-	MinAIMaxOutputTokens       = 128
-	MaxAIMaxOutputTokens       = 8192
-	MinAIContextTurns          = 1
-	MaxAIContextTurns          = 50
+	MinAIMaxOutputTokens       = 0 // 0 = 不限制（不下发 max_tokens）
+	MaxAIMaxOutputTokens       = 1000000
+	MinAIContextTurns          = 0 // 0 = 不限制
+	MaxAIContextTurns          = 10000
 
 	// encryptionKeyBytes 是 AES-256 密钥的字节长度。
 	encryptionKeyBytes = 32

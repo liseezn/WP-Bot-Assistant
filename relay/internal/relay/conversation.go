@@ -38,7 +38,7 @@ func (c *conversationStore) Append(userID int64, user, assistant string, maxTurn
 	if user == "" && assistant == "" {
 		return
 	}
-	if maxTurns <= 0 {
+	if maxTurns < 0 {
 		maxTurns = defaultConversationTurns
 	}
 	c.mu.Lock()
@@ -46,9 +46,11 @@ func (c *conversationStore) Append(userID int64, user, assistant string, maxTurn
 	turns := c.turns[userID]
 	turns = append(turns, ai.Message{Role: "user", Content: user})
 	turns = append(turns, ai.Message{Role: "assistant", Content: assistant})
-	max := maxTurns * 2
-	if len(turns) > max {
-		turns = turns[len(turns)-max:]
+	if maxTurns > 0 {
+		max := maxTurns * 2
+		if len(turns) > max {
+			turns = turns[len(turns)-max:]
+		}
 	}
 	c.turns[userID] = turns
 }

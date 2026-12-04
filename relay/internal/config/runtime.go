@@ -91,7 +91,10 @@ func (r Runtime) Validate() error {
 			add("AI_TIMEOUT_MS 必须在 %d..%d", MinAITimeoutMS, MaxAITimeoutMS)
 		}
 		if r.AIMaxOutputTokens < MinAIMaxOutputTokens || r.AIMaxOutputTokens > MaxAIMaxOutputTokens {
-			add("AI_MAX_OUTPUT_TOKENS 必须在 %d..%d", MinAIMaxOutputTokens, MaxAIMaxOutputTokens)
+			add("AI_MAX_OUTPUT_TOKENS 必须在 %d..%d（0 表示不限制）", MinAIMaxOutputTokens, MaxAIMaxOutputTokens)
+		}
+		if r.AIContextTurns < MinAIContextTurns || r.AIContextTurns > MaxAIContextTurns {
+			add("AI_CONTEXT_TURNS 必须在 %d..%d（0 表示不限制）", MinAIContextTurns, MaxAIContextTurns)
 		}
 	}
 	if r.RateLimitPerMinute < MinRateLimitPerMinute || r.RateLimitPerMinute > MaxRateLimitPerMinute {

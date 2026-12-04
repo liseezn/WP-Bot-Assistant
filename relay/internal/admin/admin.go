@@ -7,12 +7,13 @@ package admin
 import (
 	"context"
 	"crypto/rand"
-	_ "embed"
+	"embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -154,6 +155,9 @@ func New(opts Options) (*Handler, error) {
 //go:embed admin_page.html
 var adminPage string
 
+//go:embed static
+var staticFS embed.FS
+
 // Handler 返回挂载在 /admin 下的处理器。
 func (h *Handler) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -185,18 +189,22 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/api/timings", h.handleTimings)
 	mux.HandleFunc("GET /admin/api/logs", h.handleLogs)
 	mux.HandleFunc("POST /admin/api/ai/test", h.handleAITest)
+	staticRoot, err := fs.Sub(staticFS, "static")
+	if err == nil {
+		mux.Handle("GET /admin/static/", http.StripPrefix("/admin/static/", http.FileServer(http.FS(staticRoot))))
+	}
 	return mux
 }
 
 func (h *Handler) handlePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	// 管理台单文件 React 版本从 jsdelivr 加载 React/ReactDOM/Lucide/Babel，
-	// Babel Standalone 需要 unsafe-eval；其余仍保持最小权限。
+	// 管理台单文件 React 版本：React/ReactDOM/Lucide/Babel 由本进程 /admin/static/ 提供，
+	// 不依赖外网 CDN；Babel Standalone 需要 unsafe-eval，其余保持最小权限。
 	w.Header().Set("Content-Security-Policy",
-		"default-src 'none'; style-src 'unsafe-inline' https://fastly.jsdelivr.net; "+
-			"script-src 'unsafe-inline' 'unsafe-eval' https://fastly.jsdelivr.net; "+
-			"font-src 'self' https://fastly.jsdelivr.net data:; img-src 'self' https: data:; "+
+		"default-src 'none'; style-src 'self' 'unsafe-inline'; "+
+			"script-src 'self' 'unsafe-inline' 'unsafe-eval'; "+
+			"font-src 'self' data:; img-src 'self' https: data:; "+
 			"connect-src 'self'; frame-ancestors 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")

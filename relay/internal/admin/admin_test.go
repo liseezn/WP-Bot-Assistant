@@ -702,6 +702,16 @@ func TestUsersPrincipalsTaskRetryAPI(t *testing.T) {
 	}
 }
 
+func TestAdminStaticAssets(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	for _, name := range []string{"react.production.min.js", "react-dom.production.min.js", "lucide.min.js", "babel.min.js"} {
+		response, _ := f.request(t, http.MethodGet, "/admin/static/"+name, nil, "", "")
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("GET /admin/static/%s = %d", name, response.StatusCode)
+		}
+	}
+}
+
 func TestLogsAPI(t *testing.T) {
 	f := newAdminFixture(t, "test-password-123")
 	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",

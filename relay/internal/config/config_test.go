@@ -346,7 +346,7 @@ func TestLoadAIOrchestration(t *testing.T) {
 		{name: "timeout out of range", env: aiEnv(map[string]string{"AI_TIMEOUT_MS": "10"}), wantVar: "AI_TIMEOUT_MS"},
 		{
 			name:    "output tokens out of range",
-			env:     aiEnv(map[string]string{"AI_MAX_OUTPUT_TOKENS": "1"}),
+			env:     aiEnv(map[string]string{"AI_MAX_OUTPUT_TOKENS": "-1"}),
 			wantVar: "AI_MAX_OUTPUT_TOKENS",
 		},
 		{name: "invalid bool", env: aiEnv(map[string]string{"AI_ENABLED": "yes"}), wantVar: "AI_ENABLED"},
