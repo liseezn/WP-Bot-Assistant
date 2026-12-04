@@ -199,11 +199,11 @@ func (h *Handler) Handler() http.Handler {
 func (h *Handler) handlePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	// 管理台单文件 React 版本：React/ReactDOM/Lucide/Babel 由本进程 /admin/static/ 提供，
-	// 不依赖外网 CDN；Babel Standalone 需要 unsafe-eval，其余保持最小权限。
+	// 管理台为预编译单页（JSX 在构建期编译）：React/ReactDOM/Lucide/应用脚本
+	// 一律由本进程 /admin/static/ 提供，不依赖外网 CDN，也不需要 unsafe-eval。
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'none'; style-src 'self' 'unsafe-inline'; "+
-			"script-src 'self' 'unsafe-inline' 'unsafe-eval'; "+
+			"script-src 'self'; "+
 			"font-src 'self' data:; img-src 'self' https: data:; "+
 			"connect-src 'self'; frame-ancestors 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
