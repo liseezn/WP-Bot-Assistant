@@ -318,8 +318,12 @@ func renderUpdatedPost(name string, post wpclient.Post, fields string) string {
 
 // renderCreatedDraft 渲染草稿创建结果，必须给出后台编辑入口。
 func renderCreatedDraft(name string, post wpclient.Post) string {
+	head := "草稿已创建"
+	if title := strings.TrimSpace(post.Title); title != "" {
+		head = fmt.Sprintf("草稿已创建：《%s》", truncateRunes(title, 60))
+	}
 	lines := []string{
-		fmt.Sprintf("草稿已创建：《%s》", truncateRunes(post.Title, 60)),
+		head,
 		fmt.Sprintf("ID：%d", post.ID),
 		fmt.Sprintf("站点：%s", siteLine(name)),
 	}

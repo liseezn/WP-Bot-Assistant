@@ -146,7 +146,7 @@ final class Posts_Controller extends Rest_Controller {
 		if ( null === $post_type ) {
 			return $this->invalid_param( $context, 'type' );
 		}
-		if ( empty( $post_type->show_in_rest ) ) {
+		if ( ! Capabilities::is_supported_post_type( $post_type ) ) {
 			return Error::make( 'WP_NOT_SUPPORTED', $context->request_id(), array( 'field' => 'type' ) );
 		}
 
@@ -324,7 +324,7 @@ final class Posts_Controller extends Rest_Controller {
 			return Error::make( 'WP_OBJECT_NOT_FOUND', $context->request_id(), array( 'post_id' => $post_id ) );
 		}
 
-		if ( null === $post_type || empty( $post_type->show_in_rest ) ) {
+		if ( ! Capabilities::is_supported_post_type( $post_type ) ) {
 			return Error::make( 'WP_NOT_SUPPORTED', $context->request_id(), array( 'field' => 'type' ) );
 		}
 
@@ -467,7 +467,7 @@ final class Posts_Controller extends Rest_Controller {
 		}
 
 		$post_type = Capabilities::post_type( (string) $post->post_type );
-		if ( null === $post_type || empty( $post_type->show_in_rest ) ) {
+		if ( ! Capabilities::is_supported_post_type( $post_type ) ) {
 			return Error::make( 'WP_NOT_SUPPORTED', $context->request_id(), array( 'field' => 'type' ) );
 		}
 
@@ -776,7 +776,7 @@ final class Posts_Controller extends Rest_Controller {
 		}
 
 		$post_type = Capabilities::post_type( (string) $post->post_type );
-		if ( null === $post_type || empty( $post_type->show_in_rest ) ) {
+		if ( ! Capabilities::is_supported_post_type( $post_type ) ) {
 			return Error::make( 'WP_NOT_SUPPORTED', $context->request_id(), array( 'field' => 'type' ) );
 		}
 

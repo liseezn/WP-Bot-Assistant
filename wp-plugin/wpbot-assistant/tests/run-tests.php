@@ -2865,6 +2865,23 @@ wpbot_test(
 	}
 );
 
+wpbot_test(
+	'T66 public post type (shuoshuo) can be read and updated',
+	static function () {
+		wpbot_editor_session();
+		list( $request, $result ) = wpbot_call_create(
+			array( 'type' => 'shuoshuo', 'content' => '<p>说说正文</p>' ),
+			array( 'Idempotency-Key' => 't66-create' )
+		);
+		list( , $body ) = wpbot_assert_success( $result, $request, 201 );
+		$id = (int) $body['id'];
+
+		list( $detailRequest, $detailResult ) = wpbot_call_detail( $id );
+		list( , $detail ) = wpbot_assert_success( $detailResult, $detailRequest, 200 );
+		wpbot_assert_same( 'shuoshuo', $detail['type'], 'detail type' );
+	}
+);
+
 /* -------------------------------------------------------------------------
  * Runner
  * ---------------------------------------------------------------------- */

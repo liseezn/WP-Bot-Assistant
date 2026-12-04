@@ -72,6 +72,18 @@ final class Capabilities {
 	}
 
 	/**
+	 * 是否是可被 Relay 操作的公开内容类型：show_in_rest 或 public 任一即可。
+	 * Argon 主题的 shuoshuo 说说只声明 public、未开 REST，也需要支持读写。
+	 *
+	 * @param \WP_Post_Type|null $post_type Post type object.
+	 * @return bool
+	 */
+	public static function is_supported_post_type( $post_type ) {
+		return is_object( $post_type )
+			&& ( ! empty( $post_type->show_in_rest ) || ! empty( $post_type->public ) );
+	}
+
+	/**
 	 * Capability required to create content of a given post type.
 	 *
 	 * @param \WP_Post_Type $post_type Post type object.

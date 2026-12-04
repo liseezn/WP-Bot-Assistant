@@ -4,12 +4,19 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/channel"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
 )
+
+// inboundMessageType 把通道事件名映射为 inbound_messages.message_type 的枚举值
+// （text/image/file/voice/unknown）。
+func inboundMessageType(kind string) string {
+	return strings.TrimPrefix(kind, "message.")
+}
 
 // HandleMedia 处理微信原生图片/语音/文件消息：下载解密后上传媒体库或转写为草稿。
 func (p *Processor) HandleMedia(ctx context.Context, in Inbound, kind string, payload map[string]any) Reply {
@@ -26,7 +33,7 @@ func (p *Processor) HandleMedia(ctx context.Context, in Inbound, kind string, pa
 		ChannelAccountID:  account.ID,
 		ExternalMessageID: in.ExternalMessageID,
 		ExternalUserID:    in.ExternalUserID,
-		MessageType:       kind,
+		MessageType:       inboundMessageType(kind),
 		PayloadSHA256:     sha256Hex(fmt.Sprintf("%v", payload)),
 		DedupExpiresAt: p.now().UTC().
 			Add(time.Duration(p.rt().DedupRetentionHours) * time.Hour).
