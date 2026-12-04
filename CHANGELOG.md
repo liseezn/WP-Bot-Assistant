@@ -9,6 +9,25 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.33 — 2026-12-04
+
+### Fixed — AI 自然语言在后台开启后仍不生效
+
+- 根因：`buildAssistant` 用启动时的环境变量 `AI_ENABLED` 判断，后台「配置」热开启 AI 不会构造编排器，自然语言永远回落到固定命令。
+- 修复：只要注入了模型客户端就构造编排器；是否启用改由运行期 `ai.enabled` 在分发层判断，后台开启后立即生效（无需重启）。
+- 保留配置错误校验：环境变量 `AI_ENABLED=true` 但未注入 provider 仍拒绝启动。
+
+### Added — 说说来源标记
+
+- 经微信 Bot 发布的说说（`说说 <内容>` 与 AI `wp_create_shuoshuo`）在正文末尾追加「来自微信BOT」标记（已有则不重复）。
+
+### Changed — 管理台界面重写
+
+- 按用户提供的单文件 React 版本重写 `/admin`：左侧分组导航、暗色控制台风格、移动端自适应。
+- CSP 相应放开 `fastly.jsdelivr.net` 与 `unsafe-eval`（React/Babel/Lucide 由 CDN 加载）；接口契约不变。
+
+
+
 ## 0.0.32 — 2026-12-04
 
 ### Fixed — sendmessage 单请求多 item 导致 invalid arguments（根因）

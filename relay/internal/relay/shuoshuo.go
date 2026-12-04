@@ -10,6 +10,17 @@ import (
 	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
 )
 
+// wechatBotAttribution 是经微信 Bot 发布的说说所带的来源标记（追加到正文末尾）。
+const wechatBotAttribution = "\n\n来自微信BOT"
+
+// withWeChatBotAttribution 在说说正文末尾追加来源标记（已存在则不重复）。
+func withWeChatBotAttribution(content string) string {
+	if strings.Contains(content, "来自微信BOT") {
+		return content
+	}
+	return content + wechatBotAttribution
+}
+
 // handleShuoshuo 处理「说说 <内容>」：把一句话发布为 Argon 主题的说说（shuoshuo 草稿）。
 //
 // 说说先存为草稿（低风险，无需确认），再提示用「发布 <ID>」走既有确认流程公开。
@@ -40,7 +51,7 @@ func (p *Processor) handleShuoshuo(
 	defer cancel()
 	post, err := client.CreatePost(writeCtx, wpclient.CreatePostRequest{
 		Type:    "shuoshuo",
-		Content: content,
+		Content: withWeChatBotAttribution(content),
 	}, "shuoshuo-"+requestID)
 	if err != nil {
 		code := errorCodeOf(err, "SITE_UNREACHABLE")
