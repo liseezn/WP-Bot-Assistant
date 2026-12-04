@@ -59,6 +59,9 @@ type IlinkAdapter struct {
 // defaultIlinkBase 是 lib-x/ilink 的默认 API 基址。
 const defaultIlinkBase = "https://ilinkai.weixin.qq.com"
 
+// ilinkChannelVersion 是 base_info.channel_version，与 lib-x/ilink 的 getupdates 一致。
+const ilinkChannelVersion = "2.0.0"
+
 // NewIlinkAdapter 读取凭据并构造适配器；凭据文件缺失、权限过宽或内容非法都直接失败。
 func NewIlinkAdapter(cfg IlinkConfig) (*IlinkAdapter, error) {
 	token, err := LoadIlinkToken(cfg.CredentialFile)
@@ -104,6 +107,15 @@ func NewIlinkAdapter(cfg IlinkConfig) (*IlinkAdapter, error) {
 }
 
 // Name 实现 Adapter。
+// newClientID 生成出站唯一消息 ID：时间戳 + 随机十六进制（客户端生成，每次调用不同）。
+func newClientID() string {
+	var buffer [8]byte
+	if _, err := rand.Read(buffer[:]); err == nil {
+		return strconv.FormatInt(time.Now().UnixMilli(), 10) + "-" + hex.EncodeToString(buffer[:])
+	}
+	return strconv.FormatInt(time.Now().UnixNano(), 10)
+}
+
 // randomUINHeader 生成防重放头：base64(随机 uint32 十进制串)，每次请求不同。
 func randomUINHeader() string {
 	var buffer [4]byte
@@ -177,18 +189,26 @@ func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 			"text_item": map[string]any{"text": segment.Text},
 		})
 	}
+	// 按 iLink 协议：msg 带 from_user_id（bot 外发为空）、client_id（出站唯一）、
+	// message_type=2（BOT）、message_state=2（FINISH）、context_token、item_list；
+	// 顶层带 base_info.channel_version（与 getupdates 一致，缺失会被判 invalid arguments）。
 	body, err := json.Marshal(map[string]any{
 		"msg": map[string]any{
+			"from_user_id":  "",
 			"to_user_id":    reply.To,
+			"client_id":     newClientID(),
 			"message_type":  2,
 			"message_state": 2,
 			"context_token": reply.ConversationRef,
 			"item_list":     items,
 		},
+		"base_info": map[string]string{"channel_version": ilinkChannelVersion},
 	})
 	if err != nil {
 		return Failed(CodeMessageInvalid, 0), nil
 	}
+	a.logger.Debug("ilink: sendmessage request body",
+		"event", "channel.send_request", "request_id", reply.RequestID, "body", string(body))
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.baseURL+"/ilink/bot/sendmessage", bytes.NewReader(body))
 	if err != nil {

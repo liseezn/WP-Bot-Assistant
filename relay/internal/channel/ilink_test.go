@@ -227,6 +227,15 @@ func TestIlinkAdapterSend(t *testing.T) {
 	if msg["to_user_id"] != "user@im.wechat" || msg["context_token"] != "ctx-token-1" {
 		t.Fatalf("msg = %v", msg)
 	}
+	if msg["from_user_id"] != "" {
+		t.Fatalf("from_user_id = %v", msg["from_user_id"])
+	}
+	if cid, _ := msg["client_id"].(string); cid == "" {
+		t.Fatalf("client_id missing or empty: %v", msg["client_id"])
+	}
+	if base, _ := body["base_info"].(map[string]any); base == nil || base["channel_version"] != "2.0.0" {
+		t.Fatalf("base_info = %v", body["base_info"])
+	}
 	if msg["message_type"] != float64(2) || msg["message_state"] != float64(2) {
 		t.Fatalf("msg type/state = %v/%v", msg["message_type"], msg["message_state"])
 	}
