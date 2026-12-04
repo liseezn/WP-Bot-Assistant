@@ -59,8 +59,16 @@ type IlinkAdapter struct {
 // defaultIlinkBase 是 lib-x/ilink 的默认 API 基址。
 const defaultIlinkBase = "https://ilinkai.weixin.qq.com"
 
-// ilinkChannelVersion 是 base_info.channel_version，与 lib-x/ilink 的 getupdates 一致。
-const ilinkChannelVersion = "2.0.0"
+// ilinkChannelVersion 是 base_info.channel_version，取当前 openclaw-weixin 客户端版本
+// （协议对 sendmessage 校验严格，旧 SDK 的 2.0.0 会被判 invalid arguments）。
+const ilinkChannelVersion = "2.4.6"
+
+// iLink 客户端标识头（docs/ilink-validation.md §1）。iLink-App-ClientVersion 为
+// 0x00MMNNPP 编码（2.4.6 → 0x00020406 → 132102）。
+const (
+	ilinkAppID            = "bot"
+	ilinkAppClientVersion = "132102"
+)
 
 // NewIlinkAdapter 读取凭据并构造适配器；凭据文件缺失、权限过宽或内容非法都直接失败。
 func NewIlinkAdapter(cfg IlinkConfig) (*IlinkAdapter, error) {
@@ -207,8 +215,9 @@ func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 	if err != nil {
 		return Failed(CodeMessageInvalid, 0), nil
 	}
-	a.logger.Debug("ilink: sendmessage request body",
-		"event", "channel.send_request", "request_id", reply.RequestID, "body", string(body))
+	a.logger.Debug("ilink: sendmessage request",
+		"event", "channel.send_request", "request_id", reply.RequestID,
+		"body", string(body), "app_client_version", ilinkAppClientVersion)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.baseURL+"/ilink/bot/sendmessage", bytes.NewReader(body))
 	if err != nil {
@@ -218,6 +227,8 @@ func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 	req.Header.Set("AuthorizationType", "ilink_bot_token")
 	req.Header.Set("Authorization", "Bearer "+a.token.BotToken)
 	req.Header.Set("X-WECHAT-UIN", randomUINHeader())
+	req.Header.Set("iLink-App-Id", ilinkAppID)
+	req.Header.Set("iLink-App-ClientVersion", ilinkAppClientVersion)
 
 	resp, err := a.http.Do(req)
 	if err != nil {
