@@ -233,7 +233,7 @@ func TestIlinkAdapterSend(t *testing.T) {
 	if cid, _ := msg["client_id"].(string); cid == "" {
 		t.Fatalf("client_id missing or empty: %v", msg["client_id"])
 	}
-	if base, _ := body["base_info"].(map[string]any); base == nil || base["channel_version"] != "2.4.6" {
+	if base, _ := body["base_info"].(map[string]any); base == nil || base["channel_version"] != "2.4.6" || base["bot_agent"] == "" {
 		t.Fatalf("base_info = %v", body["base_info"])
 	}
 	if msg["message_type"] != float64(2) || msg["message_state"] != float64(2) {
@@ -517,8 +517,8 @@ func TestIlinkAdapterSendMissingMessageID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Send() error = %v", err)
 	}
-	if result.Result != OutcomeUnknown || result.ErrorCodeOf() != CodeNotDelivered {
-		t.Fatalf("result = %+v, want unknown/CodeNotDelivered", result)
+	if result.Result != OutcomeSent {
+		t.Fatalf("result = %+v, want sent (ret=0 即成功，官方响应无 message_id)", result)
 	}
 }
 

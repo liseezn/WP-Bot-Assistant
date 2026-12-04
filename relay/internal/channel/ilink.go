@@ -68,6 +68,8 @@ const ilinkChannelVersion = "2.4.6"
 const (
 	ilinkAppID            = "bot"
 	ilinkAppClientVersion = "132102"
+	// ilinkBotAgent 是 base_info.bot_agent（观测标识，Name/Version 形式，官方客户端始终携带）。
+	ilinkBotAgent = "wpbot-relay/0.0.30"
 )
 
 // NewIlinkAdapter 读取凭据并构造适配器；凭据文件缺失、权限过宽或内容非法都直接失败。
@@ -210,7 +212,10 @@ func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 			"context_token": reply.ConversationRef,
 			"item_list":     items,
 		},
-		"base_info": map[string]string{"channel_version": ilinkChannelVersion},
+		"base_info": map[string]string{
+			"channel_version": ilinkChannelVersion,
+			"bot_agent":       ilinkBotAgent,
+		},
 	})
 	if err != nil {
 		return Failed(CodeMessageInvalid, 0), nil
@@ -269,15 +274,10 @@ func (a *IlinkAdapter) Send(ctx context.Context, reply Reply) (Result, error) {
 		)
 		return Failed(failureCode, 0), nil
 	}
-	if strings.TrimSpace(parsed.MessageID) == "" {
-		// ret=0 只是 ack，不代表客户端已渲染；无 message_id 时按“已发出但无法确认”处理，不重试。
-		a.logger.Warn("ilink: sendmessage acked without message_id",
-			"event", "channel.send_unknown", "request_id", reply.RequestID,
-			"error_code", CodeNotDelivered, "to", reply.To,
-		)
-		code := CodeNotDelivered
-		return Result{Result: OutcomeUnknown, ErrorCode: &code}, nil
-	}
+	// 官方协议：sendmessage 成功响应为 {"ret":0,"errmsg":""}，不含 message_id。
+	// ret=0 即视为送达（Sent）。
+	a.logger.Debug("ilink: sendmessage accepted",
+		"event", "channel.sent", "request_id", reply.RequestID, "ret", parsed.Ret)
 	return Sent(parsed.MessageID), nil
 }
 
