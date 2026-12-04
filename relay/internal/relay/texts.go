@@ -14,35 +14,33 @@ const timeFormat = "2006-01-02T15:04:05.000Z"
 // helpText 是固定命令说明。Phase 2 没有 AI，用户看到的就是这张命令表。
 func helpText() string {
 	return strings.Join([]string{
-		"支持的命令：",
-		"站点 — 查看站点连接与版本",
-		"站点列表 — 列出可用站点",
-		"站点事件 — 查看当前站点最近事件",
-		"转写 <音频URL> — 语音转文字",
-		"语音成文 <音频URL> — 转写润色后存为草稿（需确认）",
-		"上传媒体 <图片URL> — 上传图片到媒体库（需确认）",
-		"创建文章 <标题>|<正文> — 创建文章草稿（返回 ID，再「发布 <ID>」）",
-		"说说 <内容> — 发布一句话说说（先存草稿，再「发布 <ID>」）",
-		"说说草稿 <内容> — 创建说说草稿",
-		"新对话 — 清除 AI 对话上下文",
-		"切换站点 <ID> — 切换默认站点",
-		"草稿 — 列出最近 5 篇草稿",
-		"文章 <ID> — 查看文章摘要",
-		"能力 — 查看当前账号权限",
-		"发布 <ID> — 发起发布确认（高风险动作）",
-		"定时发布 <ID> <时间> — 定时发布（站点时区，YYYY-MM-DD HH:MM，需确认）",
-		"删除 <ID> — 发起移入回收站确认（高风险动作）",
-		"待审评论 — 列出待审核评论",
-		"评论 <ID> — 查看评论详情",
-		"批准 <ID> — 发起批准评论确认",
-		"垃圾 <ID> — 发起标记垃圾评论确认",
-		"删除评论 <ID> — 发起删除评论确认",
-		"确认 <确认码> — 执行待确认操作",
-		"取消 <确认码> — 放弃待确认操作",
-		"绑定 — 查看绑定说明；绑定 <码> — 用一次性绑定码关联账号",
-		"解绑 — 撤销当前微信的访问权限",
-		"帮助 — 显示本说明",
+		"支持的命令（两字即用；AI 开启时也可以直接说话）：",
+		"说说 内容 ｜ 新建 标题|正文 ｜ 更新 ID|正文",
+		"发布 ID ｜ 定时 ID 时间 ｜ 删除 ID",
+		"文章 [ID] ｜ 草稿 [页] ｜ 站点 ｜ 评论 [ID]",
+		"确认 码 ｜ 取消 码 ｜ 绑定/解绑 码 ｜ 帮助 分组",
+		"分组：站点 / 文章 / 说说 / 评论 / 媒体 / 账号",
 	}, "\n")
+}
+
+// helpGroup 返回某一分组的命令明细；未知分组提示可用分组。
+func helpGroup(group string) string {
+	group = strings.TrimSpace(group)
+	groups := map[string][]string{
+		"站点": {"站点 — 站点信息", "站点列表 — 可用站点", "切换 <ID> — 切换默认站点", "事件 — 最近站点事件"},
+		"文章": {"文章 [ID] — 列表 / 详情", "新建 <标题>|<正文> — 建草稿", "更新 <ID>|<正文> — 改草稿正文",
+			"发布 <ID> — 发布（确认）", "定时 <ID> <时间> — 定时发布（确认）", "删除 <ID> — 回收站（确认）", "草稿 [页] — 最近草稿"},
+		"说说": {"说说 <内容> — 建说说草稿", "说说草稿 <内容> — 同上", "发布 <ID> — 发布"},
+		"评论": {"待审 — 待审核评论", "评论 <ID> — 详情", "批准 <ID> — 批准（确认）", "垃圾 <ID> — 标记垃圾（确认）", "删除评论 <ID> — 删除（确认）"},
+		"媒体": {"上传 <URL> — 上传图片（确认）", "转写 <URL> — 语音转文字", "语音 <URL> — 转写润色成草稿",
+			"提示：微信直接发图片/语音即可，无需 URL"},
+		"账号": {"绑定 — 绑定说明", "绑定 <码> — 关联账号", "解绑 — 撤销访问", "能力 — 查看权限", "新对话 — 清除 AI 上下文"},
+	}
+	lines, ok := groups[group]
+	if !ok {
+		return "可用分组：站点 / 文章 / 说说 / 评论 / 媒体 / 账号\n例如：帮助 文章"
+	}
+	return strings.Join(lines, "\n")
 }
 
 // helpTextWithAI 在固定命令之上补充自然语言用法；只有 AI 编排启用时才展示。
@@ -232,6 +230,19 @@ func eventLabel(eventType string) string {
 	default:
 		return eventType + "："
 	}
+}
+
+// renderPostList 渲染最近文章列表（每行：ID 状态 标题）。
+func renderPostList(name string, list wpclient.PostList) string {
+	if len(list.Items) == 0 {
+		return fmt.Sprintf("%s当前没有文章。", siteLine(name))
+	}
+	lines := []string{fmt.Sprintf("%s最近文章（共 %d 篇）：", siteLine(name), list.Pagination.Total)}
+	for _, item := range list.Items {
+		lines = append(lines, fmt.Sprintf("%d %s %s",
+			item.ID, statusLabel(item.Status), truncateRunes(item.Title, 60)))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func renderDrafts(name string, list wpclient.PostList) string {

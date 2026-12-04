@@ -29,6 +29,8 @@ const (
 	cmdVoiceDraft
 	cmdShuoshuo
 	cmdCreatePost
+	cmdUpdatePost
+	cmdListPosts
 	cmdNewChat
 	cmdComments
 	cmdComment
@@ -45,9 +47,11 @@ type command struct {
 	postID      int64
 	commentID   int64
 	siteID      int64
+	page        int
 	scheduleRaw string
 	mediaURL    string
 	content     string
+	group       string
 	code        string
 	hasCode     bool
 }
@@ -64,25 +68,63 @@ func parseCommand(text string) command {
 	case "站点", "站点信息", "site":
 		return command{kind: cmdSite}
 	case "草稿", "草稿列表", "列出草稿", "drafts":
-		return command{kind: cmdDrafts}
+		return command{kind: cmdDrafts, page: 1}
 	case "站点列表", "列出站点", "sites":
 		return command{kind: cmdSites}
 	case "站点事件", "最新事件", "事件", "events":
 		return command{kind: cmdSiteEvents}
+	case "文章", "文章列表", "最近文章", "posts":
+		return command{kind: cmdListPosts, page: 1}
 	case "能力", "权限", "capabilities":
 		return command{kind: cmdCapabilities}
 	}
 
+	for _, prefix := range []string{"草稿 ", "drafts "} {
+		if strings.HasPrefix(lower, prefix) {
+			rest := strings.TrimSpace(normalized[len(prefix):])
+			page, err := strconv.Atoi(rest)
+			if err != nil || page <= 0 {
+				page = 1
+			}
+			return command{kind: cmdDrafts, page: page}
+		}
+	}
+	for _, prefix := range []string{"帮助 ", "help "} {
+		if strings.HasPrefix(lower, prefix) {
+			return command{kind: cmdHelp, group: strings.TrimSpace(normalized[len(prefix):])}
+		}
+	}
 	if id, ok := parseTrailingID(lower, "文章", "post"); ok {
 		return command{kind: cmdPost, postID: id}
 	}
-	if id, ok := parseTrailingID(lower, "切换站点", "使用站点", "switch"); ok {
+	if id, ok := parseTrailingID(lower, "切换站点", "使用站点", "切换", "switch"); ok {
 		return command{kind: cmdSwitchSite, siteID: id}
 	}
-	if postID, schedule, ok := parseScheduledPublish(normalized, "定时发布", "schedule"); ok {
+	if postID, schedule, ok := parseScheduledPublish(normalized, "定时发布", "定时", "schedule"); ok {
 		return command{kind: cmdSchedulePublish, postID: postID, scheduleRaw: schedule}
 	}
-	for _, prefix := range []string{"上传媒体 ", "上传图片 ", "upload "} {
+	for _, prefix := range []string{"更新 ", "修改 "} {
+		if strings.HasPrefix(lower, prefix) {
+			rest := strings.TrimSpace(normalized[len(prefix):])
+			parts := strings.SplitN(rest, "|", 2)
+			idText := strings.TrimSpace(strings.TrimPrefix(parts[0], "#"))
+			id, err := strconv.ParseInt(idText, 10, 64)
+			if err != nil || id <= 0 {
+				return command{kind: cmdWriteBlocked}
+			}
+			content := ""
+			if len(parts) == 2 {
+				content = strings.TrimSpace(parts[1])
+			}
+			return command{kind: cmdUpdatePost, postID: id, content: content}
+		}
+	}
+	for _, prefix := range []string{"新建 ", "创建文章 ", "新建文章 ", "写文章 "} {
+		if strings.HasPrefix(lower, prefix) {
+			return command{kind: cmdCreatePost, content: strings.TrimSpace(normalized[len(prefix):])}
+		}
+	}
+	for _, prefix := range []string{"上传媒体 ", "上传图片 ", "上传 ", "upload "} {
 		if strings.HasPrefix(lower, prefix) {
 			return command{kind: cmdUploadMedia, mediaURL: strings.TrimSpace(normalized[len(prefix):])}
 		}
@@ -103,11 +145,6 @@ func parseCommand(text string) command {
 	for _, prefix := range []string{"说说草稿 ", "创建说说 "} {
 		if strings.HasPrefix(lower, prefix) {
 			return command{kind: cmdShuoshuo, content: strings.TrimSpace(normalized[len(prefix):])}
-		}
-	}
-	for _, prefix := range []string{"创建文章 ", "新建文章 ", "写文章 "} {
-		if strings.HasPrefix(lower, prefix) {
-			return command{kind: cmdCreatePost, content: strings.TrimSpace(normalized[len(prefix):])}
 		}
 	}
 	for _, exact := range []string{"新对话", "清除上下文", "重置对话", "new chat", "reset"} {
@@ -148,7 +185,7 @@ func parseCommand(text string) command {
 	if id, ok := parseTrailingID(lower, "评论", "comment"); ok {
 		return command{kind: cmdComment, commentID: id}
 	}
-	for _, name := range []string{"待审评论", "评论列表", "comments"} {
+	for _, name := range []string{"待审评论", "待审", "评论列表", "comments"} {
 		if lower == name {
 			return command{kind: cmdComments}
 		}
