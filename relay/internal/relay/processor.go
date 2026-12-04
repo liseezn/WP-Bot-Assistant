@@ -126,7 +126,7 @@ func (p *Processor) process(
 	// AI 只接管固定命令识别不了的文本；AI_ENABLED=false 时保持原有确定性行为。
 	switch cmd.kind {
 	case cmdHelp:
-		if p.aiAssistant() != nil {
+		if p.aiEnabled() {
 			return Reply{RequestID: requestID, Segments: splitSegments(helpTextWithAI())}
 		}
 		return Reply{RequestID: requestID, Segments: splitSegments(helpText())}
@@ -139,11 +139,11 @@ func (p *Processor) process(
 	case cmdNewChat:
 		return p.handleNewChat(ctx, principal, requestID)
 	case cmdWriteBlocked:
-		if p.aiAssistant() == nil {
+		if !p.aiEnabled() {
 			return Reply{RequestID: requestID, Segments: splitSegments(writeBlockedText())}
 		}
 	case cmdUnknown:
-		if p.aiAssistant() == nil {
+		if !p.aiEnabled() {
 			return Reply{RequestID: requestID, Segments: splitSegments("未识别该命令。\n\n" + helpText())}
 		}
 	}
@@ -198,7 +198,7 @@ func (p *Processor) process(
 			len(sites), siteLine(site.Name))
 	}
 
-	if p.aiAssistant() != nil && (cmd.kind == cmdUnknown || cmd.kind == cmdWriteBlocked) {
+	if p.aiEnabled() && (cmd.kind == cmdUnknown || cmd.kind == cmdWriteBlocked) {
 		reply := p.handleNaturalLanguage(ctx, in, site, principal, requestID)
 		if siteNote != "" && len(reply.Segments) > 0 {
 			reply.Segments[len(reply.Segments)-1] += siteNote

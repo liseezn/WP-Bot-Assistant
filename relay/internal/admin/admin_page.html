@@ -3,903 +3,1988 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WP Bot Assistant 管理台</title>
+<title>WP Bot Assistant · Relay 控制台</title>
+<!--
+  WP Bot Assistant 管理台 · 单文件 React 版本
+  依赖（CDN）：React 18 UMD / ReactDOM 18 UMD / Babel Standalone / Lucide 图标
+  后端接口契约与原 admin_page.html 完全一致，可直接替换 relay/internal/admin/admin_page.html
+-->
 <style>
-  :root {
+  :root{
     color-scheme: dark;
-    --bg: #0b1020;
-    --panel: #111a2e;
-    --panel-2: #0f1626;
-    --border: #22304a;
-    --text: #e6edf7;
-    --muted: #8b98ad;
-    --accent: #3b82f6;
-    --accent-2: #2563eb;
-    --green: #22c55e;
-    --red: #f87171;
-    --amber: #fbbf24;
-    --radius: 14px;
+    --bg:#121212;
+    --bg-side:#151515;
+    --panel:#191919;
+    --panel-2:#1d1d1d;
+    --panel-3:#212121;
+    --line:#2b2b2b;
+    --line-soft:#232323;
+    --text:#e9e8e5;
+    --text-2:#b6b5b0;
+    --muted:#83827d;
+    --accent:#4b8bf5;
+    --accent-hover:#3d7ce8;
+    --accent-soft:rgba(75,139,245,.12);
+    --green:#3fb950;
+    --amber:#d9a441;
+    --red:#e5534b;
+    --r:3px;
+    --side-w:226px;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
   }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Noto Sans SC", sans-serif;
-    background: radial-gradient(1200px 600px at 80% -10%, #16213c 0%, var(--bg) 55%);
-    color: var(--text);
-    min-height: 100vh;
-    font-size: 14px;
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+    font-size:13.5px;
+    line-height:1.55;
+    -webkit-font-smoothing:antialiased;
   }
-  a { color: var(--accent); text-decoration: none; }
-  code { background: rgba(59,130,246,.12); border: 1px solid rgba(59,130,246,.25); border-radius: 6px; padding: 1px 6px; font-size: 12px; }
-
-  header.top {
-    position: sticky; top: 0; z-index: 20;
-    display: flex; align-items: center; gap: 16px;
-    padding: 14px 28px;
-    background: rgba(11,16,32,.85);
-    backdrop-filter: blur(10px);
-    border-bottom: 1px solid var(--border);
+  body::after{
+    content:"";position:fixed;inset:0;z-index:9999;pointer-events:none;opacity:.022;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
   }
-  .brand { display: flex; align-items: center; gap: 12px; }
-  .logo {
-    width: 34px; height: 34px; border-radius: 9px;
-    background: linear-gradient(135deg, var(--accent), #7c3aed);
-    display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 16px;
+  a{color:var(--accent);text-decoration:none}
+  code{font-family:var(--mono);font-size:12px;background:#202020;border:1px solid var(--line);border-radius:2px;padding:1px 5px;color:var(--text-2)}
+  ::-webkit-scrollbar{width:9px;height:9px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:#2f2f2f;border-radius:0}
+  ::-webkit-scrollbar-thumb:hover{background:#3b3b3b}
+
+  /* ===== 布局 ===== */
+  .shell{display:grid;grid-template-columns:var(--side-w) minmax(0,1fr);min-height:100vh}
+  .side{
+    position:sticky;top:0;height:100vh;background:var(--bg-side);
+    border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:30;
   }
-  .brand h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; }
-  .brand .sub { font-size: 11px; color: var(--muted); }
-  .spacer { flex: 1; }
-  .session { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); }
-  .session .who { color: var(--text); font-weight: 600; }
-
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 28px 90px; }
-  .hidden { display: none !important; }
-
-  /* login */
-  .login-card { max-width: 400px; margin: 8vh auto 0; }
-  .card {
-    background: var(--panel); border: 1px solid var(--border);
-    border-radius: var(--radius); padding: 26px;
-    box-shadow: 0 12px 34px rgba(0,0,0,.35);
+  .side-head{height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line-soft)}
+  .mark{
+    width:24px;height:24px;flex:none;display:grid;place-items:center;border-radius:2px;
+    background:#1b2b45;border:1px solid #2f4a72;color:#a8c4f0;font-weight:700;font-size:12px;letter-spacing:.5px;
   }
-
-  /* tabs */
-  nav.tabs {
-    display: flex; flex-wrap: wrap; gap: 6px;
-    margin-bottom: 20px; padding: 6px;
-    background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px;
+  .side-head b{font-size:12.5px;font-weight:600;letter-spacing:.2px}
+  .side-head span{display:block;font-size:10px;color:var(--muted);letter-spacing:.12em;text-transform:uppercase}
+  .side-nav{flex:1;overflow-y:auto;padding:14px 10px 20px}
+  .nav-group{margin-bottom:18px}
+  .nav-group-label{font-size:10px;letter-spacing:.13em;text-transform:uppercase;color:#5f5e5a;padding:0 8px 7px}
+  .nav-item{
+    display:flex;align-items:center;gap:9px;width:100%;height:32px;padding:0 9px;margin-bottom:1px;
+    border:0;border-left:2px solid transparent;background:transparent;color:var(--text-2);
+    font-size:12.5px;font-family:inherit;text-align:left;cursor:pointer;border-radius:0 2px 2px 0;
   }
-  nav.tabs button {
-    border: 0; background: transparent; color: var(--muted);
-    padding: 9px 15px; border-radius: 9px; cursor: pointer; font-size: 13px; font-weight: 600;
+  .nav-item .ico{color:#6f6e69;flex:none}
+  .nav-item:hover{background:#1c1c1c;color:var(--text)}
+  .nav-item:hover .ico{color:var(--text-2)}
+  .nav-item.active{background:#1e1e1e;color:#fff;border-left-color:var(--accent);font-weight:500}
+  .nav-item.active .ico{color:var(--accent)}
+  .side-foot{border-top:1px solid var(--line-soft);padding:11px 12px;display:flex;align-items:center;gap:9px}
+  .avatar{width:24px;height:24px;flex:none;display:grid;place-items:center;border-radius:2px;background:#242424;border:1px solid var(--line);color:var(--text-2);font-size:11px;font-weight:600}
+  .side-foot .who{min-width:0;flex:1}
+  .side-foot .who strong{display:block;font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .side-foot .who small{display:block;font-size:10px;color:var(--muted);font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  .main{min-width:0;display:flex;flex-direction:column}
+  .topbar{
+    position:sticky;top:0;z-index:20;height:56px;display:flex;align-items:center;gap:14px;
+    padding:0 28px;background:rgba(18,18,18,.9);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);
   }
-  nav.tabs button:hover { color: var(--text); background: rgba(255,255,255,.04); }
-  nav.tabs button.active { color: #fff; background: var(--accent-2); }
-
-  .mobile-tabs { display: none; }
-
-  @media (max-width: 720px) {
-    header.top { padding: 10px 14px; gap: 10px; flex-wrap: wrap; }
-    .brand .sub { display: none; }
-    .session { gap: 8px; font-size: 12px; }
-    #expires { display: none; }
-    nav.tabs { display: none; }
-    .mobile-tabs {
-      display: block; width: 100%; margin-bottom: 20px; padding: 10px 12px;
-      background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px;
-      color: var(--text); font-size: 14px;
-    }
-    .mobile-tabs optgroup { color: var(--muted); }
-    .mobile-tabs option { color: var(--text); background: var(--panel-2); }
+  .topbar h1{font-size:13.5px;font-weight:600;margin:0;letter-spacing:.2px}
+  .topbar .crumb{font-size:11px;color:var(--muted);border-left:1px solid var(--line);padding-left:12px}
+  .topbar .grow{flex:1}
+  .chip{
+    display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid var(--line);
+    border-radius:2px;font-size:11px;color:var(--muted);font-family:var(--mono);white-space:nowrap;
   }
+  .chip .dot{width:5px;height:5px;border-radius:50%;background:var(--green)}
+  .content{padding:26px 28px 80px;width:100%;max-width:1400px}
 
-  .panel { animation: fade .18s ease; }
-  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; } }
+  .page-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:22px}
+  .page-head .txt{flex:1;min-width:0}
+  .page-head h2{font-size:17px;font-weight:600;margin:0 0 4px;letter-spacing:.2px}
+  .page-head p{margin:0;font-size:12px;color:var(--muted);max-width:70ch}
+  .page-head .tools{display:flex;align-items:center;gap:8px;flex:none}
 
-  h2 { font-size: 17px; margin: 0 0 6px; }
-  h3 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; margin: 24px 0 10px; }
-  .lead { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
+  /* ===== 卡片 ===== */
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px}
+  .card + .card{margin-top:14px}
+  .card-head{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+  .card-head h3{font-size:12.5px;font-weight:600;margin:0;letter-spacing:.3px}
+  .card-head .ico{color:#6f6e69}
+  .card-head .grow{flex:1}
+  .card-note{font-size:11.5px;color:var(--muted);margin:0 0 14px}
+  .grid{display:grid;gap:14px}
+  .grid.c2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .grid.c4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .grid.split{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);align-items:start}
 
-  .grid { display: grid; gap: 16px; }
-  .grid.two { grid-template-columns: 1fr 1fr; }
-  @media (max-width: 860px) { .grid.two { grid-template-columns: 1fr; } }
+  /* ===== 统计卡 ===== */
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:15px 16px 14px;position:relative;overflow:hidden}
+  .stat .lab{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#6f6e69;display:flex;align-items:center;gap:6px}
+  .stat .val{font-size:24px;font-weight:600;letter-spacing:-.3px;font-variant-numeric:tabular-nums;margin-top:9px;line-height:1.1}
+  .stat .sub{font-size:11px;color:var(--muted);margin-top:5px;font-family:var(--mono)}
+  .stat.accent .val{color:#8fb4f7}
+  .stat.warn .val{color:var(--amber)}
+  .stat.bad .val{color:var(--red)}
 
-  .status-line {
-    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-    padding: 12px 14px; border-radius: 10px;
-    background: var(--panel-2); border: 1px solid var(--border); margin-bottom: 14px; font-size: 13px;
+  /* ===== 按钮 ===== */
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;height:31px;padding:0 11px;
+    border:1px solid var(--line);border-radius:2px;background:var(--panel-3);color:var(--text);
+    font-family:inherit;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background .12s,border-color .12s;
   }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
-  .dot.on { background: var(--green); box-shadow: 0 0 0 3px rgba(34,197,94,.18); }
-  .dot.off { background: var(--muted); }
-
-  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
-  .badge.active { background: rgba(34,197,94,.15); color: #4ade80; }
-  .badge.disabled { background: rgba(139,152,173,.15); color: var(--muted); }
-  .badge.pending { background: rgba(251,191,36,.15); color: var(--amber); }
-  .badge.error { background: rgba(248,113,113,.15); color: var(--red); }
-
-  label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 5px; }
-  input, select, textarea {
-    width: 100%; padding: 10px 12px; border-radius: 9px;
-    border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 14px;
+  .btn:hover{background:#282828;border-color:#383838}
+  .btn:active{transform:translateY(.5px)}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .btn .ico{color:var(--muted)}
+  .btn:hover .ico{color:var(--text-2)}
+  .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn-primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+  .btn-primary .ico,.btn-primary:hover .ico{color:#fff}
+  .btn-danger{color:var(--red);border-color:#3d2726;background:#1e1717}
+  .btn-danger:hover{background:#2a1a19;border-color:#57302d}
+  .btn-danger .ico,.btn-danger:hover .ico{color:var(--red)}
+  .btn-ghost{background:transparent;border-color:transparent;color:var(--text-2)}
+  .btn-ghost:hover{background:#212121;border-color:transparent;color:var(--text)}
+  .icon-btn{
+    display:inline-grid;place-items:center;width:26px;height:26px;border:1px solid transparent;border-radius:2px;
+    background:transparent;color:#7d7c77;cursor:pointer;padding:0;
   }
-  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(59,130,246,.18); }
-  textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  .field-row.three { grid-template-columns: 1fr 1fr 1fr; }
-  @media (max-width: 720px) { .field-row, .field-row.three { grid-template-columns: 1fr; } }
-  .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--text); font-size: 13px; }
-  .check input { width: auto; }
+  .icon-btn:hover{background:#262626;border-color:var(--line);color:var(--text)}
+  .icon-btn.danger:hover{color:var(--red);border-color:#4a2a28;background:#221817}
 
-  button.btn {
-    border: 0; border-radius: 9px; cursor: pointer; font-weight: 600; font-size: 13px;
-    padding: 9px 15px; background: var(--accent-2); color: #fff;
+  /* ===== 表单 ===== */
+  .field{margin-bottom:14px}
+  .field > label{display:block;font-size:11px;color:var(--muted);letter-spacing:.04em;margin-bottom:6px}
+  .field .help{font-size:10.5px;color:#6b6a66;margin-top:5px}
+  input[type=text],input[type=password],input[type=number],select,textarea{
+    width:100%;height:33px;padding:0 10px;background:#141414;color:var(--text);
+    border:1px solid var(--line);border-radius:2px;font-family:inherit;font-size:13px;
   }
-  button.btn:hover { background: #1d4ed8; }
-  button.btn.secondary { background: #26334d; color: var(--text); }
-  button.btn.secondary:hover { background: #31415f; }
-  button.btn.danger { background: #7f1d1d; }
-  button.btn.sm { padding: 5px 10px; font-size: 12px; }
-  .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  textarea{height:auto;padding:9px 10px;font-family:var(--mono);font-size:12.5px;line-height:1.6;resize:vertical}
+  input:hover,select:hover,textarea:hover{border-color:#383838}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(75,139,245,.16)}
+  input::placeholder,textarea::placeholder{color:#5b5a56}
+  select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%2383827d' stroke-width='3'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:26px}
+  .row{display:grid;gap:12px}
+  .row.c2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .row.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .switch{display:flex;align-items:flex-start;gap:9px;cursor:pointer;font-size:12.5px;color:var(--text-2);line-height:1.5}
+  .switch input{appearance:none;width:30px;height:16px;border-radius:2px;background:#2a2a2a;border:1px solid #3a3a3a;position:relative;cursor:pointer;flex:none;margin-top:2px;transition:background .15s}
+  .switch input::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;background:#8a8984;border-radius:1px;transition:transform .15s,background .15s}
+  .switch input:checked{background:#1f3556;border-color:#33538a}
+  .switch input:checked::after{transform:translateX(14px);background:var(--accent)}
 
-  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 12px; }
-  th { text-align: left; padding: 9px 10px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); white-space: nowrap; }
-  td { padding: 9px 10px; border-bottom: 1px solid rgba(34,48,74,.6); vertical-align: middle; }
-  tbody tr:hover { background: rgba(255,255,255,.025); }
-  td.mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--muted); }
-  .muted { color: var(--muted); }
-  .small { font-size: 11px; }
-  .mono { font-family: ui-monospace, Menlo, monospace; }
-  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
-  .table-wrap table { margin: 0; }
-  .table-wrap th, .table-wrap td { padding: 10px 12px; }
-
-  .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
-  .error { color: var(--red); }
-  .banner { padding: 10px 12px; border-radius: 8px; font-size: 13px; line-height: 1.5; }
-  .banner.error { background: rgba(248,113,113,.12); border: 1px solid rgba(248,113,113,.35); color: var(--red); }
-  .ok { color: #4ade80; }
-  pre.code {
-    background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px;
-    padding: 14px; font-size: 15px; letter-spacing: 2px; text-align: center; white-space: pre-wrap;
-    font-family: ui-monospace, Menlo, monospace;
+  /* ===== 表格 ===== */
+  .tbl-wrap{border:1px solid var(--line);border-radius:var(--r);overflow:auto;background:var(--panel)}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  thead th{
+    text-align:left;padding:9px 12px;font-size:10px;letter-spacing:.11em;text-transform:uppercase;
+    color:#6f6e69;font-weight:600;background:#1b1b1b;border-bottom:1px solid var(--line);white-space:nowrap;
+    position:sticky;top:0;z-index:1;
   }
+  tbody td{padding:9px 12px;border-bottom:1px solid var(--line-soft);vertical-align:middle;color:var(--text-2)}
+  tbody tr:last-child td{border-bottom:0}
+  tbody tr:hover td{background:#1d1d1d}
+  td.mono,.mono{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+  td .cell-actions{display:flex;align-items:center;gap:2px;justify-content:flex-end}
+  .tbl-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .tbl-toolbar .grow{flex:1}
+  .search{position:relative;width:220px;max-width:100%}
+  .search .ico{position:absolute;left:9px;top:50%;transform:translateY(-50%);color:#6b6a66;pointer-events:none}
+  .search input{padding-left:29px;height:31px;font-size:12.5px}
+  .count{font-size:11px;color:var(--muted);font-family:var(--mono);white-space:nowrap}
 
-  .qr-card { display: inline-block; padding: 12px; background: #fff; border-radius: 12px; margin: 8px 0; }
-  .qr-card img { display: block; width: 220px; height: 220px; border-radius: 6px; }
-
-  #toast {
-    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
-    max-width: 80vw; padding: 10px 16px; border-radius: 10px; font-size: 13px;
-    background: #16233c; border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0,0,0,.4);
-    opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 50;
+  /* ===== 标签/徽章 ===== */
+  .badge{
+    display:inline-flex;align-items:center;gap:4px;height:19px;padding:0 6px;border-radius:2px;
+    font-family:var(--mono);font-size:10.5px;letter-spacing:.02em;border:1px solid transparent;white-space:nowrap;
   }
-  #toast.show { opacity: 1; }
+  .badge-ok{color:#57c46a;background:rgba(63,185,80,.1);border-color:rgba(63,185,80,.24)}
+  .badge-warn{color:#dcb054;background:rgba(217,164,65,.1);border-color:rgba(217,164,65,.24)}
+  .badge-bad{color:#ef7269;background:rgba(229,83,75,.1);border-color:rgba(229,83,75,.24)}
+  .badge-dim{color:#918f8a;background:rgba(255,255,255,.04);border-color:#333}
+  .badge-info{color:#87b0f5;background:rgba(75,139,245,.1);border-color:rgba(75,139,245,.26)}
+
+  /* ===== 状态条 ===== */
+  .status-strip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;background:#161616;border:1px solid var(--line);border-radius:2px}
+  .status-strip .dot{width:7px;height:7px;border-radius:50%;background:#5b5a56;flex:none}
+  .status-strip .dot.on{background:var(--green);box-shadow:0 0 0 3px rgba(63,185,80,.14)}
+  .status-strip .dot.warn{background:var(--amber);box-shadow:0 0 0 3px rgba(217,164,65,.14)}
+  .status-strip .dot.off{background:#5b5a56}
+  .status-strip .kv{font-size:12px;color:var(--text-2)}
+  .status-strip .kv b{color:var(--text);font-weight:600}
+  .status-strip .sep{width:1px;height:12px;background:var(--line)}
+
+  .banner{display:flex;gap:10px;padding:11px 13px;border-radius:2px;font-size:12px;line-height:1.6;border:1px solid}
+  .banner .ico{flex:none;margin-top:1px}
+  .banner-bad{background:rgba(229,83,75,.07);border-color:rgba(229,83,75,.28);color:#e9a09a}
+  .banner-warn{background:rgba(217,164,65,.07);border-color:rgba(217,164,65,.26);color:#d8bd8b}
+  .banner-info{background:rgba(75,139,245,.06);border-color:rgba(75,139,245,.24);color:#a6bede}
+  .banner b{color:#fff;font-weight:600}
+
+  /* ===== 空态/骨架 ===== */
+  .empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:44px 16px;color:#5f5e5a}
+  .empty .ico{opacity:.6}
+  .empty p{margin:0;font-size:12px}
+  .sk{border-radius:1px;background:linear-gradient(90deg,#212121 25%,#282828 37%,#212121 63%);background-size:400% 100%;animation:sh 1.4s ease infinite}
+  @keyframes sh{0%{background-position:100% 50%}100%{background-position:0 50%}}
+  .boot{padding:60px 24px;text-align:center;color:var(--muted);font-size:13px;line-height:1.9}
+  .boot code{color:var(--text-2)}
+
+  /* ===== 模态 ===== */
+  .overlay{position:fixed;inset:0;background:rgba(0,0,0,.62);backdrop-filter:blur(2px);display:grid;place-items:center;z-index:100;padding:24px}
+  .modal{width:100%;max-width:440px;background:var(--panel);border:1px solid #333;border-radius:var(--r);box-shadow:0 24px 60px rgba(0,0,0,.5);animation:pop .14s ease}
+  @keyframes pop{from{opacity:0;transform:translateY(6px) scale(.995)}to{opacity:1;transform:none}}
+  .modal-head{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+  .modal-head h3{margin:0;font-size:13px;font-weight:600;flex:1}
+  .modal-body{padding:18px}
+  .modal-foot{display:flex;justify-content:flex-end;gap:8px;padding:13px 18px;border-top:1px solid var(--line);background:#171717}
+  .modal-foot .grow{flex:1}
+
+  /* ===== 提示 ===== */
+  .toast{
+    position:fixed;left:22px;bottom:22px;z-index:200;max-width:min(420px,80vw);
+    display:flex;align-items:flex-start;gap:9px;padding:11px 14px;
+    background:#1c1c1c;border:1px solid #333;border-left:2px solid var(--accent);
+    border-radius:2px;box-shadow:0 12px 32px rgba(0,0,0,.45);font-size:12.5px;color:var(--text);
+    animation:slide .16s ease;
+  }
+  .toast.bad{border-left-color:var(--red)}
+  .toast .ico{flex:none;margin-top:1px;color:var(--accent)}
+  .toast.bad .ico{color:var(--red)}
+  @keyframes slide{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+  /* ===== 二维码 ===== */
+  .qr-wrap{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start}
+  .qr-box{padding:10px;background:#fff;border-radius:2px;line-height:0}
+  .qr-box img{display:block;width:196px;height:196px}
+  .qr-meta{flex:1;min-width:200px;font-size:12px;color:var(--muted);line-height:1.9}
+  .code-block{
+    font-family:var(--mono);font-size:13px;letter-spacing:.16em;text-align:center;
+    padding:14px;background:#141414;border:1px dashed #3a3a3a;border-radius:2px;color:#cfe0f8;
+  }
+  .kv-list{display:grid;grid-template-columns:auto 1fr;gap:7px 16px;font-size:12px}
+  .kv-list dt{color:var(--muted)}
+  .kv-list dd{margin:0;color:var(--text-2);font-family:var(--mono);font-size:11.5px;word-break:break-all}
+
+  /* ===== 日志 ===== */
+  .log-box{max-height:440px;overflow:auto;border:1px solid var(--line);border-radius:2px;background:#151515}
+  .log-row{display:grid;grid-template-columns:74px 56px minmax(0,1fr);gap:10px;padding:4px 11px;border-bottom:1px solid #1d1d1d;font-size:11.5px;align-items:baseline}
+  .log-row:last-child{border-bottom:0}
+  .log-row:hover{background:#1b1b1b}
+  .log-row .t{font-family:var(--mono);color:#666560;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .log-row .m{color:var(--text-2);font-family:var(--mono);font-size:11px;word-break:break-word}
+  .log-row .f{color:#6b6a66;font-size:10.5px;font-family:var(--mono);margin-top:1px;word-break:break-word}
+  .log-row.error .m{color:#eb8f88}
+  .log-row.warn .m{color:#dcb054}
+  .lvl{font-family:var(--mono);font-size:10px;letter-spacing:.04em;text-align:center;border-radius:1px;padding:1px 0}
+  .lvl-INFO{color:#7f9dc4;background:rgba(75,139,245,.1)}
+  .lvl-WARN{color:#dcb054;background:rgba(217,164,65,.1)}
+  .lvl-ERROR{color:#ef7269;background:rgba(229,83,75,.1)}
+  .lvl-DEBUG{color:#77766f;background:rgba(255,255,255,.04)}
+  .live{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;font-family:var(--mono);color:var(--muted)}
+  .live i{width:5px;height:5px;border-radius:50%;background:#5b5a56}
+  .live.on i{background:var(--green);animation:blink 1.6s infinite}
+  @keyframes blink{50%{opacity:.25}}
+
+  /* ===== 登录 ===== */
+  .login{min-height:100vh;display:grid;place-items:center;padding:24px}
+  .login-card{width:100%;max-width:352px}
+  .login-card .brand{display:flex;align-items:center;gap:10px;margin-bottom:22px}
+  .login-card .brand b{font-size:14px;font-weight:600;display:block;letter-spacing:.2px}
+  .login-card .brand span{font-size:10.5px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase}
+  .login-err{margin-top:12px;font-size:11.5px;color:#ef7269;font-family:var(--mono);line-height:1.6}
+  .login-foot{margin-top:18px;padding-top:14px;border-top:1px solid var(--line-soft);font-size:10.5px;color:#6b6a66;line-height:1.8}
+
+  .menu-btn{display:none}
+  .side-scrim{display:none}
+
+  @media (max-width:1120px){
+    .grid.c4{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .grid.c3{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .grid.split{grid-template-columns:minmax(0,1fr)}
+  }
+  @media (max-width:860px){
+    .shell{grid-template-columns:minmax(0,1fr)}
+    .side{position:fixed;left:0;top:0;width:var(--side-w);transform:translateX(-100%);transition:transform .18s ease;border-right:1px solid #303030}
+    .side.open{transform:none;box-shadow:0 0 60px rgba(0,0,0,.6)}
+    .side-scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:29}
+    .menu-btn{display:inline-grid}
+    .topbar{padding:0 14px;gap:10px}
+    .topbar .crumb,.topbar .chip.expire{display:none}
+    .content{padding:18px 14px 64px}
+    .grid.c2,.grid.c3,.grid.c4{grid-template-columns:minmax(0,1fr)}
+    .row.c2,.row.c3{grid-template-columns:minmax(0,1fr)}
+    .page-head{flex-direction:column;gap:12px}
+    .page-head .tools{width:100%;flex-wrap:wrap}
+    .search{width:100%}
+    .log-row{grid-template-columns:62px 46px minmax(0,1fr)}
+  }
 </style>
 </head>
 <body>
-<header class="top">
-  <div class="brand">
-    <div class="logo">W</div>
-    <div>
-      <h1>WP Bot Assistant 管理台</h1>
-      <div class="sub">Relay 控制台</div>
-    </div>
-  </div>
-  <div class="spacer"></div>
-  <div class="session" id="sessionBar">
-    <span class="who" id="welcome"></span>
-    <span id="expires"></span>
-    <button class="btn secondary sm" onclick="logout()">退出登录</button>
-  </div>
-</header>
+<div id="root"><div class="boot">正在加载控制台…<br><span style="font-size:11px">如果长时间停留在这一屏，请检查到 jsDelivr 的网络连通性。</span></div></div>
 
-<main class="wrap">
+<script src="https://fastly.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://fastly.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://fastly.jsdelivr.net/npm/lucide@0.263.1/dist/umd/lucide.min.js"></script>
+<script src="https://fastly.jsdelivr.net/npm/@babel/standalone@7.24.7/babel.min.js"></script>
 
-  <section id="loginSection" class="login-card card">
-    <div class="brand" style="margin-bottom:14px">
-      <div class="logo">W</div>
-      <div><h2 style="font-size:18px;margin:0">管理员登录</h2>
-      <div class="hint" style="margin:0">管理台仅在本机/内网或 HTTPS 反向代理后使用。</div></div>
-    </div>
-    <label for="username">用户名（显示名）</label>
-    <input id="username" autocomplete="username" placeholder="站长">
-    <label for="password">口令</label>
-    <input id="password" type="password" autocomplete="current-password" placeholder="至少 12 位">
-    <div class="actions"><button class="btn" onclick="login()">登录</button></div>
-    <div class="hint" id="loginHint"></div>
-  </section>
-
-  <section id="appSection" class="hidden">
-    <select id="tabSelect" class="mobile-tabs" onchange="showTab(this.value)">
-      <option value="ilink">通道</option>
-      <option value="sites">站点</option>
-      <option value="settings">配置</option>
-      <optgroup label="微信">
-        <option value="pairing">配对</option>
-        <option value="binding">绑定</option>
-      </optgroup>
-      <optgroup label="账号">
-        <option value="users">用户</option>
-        <option value="principals">身份</option>
-        <option value="audit">审计</option>
-      </optgroup>
-      <optgroup label="运维">
-        <option value="tasks">任务</option>
-        <option value="timings">诊断</option>
-        <option value="logs">日志</option>
-      </optgroup>
-    </select>
-    <nav class="tabs" id="tabs">
-      <button data-tab="ilink" class="active" onclick="showTab('ilink')">通道</button>
-      <button data-tab="sites" onclick="showTab('sites')">站点</button>
-      <button data-tab="settings" onclick="showTab('settings')">配置</button>
-      <button data-tab="pairing" onclick="showTab('pairing')">配对</button>
-      <button data-tab="binding" onclick="showTab('binding')">绑定</button>
-      <button data-tab="tasks" onclick="showTab('tasks')">任务</button>
-      <button data-tab="users" onclick="showTab('users')">用户</button>
-      <button data-tab="principals" onclick="showTab('principals')">身份</button>
-      <button data-tab="audit" onclick="showTab('audit')">审计</button>
-      <button data-tab="timings" onclick="showTab('timings')">诊断</button>
-      <button data-tab="logs" onclick="showTab('logs')">日志</button>
-    </nav>
-
-    <div class="grid">
-      <section id="ilinkSection" class="panel card">
-        <h2>微信 iLink 通道</h2>
-        <p class="lead">扫码登录、启停通道；凭据保存在 <code>/data/ilink/token.json</code>（0600）。</p>
-        <div class="status-line" id="ilinkState">加载中…</div>
-        <div class="actions">
-          <button class="btn" onclick="startChannel()">启动通道</button>
-          <button class="btn secondary" onclick="stopChannel()">停止通道</button>
-          <button class="btn secondary" onclick="startIlink()">获取登录二维码</button>
-        </div>
-        <div id="qrBox" class="hidden">
-          <div class="qr-card"><img id="qrImage" alt="iLink 登录二维码"></div>
-          <div class="hint" id="qrStatus">等待扫码…</div>
-          <div class="hint"><a id="qrOpen" href="#" target="_blank" rel="noreferrer">二维码显示不出来？在微信页面打开</a></div>
-        </div>
-        <div class="hint">扫码后点「启动通道」即可收发，无需重启；设置 <code>ILINK_SDK</code> 后重启会自动启动通道。</div>
-      </section>
-
-      <section id="sitesSection" class="panel card hidden">
-        <div style="display:flex;align-items:center;justify-content:space-between">
-          <div><h2>站点列表</h2><p class="lead" id="sitesHint" style="margin:0">加载中…</p></div>
-          <button class="btn secondary sm" onclick="loadSites()">刷新</button>
-        </div>
-        <div class="table-wrap"><table id="sitesTable">
-          <thead><tr><th>ID</th><th>名称</th><th>URL</th><th>状态</th><th>插件</th><th>备注</th><th>最近检查</th><th>操作</th></tr></thead>
-          <tbody></tbody>
-        </table></div>
-      </section>
-
-      <section id="settingsSection" class="panel card hidden">
-        <h2>运行配置</h2>
-        <p class="lead">保存后新请求立即生效；系统项（监听地址/密钥等）仍需重启。<span class="hint" id="overridden"></span></p>
-
-        <h3>AI 编排</h3>
-        <label class="check"><input id="aiEnabled" type="checkbox"> 启用 AI 编排</label>
-        <div class="field-row">
-          <div><label for="aiProvider">Provider</label>
-            <select id="aiProvider">
-              <option value="openai">openai</option>
-              <option value="deepseek">deepseek</option>
-              <option value="openai_compatible">openai_compatible</option>
-            </select>
-          </div>
-          <div><label for="aiModel">模型 ID</label><input id="aiModel" placeholder="官方文档核实的模型 ID"></div>
-        </div>
-        <label for="aiBaseURL">Base URL（openai_compatible 必填，必须 HTTPS）</label>
-        <input id="aiBaseURL" placeholder="https://api.openai.com/v1">
-        <label for="aiAPIKey">API Key（留空表示不修改）</label>
-        <input id="aiAPIKey" type="password" autocomplete="new-password" placeholder="已配置则留空">
-        <div class="field-row three">
-          <div><label for="aiTimeout">超时（毫秒）</label><input id="aiTimeout" type="number" min="1000" max="120000"></div>
-          <div><label for="aiTokens">最大输出 tokens</label><input id="aiTokens" type="number" min="128" max="8192"></div>
-          <div><label for="aiContextTurns">对话上下文（轮）</label><input id="aiContextTurns" type="number" min="1" max="50"></div>
-        </div>
-
-        <h3>限流、确认与去重</h3>
-        <div class="field-row three">
-          <div><label for="rateLimit">每分钟限流</label><input id="rateLimit" type="number" min="1" max="6000"></div>
-          <div><label for="confirmationTTL">确认有效期（秒）</label><input id="confirmationTTL" type="number" min="60" max="900"></div>
-          <div><label for="dedupHours">去重保留（小时）</label><input id="dedupHours" type="number" min="1" max="8760"></div>
-        </div>
-
-        <h3>WordPress 与安全</h3>
-        <div class="field-row three">
-          <div><label for="wpTimeout">WP 超时（毫秒）</label><input id="wpTimeout" type="number" min="1000" max="120000"></div>
-          <div><label for="wpPerPage">分页上限</label><input id="wpPerPage" type="number" min="1" max="100"></div>
-          <div><label for="pollSeconds">事件轮询（秒）</label><input id="pollSeconds" type="number" min="10" max="3600"></div>
-        </div>
-        <label class="check"><input id="ssrfPrivate" type="checkbox"> 允许访问私网/环回站点（高风险，需评审依据）</label>
-
-        <div class="actions">
-          <button class="btn" onclick="saveSettings()">保存配置</button>
-          <button class="btn secondary" onclick="testAI()">测试 AI 连接</button>
-        </div>
-        <div class="hint" id="aiTestResult"></div>
-      </section>
-
-      <section id="pairingSection" class="panel card hidden">
-        <h2>WordPress 配对</h2>
-        <p class="lead">生成一次性字符串，粘贴到 WordPress 后台「设置 → WP Bot Assistant → 连接 Relay」。10 分钟内有效、单次使用；重新生成会使旧字符串失效。</p>
-        <div class="actions"><button class="btn" onclick="createPairing()">生成配对字符串</button></div>
-        <label for="pairingString">配对字符串</label>
-        <textarea id="pairingString" readonly rows="4" placeholder="生成后显示在这里"></textarea>
-        <div class="hint" id="pairingHint"></div>
-      </section>
-
-      <section id="bindingSection" class="panel card hidden">
-        <h2>微信绑定</h2>
-        <p class="lead">微信提示「尚未绑定」时生成一次性绑定码，在微信里发「绑定 XXXX-XXXX」。默认绑定当前管理员（user_id <span id="bindingUserId">-</span>）。</p>
-        <div class="actions"><button class="btn" onclick="createBindingCode()">生成绑定码</button></div>
-        <div id="bindingBox" class="hidden">
-          <pre class="code" id="bindingCode"></pre>
-          <div class="hint" id="bindingHint"></div>
-        </div>
-        <div class="hint">绑定码 10 分钟有效、单次使用；重新生成会使旧码失效。</div>
-      </section>
-
-      <section id="tasksSection" class="panel card hidden">
-        <div style="display:flex;align-items:center;justify-content:space-between">
-          <div><h2>最近任务</h2><p class="lead" id="tasksHint" style="margin:0">加载中…</p></div>
-          <button class="btn secondary sm" onclick="loadTasks()">刷新</button>
-        </div>
-        <div class="table-wrap"><table id="tasksTable">
-          <thead><tr><th>ID</th><th>站点</th><th>动作</th><th>状态</th><th>尝试</th><th>错误</th><th>更新时间</th></tr></thead>
-          <tbody></tbody>
-        </table></div>
-      </section>
-
-      <section id="usersSection" class="panel card hidden">
-    <div style="display:flex;align-items:center;justify-content:space-between">
-      <div><h2>用户</h2><p class="lead" id="usersHint" style="margin:0">加载中…</p></div>
-      <button class="btn secondary sm" onclick="loadUsers()">刷新</button>
-    </div>
-    <div class="table-wrap"><table id="usersTable">
-      <thead><tr><th>ID</th><th>显示名</th><th>状态</th><th>创建时间</th></tr></thead>
-      <tbody></tbody>
-    </table></div>
-  </section>
-
-  <section id="principalsSection" class="panel card hidden">
-    <div style="display:flex;align-items:center;justify-content:space-between">
-      <div><h2>微信身份</h2><p class="lead" id="principalsHint" style="margin:0">加载中…</p></div>
-      <button class="btn secondary sm" onclick="loadPrincipals()">刷新</button>
-    </div>
-    <div class="table-wrap"><table id="principalsTable">
-      <thead><tr><th>ID</th><th>用户</th><th>微信外部 ID</th><th>状态</th><th>绑定时间</th><th>操作</th></tr></thead>
-      <tbody></tbody>
-    </table></div>
-  </section>
-
-  <section id="auditSection" class="panel card hidden">
-        <div style="display:flex;align-items:center;justify-content:space-between">
-          <div><h2>最近审计</h2><p class="lead" id="auditHint" style="margin:0">加载中…</p></div>
-          <button class="btn secondary sm" onclick="loadAudit()">刷新</button>
-        </div>
-        <div class="table-wrap"><table id="auditTable">
-          <thead><tr><th>时间</th><th>事件</th><th>主体</th><th>结果</th><th>错误码</th></tr></thead>
-          <tbody></tbody>
-        </table></div>
-      </section>
-
-      <section id="logsSection" class="panel card hidden">
-    <div style="display:flex;align-items:center;justify-content:space-between">
-      <div><h2>最近日志</h2><p class="lead" style="margin:0">实时查看 Relay 运行日志（最多 200 条，每 3 秒刷新）。</p></div>
-      <div style="display:flex;gap:8px">
-        <button class="btn secondary sm" onclick="loadLogs()">刷新</button>
-        <button class="btn secondary sm" onclick="copyLogs()">复制</button>
-        <button class="btn secondary sm" onclick="downloadLogs()">下载</button>
-      </div>
-    </div>
-    <div class="table-wrap"><table id="logsTable">
-      <thead><tr><th>时间</th><th>级别</th><th>内容</th></tr></thead>
-      <tbody></tbody>
-    </table></div>
-  </section>
-
-  <section id="timingsSection" class="panel card hidden">
-        <div style="display:flex;align-items:center;justify-content:space-between">
-          <div><h2>最近消息耗时</h2><p class="lead" style="margin:0">最新 20 条；duration_ms 大说明卡在模型或 WordPress 调用。</p></div>
-          <button class="btn secondary sm" onclick="loadTimings()">刷新</button>
-        </div>
-        <div class="table-wrap"><table id="timingsTable">
-          <thead><tr><th>时间</th><th>耗时 ms</th><th>结果</th><th>request_id</th></tr></thead>
-          <tbody></tbody>
-        </table></div>
-      </section>
-    </div>
-  </section>
-</main>
-
-<div id="toast"></div>
-
-<script>
-let csrf = '';
-let currentTab = 'ilink';
-function log(message, isError) {
-  const el = document.getElementById('toast');
-  el.textContent = message;
-  el.style.borderColor = isError ? 'rgba(248,113,113,.6)' : 'var(--border)';
-  el.classList.add('show');
-  clearTimeout(el._t);
-  el._t = setTimeout(function () { el.classList.remove('show'); }, 4000);
-}
-let logTimer = null;
-function showTab(name) {
-  currentTab = name;
-  document.querySelectorAll('#tabs button').forEach(function (b) {
-    b.classList.toggle('active', b.dataset.tab === name);
-  });
-  ['ilinkSection','sitesSection','settingsSection','pairingSection','bindingSection','tasksSection','usersSection','principalsSection','auditSection','timingsSection','logsSection'].forEach(function (id) {
-    document.getElementById(id).classList.toggle('hidden', id !== (name + 'Section'));
-  });
-  if (logTimer) clearInterval(logTimer);
-  if (name === 'logs') {
-    loadLogs();
-    logTimer = setInterval(loadLogs, 3000);
+<script type="text/babel" data-presets="react">
+(function () {
+  if (!window.React || !window.ReactDOM) {
+    document.getElementById('root').innerHTML =
+      '<div class="boot">页面依赖加载失败。<br><span style="font-size:11px">本页通过 jsDelivr 加载 React / Babel / Lucide，请确认服务器能访问外网，<br>或把这些文件下载到本地后改为相对路径引用。</span></div>';
+    return;
   }
-}
-async function api(path, body, method) {
-  const response = await fetch(path, {
-    method: method || (body ? 'POST' : 'GET'),
-    headers: Object.assign({ 'Content-Type': 'application/json' }, csrf ? { 'X-CSRF-Token': csrf } : {}),
-    body: body ? JSON.stringify(body) : undefined
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(payload.error ? payload.error.code + '：' + payload.error.message : 'HTTP ' + response.status);
+
+  var useState = React.useState;
+  var useEffect = React.useEffect;
+  var useMemo = React.useMemo;
+  var useRef = React.useRef;
+  var useCallback = React.useCallback;
+
+  function cx() {
+    var out = [];
+    for (var i = 0; i < arguments.length; i++) if (arguments[i]) out.push(arguments[i]);
+    return out.join(' ');
   }
-  return payload;
-}
-async function refresh() {
-  try {
-    const s = await api('/admin/api/session');
-    document.getElementById('loginSection').classList.toggle('hidden', s.authenticated);
-    document.getElementById('appSection').classList.toggle('hidden', !s.authenticated);
-    document.getElementById('sessionBar').style.display = s.authenticated ? 'flex' : 'none';
-    if (s.authenticated) {
-      csrf = s.csrf;
-      document.getElementById('welcome').textContent = s.user.name;
-      document.getElementById('expires').textContent = '会话到期 ' + s.expires_at;
-      document.getElementById('bindingUserId').textContent = s.user.id;
-      loadSettings(); loadIlinkStatus(); loadSites(); loadTimings(); loadTasks(); loadAudit(); loadUsers(); loadPrincipals(); loadLogs();
-      showTab(currentTab);
-    } else if (!s.has_credential) {
-      document.getElementById('loginHint').innerHTML = '尚未设置管理口令：请先用安装向导或 <code>wpbot-relay admin set-password --user-id 1</code> 设置。';
+
+  /* ================= API ================= */
+  var CSRF = '';
+
+  async function api(path, body, method) {
+    var res = await fetch(path, {
+      method: method || (body ? 'POST' : 'GET'),
+      headers: Object.assign({ 'Content-Type': 'application/json' }, CSRF ? { 'X-CSRF-Token': CSRF } : {}),
+      body: body ? JSON.stringify(body) : undefined
+    });
+    var payload = await res.json().catch(function () { return {}; });
+    if (!res.ok) {
+      var err = payload && payload.error;
+      throw new Error(err ? err.code + '：' + err.message : 'HTTP ' + res.status);
     }
-  } catch (e) {
-    log('读取会话失败：' + e.message, true);
+    return payload;
   }
-}
-async function login() {
-  try {
-    const payload = await api('/admin/api/login', {
-      username: document.getElementById('username').value.trim(),
-      password: document.getElementById('password').value
-    });
-    csrf = payload.csrf;
-    document.getElementById('password').value = '';
-    log('登录成功：' + payload.user.name);
-    refresh();
-  } catch (e) { log('登录失败：' + e.message, true); refresh(); }
-}
-async function testAI() {
-  const el = document.getElementById('aiTestResult');
-  el.textContent = '测试中…';
-  try {
-    const payload = await api('/admin/api/ai/test', { prompt: '只回复：pong' });
-    el.textContent = 'AI 正常：model=' + payload.model + '，耗时 ' + payload.latency_ms + 'ms';
-    el.className = 'hint ok';
-  } catch (e) {
-    el.textContent = 'AI 测试失败：' + e.message;
-    el.className = 'hint error';
+
+  var GET = {
+    session: function () { return api('/admin/api/session'); },
+    ilink: function () { return api('/admin/api/ilink/status'); },
+    sites: function () { return api('/admin/api/sites'); },
+    settings: function () { return api('/admin/api/settings'); },
+    tasks: function () { return api('/admin/api/tasks'); },
+    users: function () { return api('/admin/api/users'); },
+    principals: function () { return api('/admin/api/principals'); },
+    audit: function () { return api('/admin/api/audit'); },
+    logs: function () { return api('/admin/api/logs'); },
+    timings: function () { return api('/admin/api/timings'); }
+  };
+
+  /* ================= 图标 ================= */
+  var ICONS = (window.lucide && window.lucide.icons) || {};
+  var FALLBACK_NODE = [['circle', { cx: '12', cy: '12', r: '9' }]];
+
+  function Icon(props) {
+    var node = ICONS[props.name] || ICONS.Circle || FALLBACK_NODE;
+    var children = [];
+    for (var i = 0; i < node.length; i++) {
+      var child = node[i];
+      if (!child || !child[0]) continue;
+      children.push(React.createElement(child[0], Object.assign({ key: i }, child[1] || {})));
+    }
+    return React.createElement('svg', {
+      className: cx('ico', props.className),
+      width: props.size || 15,
+      height: props.size || 15,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: props.weight || 1.8,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      'aria-hidden': 'true'
+    }, children);
   }
-}
 
-async function loadSites() {
-  const hint = document.getElementById('sitesHint');
-  const table = document.getElementById('sitesTable');
-  try {
-    const payload = await api('/admin/api/sites');
-    const sites = payload.sites || [];
-    hint.textContent = sites.length ? '共 ' + sites.length + ' 个站点' : '还没有站点：用「配对」或 CLI 注册。';
-    const body = table.querySelector('tbody');
-    body.innerHTML = '';
-    sites.forEach(function (site) {
-      const row = document.createElement('tr');
-      row.appendChild(cell(String(site.id)));
-      row.appendChild(cell(site.name));
-      const urlCell = cell(site.url); urlCell.className = 'mono'; row.appendChild(urlCell);
-      const statusCell = cell(''); statusCell.innerHTML = '<span class="badge ' + site.status + '">' + site.status + '</span>';
-      row.appendChild(statusCell);
-      row.appendChild(cell(site.plugin_version || '-'));
-      row.appendChild(cell(site.note || '-'));
-      row.appendChild(cell(site.last_checked_at || '-'));
-      const actions = cell('');
-      const check = document.createElement('button');
-      check.textContent = '检查'; check.className = 'btn secondary sm'; check.style.marginRight = '6px';
-      check.onclick = function () { checkSite(site.id); };
-      const edit = document.createElement('button');
-      edit.textContent = '编辑'; edit.className = 'btn secondary sm'; edit.style.marginRight = '6px';
-      edit.onclick = function () { editSite(site.id, site.name, site.note || ''); };
-      const toggle = document.createElement('button');
-      toggle.textContent = site.status === 'disabled' ? '启用' : '停用';
-      toggle.className = 'btn secondary sm'; toggle.style.marginRight = '6px';
-      toggle.onclick = function () { toggleSite(site.id, site.status === 'disabled' ? 'active' : 'disabled'); };
-      const del = document.createElement('button');
-      del.textContent = '删除'; del.className = 'btn danger sm';
-      del.onclick = function () { deleteSite(site.id, site.name); };
-      actions.appendChild(check); actions.appendChild(edit); actions.appendChild(toggle); actions.appendChild(del);
-      row.appendChild(actions);
-      body.appendChild(row);
-    });
-    table.classList.toggle('hidden', sites.length === 0);
-  } catch (e) { hint.textContent = '读取站点失败：' + e.message; }
-}
-function cell(text) {
-  const td = document.createElement('td');
-  td.textContent = text === null || text === undefined ? '-' : String(text);
-  return td;
-}
-async function checkSite(siteId) {
-  try {
-    const payload = await api('/admin/api/sites/' + siteId + '/check', {});
-    log('站点 ' + siteId + ' 检查通过：' + payload.site.status + ' / ' + (payload.site.plugin_version || ''));
-    loadSites();
-  } catch (e) { log('站点检查失败：' + e.message, true); loadSites(); }
-}
-async function editSite(siteId, currentName, currentNote) {
-  const name = window.prompt('站点名称：', currentName);
-  if (name === null) return;
-  if (!name.trim()) { log('名称不能为空', true); return; }
-  const note = window.prompt('备注（可空）：', currentNote);
-  if (note === null) return;
-  try {
-    await api('/admin/api/sites/' + siteId, { name: name.trim(), note: note }, 'PATCH');
-    log('站点 ' + siteId + ' 已更新');
-    loadSites();
-  } catch (e) { log('更新站点失败：' + e.message, true); }
-}
-async function deleteSite(siteId, siteName) {
-  if (!window.confirm('确认删除站点「' + siteName + '」？此操作不可恢复。')) return;
-  try {
-    await api('/admin/api/sites/' + siteId, {}, 'DELETE');
-    log('站点 ' + siteId + ' 已删除');
-    loadSites();
-  } catch (e) { log('删除站点失败：' + e.message, true); }
-}
-async function toggleSite(siteId, status) {
-  try {
-    await api('/admin/api/sites/' + siteId + '/status', { status: status });
-    log('站点 ' + siteId + ' 已' + (status === 'disabled' ? '停用' : '启用'));
-    loadSites();
-  } catch (e) { log('更新站点状态失败：' + e.message, true); }
-}
-async function loadTasks() {
-  const hint = document.getElementById('tasksHint');
-  const table = document.getElementById('tasksTable');
-  try {
-    const payload = await api('/admin/api/tasks');
-    const tasks = payload.tasks || [];
-    hint.textContent = tasks.length ? '最近 ' + tasks.length + ' 条任务' : '还没有任务';
-    const body = table.querySelector('tbody');
-    body.innerHTML = '';
-    tasks.forEach(function (task) {
-      const row = document.createElement('tr');
-      row.appendChild(cell(task.id));
-      row.appendChild(cell(task.site_id));
-      row.appendChild(cell(task.action));
-      const st = cell(''); st.innerHTML = '<span class="badge ' + task.status + '">' + task.status + '</span>'; row.appendChild(st);
-      row.appendChild(cell(task.attempt_count + '/' + task.max_attempts));
-      row.appendChild(cell(task.last_error_code || '-'));
-      row.appendChild(cell(task.updated_at));
-      const act = cell('');
-      if (['failed', 'cancelled', 'needs_reconciliation'].indexOf(task.status) >= 0) {
-        const btn = document.createElement('button');
-        btn.textContent = '重试'; btn.className = 'btn secondary sm';
-        btn.onclick = function () { retryTask(task.id); };
-        act.appendChild(btn);
-      }
-      row.appendChild(act);
-      body.appendChild(row);
-    });
-    table.classList.toggle('hidden', tasks.length === 0);
-  } catch (e) { hint.textContent = '读取任务失败：' + e.message; }
-}
-async function loadUsers() {
-  const hint = document.getElementById('usersHint');
-  const table = document.getElementById('usersTable');
-  try {
-    const payload = await api('/admin/api/users');
-    const users = payload.users || [];
-    hint.textContent = users.length ? '共 ' + users.length + ' 个用户' : '还没有用户';
-    const body = table.querySelector('tbody');
-    body.innerHTML = '';
-    users.forEach(function (user) {
-      const row = document.createElement('tr');
-      row.appendChild(cell(user.id));
-      row.appendChild(cell(user.display_name));
-      const st = cell(''); st.innerHTML = '<span class="badge ' + user.status + '">' + user.status + '</span>'; row.appendChild(st);
-      row.appendChild(cell(user.created_at));
-      body.appendChild(row);
-    });
-    table.classList.toggle('hidden', users.length === 0);
-  } catch (e) { hint.textContent = '读取用户失败：' + e.message; }
-}
-
-async function loadPrincipals() {
-  const hint = document.getElementById('principalsHint');
-  const table = document.getElementById('principalsTable');
-  try {
-    const payload = await api('/admin/api/principals');
-    const principals = payload.principals || [];
-    hint.textContent = principals.length ? '共 ' + principals.length + ' 个身份' : '还没有绑定身份';
-    const body = table.querySelector('tbody');
-    body.innerHTML = '';
-    principals.forEach(function (principal) {
-      const row = document.createElement('tr');
-      row.appendChild(cell(principal.id));
-      row.appendChild(cell(principal.display_name));
-      const ext = cell(principal.external_user_id); ext.className = 'mono'; row.appendChild(ext);
-      const st = cell(''); st.innerHTML = '<span class="badge ' + (principal.status === 'active' ? 'active' : 'disabled') + '">' + principal.status + '</span>'; row.appendChild(st);
-      row.appendChild(cell(principal.bound_at || '-'));
-      const act = cell('');
-      if (principal.status === 'active') {
-        const btn = document.createElement('button');
-        btn.textContent = '解绑'; btn.className = 'btn danger sm';
-        btn.onclick = function () { revokePrincipal(principal.id, principal.display_name); };
-        act.appendChild(btn);
-      }
-      row.appendChild(act);
-      body.appendChild(row);
-    });
-    table.classList.toggle('hidden', principals.length === 0);
-  } catch (e) { hint.textContent = '读取身份失败：' + e.message; }
-}
-
-async function revokePrincipal(principalId, name) {
-  if (!window.confirm('确认解绑「' + name + '」的这个微信身份？解绑后立即失去访问权限。')) return;
-  try {
-    await api('/admin/api/principals/' + principalId + '/revoke', {});
-    log('已解绑身份 ' + principalId);
-    loadPrincipals();
-  } catch (e) { log('解绑失败：' + e.message, true); }
-}
-
-async function retryTask(taskId) {
-  try {
-    await api('/admin/api/tasks/' + taskId + '/retry', {});
-    log('任务 ' + taskId + ' 已重新入队');
-    loadTasks();
-  } catch (e) { log('重试任务失败：' + e.message, true); }
-}
-
-async function loadAudit() {
-  const hint = document.getElementById('auditHint');
-  const table = document.getElementById('auditTable');
-  try {
-    const payload = await api('/admin/api/audit');
-    const records = payload.audit || [];
-    hint.textContent = records.length ? '最近 ' + records.length + ' 条审计' : '还没有审计记录';
-    const body = table.querySelector('tbody');
-    body.innerHTML = '';
-    records.forEach(function (record) {
-      const row = document.createElement('tr');
-      const t = cell(record.created_at); t.className = 'mono'; row.appendChild(t);
-      row.appendChild(cell(record.event_type));
-      row.appendChild(cell(record.actor_type + (record.actor_id ? '#' + record.actor_id : '')));
-      const res = cell(''); res.innerHTML = '<span class="badge ' + (record.result === 'success' ? 'active' : 'error') + '">' + record.result + '</span>'; row.appendChild(res);
-      row.appendChild(cell(record.error_code || '-'));
-      body.appendChild(row);
-    });
-    table.classList.toggle('hidden', records.length === 0);
-  } catch (e) { hint.textContent = '读取审计失败：' + e.message; }
-}
-async function loadLogs() {
-  const table = document.getElementById('logsTable');
-  try {
-    const payload = await api('/admin/api/logs');
-    const logs = payload.logs || [];
-    const body = table.querySelector('tbody');
-    body.innerHTML = '';
-    logs.forEach(function (item) {
-      const row = document.createElement('tr');
-      const t = cell(item.ts); t.className = 'mono'; row.appendChild(t);
-      const level = cell(item.level);
-      level.innerHTML = '<span class="badge ' + (item.level === 'ERROR' ? 'error' : (item.level === 'WARN' ? 'pending' : 'active')) + '">' + item.level + '</span>';
-      row.appendChild(level);
-      const c = document.createElement('td');
-      c.appendChild(document.createTextNode(item.message));
-      if (item.fields) {
-        const keys = Object.keys(item.fields);
-        if (keys.length) {
-          const extra = document.createElement('div');
-          extra.className = 'muted mono small';
-          extra.textContent = keys.map(function (k) { return k + '=' + item.fields[k]; }).join('  ');
-          c.appendChild(extra);
-        }
-      }
-      row.appendChild(c);
-      body.appendChild(row);
-    });
-    table.classList.toggle('hidden', logs.length === 0);
-    lastLogs = logs;
-  } catch (e) { log('读取日志失败：' + e.message, true); }
-}
-
-let lastLogs = [];
-function logLines() {
-  return lastLogs.map(function (item) {
-    const fields = item.fields ? '  ' + Object.keys(item.fields).map(function (k) { return k + '=' + item.fields[k]; }).join(' ') : '';
-    return item.ts + '  ' + item.level + '  ' + item.message + fields;
-  }).join('\n');
-}
-function copyLogs() {
-  const text = logLines();
-  if (!text) { log('暂无日志可复制', true); return; }
-  navigator.clipboard.writeText(text).then(function () { log('已复制 ' + lastLogs.length + ' 条日志'); },
-    function () { log('复制失败：浏览器未授权剪贴板', true); });
-}
-function downloadLogs() {
-  const text = logLines();
-  if (!text) { log('暂无日志可下载', true); return; }
-  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'wpbot-relay-logs-' + new Date().toISOString().replace(/[:.]/g, '-') + '.txt';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
-async function loadTimings() {
-  const table = document.getElementById('timingsTable');
-  try {
-    const payload = await api('/admin/api/timings');
-    const timings = payload.timings || [];
-    const body = table.querySelector('tbody');
-    body.innerHTML = '';
-    timings.forEach(function (item) {
-      const row = document.createElement('tr');
-      const t = cell(item.at); t.className = 'mono'; row.appendChild(t);
-      row.appendChild(cell(item.duration_ms));
-      row.appendChild(cell((item.outcome || '') + (item.error_code ? ' / ' + item.error_code : '')));
-      const r = cell(item.request_id); r.className = 'mono'; row.appendChild(r);
-      body.appendChild(row);
-    });
-    table.classList.toggle('hidden', timings.length === 0);
-  } catch (e) { log('读取耗时失败：' + e.message, true); }
-}
-async function createBindingCode() {
-  try {
-    const payload = await api('/admin/api/binding-code', { ttl_seconds: 600 });
-    document.getElementById('bindingCode').textContent = payload.binding_code;
-    document.getElementById('bindingHint').textContent =
-      payload.instruction + '（有效期至 ' + payload.expires_at + '，一次有效）';
-    document.getElementById('bindingBox').classList.remove('hidden');
-    log('绑定码已生成：' + payload.binding_code);
-  } catch (e) { log('生成绑定码失败：' + e.message, true); }
-}
-async function createPairing() {
-  try {
-    const payload = await api('/admin/api/pairing-code', { ttl_seconds: 600 });
-    document.getElementById('pairingString').value = payload.pairing_string;
-    document.getElementById('pairingString').select();
-    document.getElementById('pairingHint').textContent =
-      '有效期至 ' + payload.expires_at + '；请粘贴到插件「连接 Relay」页面。';
-    log('已生成配对字符串（一次有效，10 分钟内使用）');
-  } catch (e) { log('生成配对字符串失败：' + e.message, true); }
-}
-async function loadIlinkStatus() {
-  try {
-    const s = await api('/admin/api/ilink/status');
-    let html =
-      '<span class="dot ' + (s.running ? 'on' : 'off') + '"></span>' +
-      '凭据：' + (s.credential_exists ? '已保存' : '未登录') +
-      ' ｜ 通道：' + (s.running ? '运行中' : '已停止') +
-      (s.last_error ? ' ｜ 最近错误：' + s.last_error : '');
-    if (s.credential_expired) {
-      html += '<div class="banner error" style="margin-top:8px">' +
-        '<strong>会话已过期，需要重新扫码</strong>：点「获取登录二维码」重新扫码，再点「启动通道」。' +
-        '在重新扫码前请勿反复点「启动通道」，旧凭据会持续失败。</div>';
-    }
-    document.getElementById('ilinkState').innerHTML = html;
-  } catch (e) { document.getElementById('ilinkState').textContent = '读取 iLink 状态失败：' + e.message; }
-}
-async function startChannel() {
-  try { await api('/admin/api/ilink/start', {}); log('通道已启动'); loadIlinkStatus(); }
-  catch (e) { log('启动通道失败：' + e.message, true); loadIlinkStatus(); }
-}
-async function stopChannel() {
-  try { await api('/admin/api/ilink/stop', {}); log('通道已停止（凭据仍保留）'); loadIlinkStatus(); }
-  catch (e) { log('停止通道失败：' + e.message, true); loadIlinkStatus(); }
-}
-async function startIlink() {
-  try {
-    const payload = await api('/admin/api/ilink/login', {});
-    if (payload.session_id) {
-      document.getElementById('qrImage').src = '/admin/api/ilink/qr/' + encodeURIComponent(payload.session_id);
-      document.getElementById('qrOpen').href = payload.scan_url || '#';
-      document.getElementById('qrBox').classList.remove('hidden');
-      document.getElementById('qrStatus').textContent = '等待扫码…';
-      pollIlink(payload.session_id);
-    } else {
-      log('未获取到二维码：' + (payload.status || ''), true);
-    }
-  } catch (e) { log('发起 iLink 登录失败：' + e.message, true); }
-}
-async function pollIlink(sessionId) {
-  try {
-    const s = await api('/admin/api/ilink/login/' + encodeURIComponent(sessionId));
-    document.getElementById('qrStatus').textContent = s.message || s.status;
-    if (s.status === 'succeeded') { log('iLink 登录成功，凭据已保存；点「启动通道」开始收发'); loadIlinkStatus(); return; }
-    if (s.status === 'failed') { log('iLink 登录失败：' + (s.message || ''), true); loadIlinkStatus(); return; }
-    setTimeout(function () { pollIlink(sessionId); }, 2000);
-  } catch (e) { log('查询 iLink 状态失败：' + e.message, true); }
-}
-async function loadSettings() {
-  try {
-    const payload = await api('/admin/api/settings');
-    const v = payload.values;
-    document.getElementById('aiEnabled').checked = !!v['ai.enabled'];
-    document.getElementById('aiProvider').value = v['ai.provider'] || 'openai';
-    document.getElementById('aiBaseURL').value = v['ai.base_url'] || '';
-    document.getElementById('aiModel').value = v['ai.model'] || '';
-    document.getElementById('aiAPIKey').value = '';
-    document.getElementById('aiTimeout').value = v['ai.timeout_ms'] || 30000;
-    document.getElementById('aiTokens').value = v['ai.max_output_tokens'] || 1024;
-    document.getElementById('aiContextTurns').value = v['ai.context_turns'] || 10;
-    document.getElementById('rateLimit').value = v['rate_limit.per_minute'] || 30;
-    document.getElementById('confirmationTTL').value = v['confirmation.ttl_seconds'] || 300;
-    document.getElementById('dedupHours').value = v['dedup.retention_hours'] || 72;
-    document.getElementById('wpTimeout').value = v['wp.http_timeout_ms'] || 15000;
-    document.getElementById('wpPerPage').value = v['wp.per_page_max'] || 50;
-    document.getElementById('pollSeconds').value = v['site_events.poll_seconds'] || 60;
-    document.getElementById('ssrfPrivate').checked = !!v['ssrf.allow_private_networks'];
-    const overridden = payload.overridden || [];
-    document.getElementById('overridden').textContent = overridden.length
-      ? '已覆盖环境变量的键：' + overridden.join('、')
-      : '当前使用环境变量默认值。';
-  } catch (e) { log('读取配置失败：' + e.message, true); }
-}
-function intValue(id) { return Number(document.getElementById(id).value); }
-async function saveSettings() {
-  try {
-    const values = {
-      'ai.enabled': document.getElementById('aiEnabled').checked,
-      'ai.provider': document.getElementById('aiProvider').value,
-      'ai.base_url': document.getElementById('aiBaseURL').value.trim(),
-      'ai.model': document.getElementById('aiModel').value.trim(),
-      'ai.timeout_ms': intValue('aiTimeout'),
-      'ai.max_output_tokens': intValue('aiTokens'),
-      'ai.context_turns': intValue('aiContextTurns'),
-      'rate_limit.per_minute': intValue('rateLimit'),
-      'confirmation.ttl_seconds': intValue('confirmationTTL'),
-      'dedup.retention_hours': intValue('dedupHours'),
-      'wp.http_timeout_ms': intValue('wpTimeout'),
-      'wp.per_page_max': intValue('wpPerPage'),
-      'site_events.poll_seconds': intValue('pollSeconds'),
-      'ssrf.allow_private_networks': document.getElementById('ssrfPrivate').checked
+  /* ================= 通用组件 ================= */
+  function Badge(props) {
+    var MAP = {
+      active: 'ok', enabled: 'ok', success: 'ok', running: 'ok', ok: 'ok',
+      pending: 'warn', queued: 'warn', processing: 'warn', needs_reconciliation: 'warn', cancelled: 'warn', warn: 'warn',
+      failed: 'bad', error: 'bad', expired: 'bad', revoked: 'bad', bad: 'bad',
+      disabled: 'dim', unknown: 'dim'
     };
-    const apiKey = document.getElementById('aiAPIKey').value;
-    if (apiKey) values['ai.api_key'] = apiKey;
-    const payload = await api('/admin/api/settings', { values: values }, 'PUT');
-    document.getElementById('aiAPIKey').value = '';
-    log('配置已保存并生效：' + (payload.updated || []).join('、'));
-    loadSettings();
-  } catch (e) { log('保存失败：' + e.message, true); }
-}
-async function logout() {
-  try { await api('/admin/api/logout', {}); csrf = ''; log('已退出'); refresh(); }
-  catch (e) { log('退出失败：' + e.message, true); }
-}
-refresh();
+    var key = MAP[String(props.status || '').toLowerCase()] || 'dim';
+    return <span className={'badge badge-' + key}>{props.children || props.status}</span>;
+  }
+
+  function StatusDot(props) {
+    return <span className={'dot ' + (props.tone || 'off')} />;
+  }
+
+  
+
+  function Empty(props) {
+    return (
+      <div className="empty">
+        <Icon name={props.icon || 'Inbox'} size={22} />
+        <p>{props.text || '暂无数据'}</p>
+        {props.action}
+      </div>
+    );
+  }
+
+  function Skeleton(props) {
+    var rows = [];
+    for (var i = 0; i < (props.rows || 4); i++) {
+      rows.push(<div key={i} className="sk" style={{ height: 14, marginBottom: 10, width: (100 - i * 7) + '%' }} />);
+    }
+    return <div style={{ padding: '14px 2px' }}>{rows}</div>;
+  }
+
+  function Modal(props) {
+    useEffect(function () {
+      function onKey(e) { if (e.key === 'Escape' && props.onClose) props.onClose(); }
+      document.addEventListener('keydown', onKey);
+      return function () { document.removeEventListener('keydown', onKey); };
+    }, []);
+    return (
+      <div className="overlay" onMouseDown={function (e) { if (e.target === e.currentTarget && props.onClose) props.onClose(); }}>
+        <div className="modal" role="dialog" aria-modal="true">
+          <div className="modal-head">
+            <Icon name={props.icon || 'Info'} size={14} />
+            <h3>{props.title}</h3>
+            <button className="icon-btn" onClick={props.onClose} title="关闭"><Icon name="X" size={14} /></button>
+          </div>
+          <div className="modal-body">{props.children}</div>
+          {props.footer ? <div className="modal-foot">{props.footer}</div> : null}
+        </div>
+      </div>
+    );
+  }
+
+  function useResource(loader, deps) {
+    var [state, setState] = useState({ loading: true, data: null, error: null });
+    var ref = useRef(loader);
+    ref.current = loader;
+    var reload = useCallback(async function () {
+      setState(function (s) { return { loading: true, data: s.data, error: null }; });
+      try {
+        var data = await ref.current();
+        setState({ loading: false, data: data, error: null });
+      } catch (e) {
+        setState({ loading: false, data: null, error: e.message });
+      }
+    }, []);
+    useEffect(function () { reload(); }, (deps || []).concat([reload]));
+    return { loading: state.loading, data: state.data, error: state.error, reload: reload };
+  }
+
+  /* ================= 导航 ================= */
+  var NAV = [
+    { group: '控制台', items: [{ id: 'overview', label: '总览', icon: 'LayoutDashboard' }] },
+    { group: '通道与站点', items: [
+      { id: 'ilink', label: 'iLink 通道', icon: 'QrCode' },
+      { id: 'sites', label: '站点列表', icon: 'Globe' }
+    ] },
+    { group: '身份与权限', items: [
+      { id: 'pairing', label: 'WordPress 配对', icon: 'PlugZap' },
+      { id: 'binding', label: '微信绑定', icon: 'KeyRound' },
+      { id: 'users', label: '用户', icon: 'Users' },
+      { id: 'principals', label: '微信身份', icon: 'Fingerprint' },
+      { id: 'audit', label: '审计日志', icon: 'ScrollText' }
+    ] },
+    { group: '运维', items: [
+      { id: 'tasks', label: '任务队列', icon: 'ListChecks' },
+      { id: 'diagnostics', label: '日志与诊断', icon: 'Activity' }
+    ] },
+    { group: '系统', items: [{ id: 'settings', label: '运行配置', icon: 'Sliders' }] }
+  ];
+
+  var PAGE_META = {
+    overview: { title: '总览', crumb: '控制台', desc: '通道、站点与任务的实时状态' },
+    ilink: { title: 'iLink 通道', crumb: '通道与站点', desc: '扫码登录、启停微信通道；凭据保存在 /data/ilink/token.json（0600）' },
+    sites: { title: '站点列表', crumb: '通道与站点', desc: '管理接入 Relay 的 WordPress 站点，检查连通性与插件版本' },
+    pairing: { title: 'WordPress 配对', crumb: '身份与权限', desc: '一次性配对字符串，10 分钟内有效、用完即焚' },
+    binding: { title: '微信绑定', crumb: '身份与权限', desc: '为管理员账号绑定微信身份，绑定码 10 分钟有效' },
+    users: { title: '用户', crumb: '身份与权限', desc: 'Relay 账号列表' },
+    principals: { title: '微信身份', crumb: '身份与权限', desc: '已绑定的微信外部身份，可随时解绑' },
+    audit: { title: '审计日志', crumb: '身份与权限', desc: '最近的管理与业务操作记录' },
+    tasks: { title: '任务队列', crumb: '运维', desc: '异步任务执行情况，失败任务可重新入队' },
+    diagnostics: { title: '日志与诊断', crumb: '运维', desc: '运行日志与消息耗时并排查看，定位模型或 WordPress 调用瓶颈' },
+    settings: { title: '运行配置', crumb: '系统', desc: '保存后新请求立即生效；监听地址、密钥等系统项仍需重启' }
+  };
+
+  /* ================= 登录 ================= */
+  function LoginView(props) {
+    var [username, setUsername] = useState('');
+    var [password, setPassword] = useState('');
+    var [busy, setBusy] = useState(false);
+    var [msg, setMsg] = useState('');
+
+    async function submit(e) {
+      if (e) e.preventDefault();
+      setBusy(true);
+      setMsg('');
+      try {
+        var payload = await api('/admin/api/login', { username: username.trim(), password: password });
+        setPassword('');
+        props.onLogin(payload);
+      } catch (err) {
+        setMsg(err.message);
+      }
+      setBusy(false);
+    }
+
+    return (
+      <div className="login">
+        <form className="login-card card" onSubmit={submit}>
+          <div className="brand">
+            <span className="mark">W</span>
+            <span>
+              <b>WP Bot Assistant</b>
+              <span>Relay Console</span>
+            </span>
+          </div>
+          <div className="field">
+            <label>用户名</label>
+            <input type="text" autoComplete="username" value={username} placeholder="站长"
+              onChange={function (e) { setUsername(e.target.value); }} />
+          </div>
+          <div className="field">
+            <label>口令</label>
+            <input type="password" autoComplete="current-password" value={password} placeholder="至少 12 位"
+              onChange={function (e) { setPassword(e.target.value); }} />
+          </div>
+          <button className="btn btn-primary" style={{ width: '100%', height: 34 }} disabled={busy || !username || !password}>
+            <Icon name={busy ? 'Loader' : 'LogIn'} size={14} />
+            {busy ? '正在登录…' : '登录'}
+          </button>
+          {msg ? <div className="login-err">{msg}</div> : null}
+          {props.notice ? <div className="login-err">{props.notice}</div> : null}
+          {props.hasCredential === false ? (
+            <div className="login-foot">
+              尚未设置管理口令：请先运行安装向导，或执行<br />
+              <code>wpbot-relay admin set-password --user-id 1</code>
+            </div>
+          ) : (
+            <div className="login-foot">管理台仅建议在本机 / 内网访问，或置于 HTTPS 反向代理之后。</div>
+          )}
+        </form>
+      </div>
+    );
+  }
+
+  /* ================= 总览 ================= */
+  function OverviewPage(props) {
+    var ilink = useResource(GET.ilink, []);
+    var sites = useResource(GET.sites, []);
+    var tasks = useResource(GET.tasks, []);
+    var users = useResource(GET.users, []);
+    var logs = useResource(GET.logs, []);
+
+    var siteList = (sites.data && sites.data.sites) || [];
+    var taskList = (tasks.data && tasks.data.tasks) || [];
+    var userList = (users.data && users.data.users) || [];
+    var logList = (logs.data && logs.data.logs) || [];
+    var s = ilink.data || {};
+
+    var activeSites = siteList.filter(function (x) { return x.status === 'active'; }).length;
+    var failedTasks = taskList.filter(function (x) {
+      return ['failed', 'cancelled', 'needs_reconciliation'].indexOf(x.status) >= 0;
+    });
+    var alarms = logList.filter(function (x) { return x.level === 'ERROR' || x.level === 'WARN'; }).slice(0, 6);
+
+    return (
+      <div>
+        <div className="grid c4" style={{ marginBottom: 14 }}>
+          <div className={'stat' + (s.running ? '' : ' warn')}>
+            <div className="lab"><Icon name="Radio" size={12} /> 微信通道</div>
+            <div className="val">{ilink.loading ? '—' : (s.running ? '运行中' : '已停止')}</div>
+            <div className="sub">{s.credential_exists ? '凭据已保存' : '尚未扫码登录'}</div>
+          </div>
+          <div className="stat">
+            <div className="lab"><Icon name="Globe" size={12} /> 站点</div>
+            <div className="val">{sites.loading ? '—' : siteList.length}</div>
+            <div className="sub">{activeSites} 个启用中</div>
+          </div>
+          <div className={'stat' + (failedTasks.length ? ' bad' : '')}>
+            <div className="lab"><Icon name="ListChecks" size={12} /> 待处理任务</div>
+            <div className="val">{tasks.loading ? '—' : failedTasks.length}</div>
+            <div className="sub">共 {taskList.length} 条记录</div>
+          </div>
+          <div className="stat">
+            <div className="lab"><Icon name="Users" size={12} /> 用户</div>
+            <div className="val">{users.loading ? '—' : userList.length}</div>
+            <div className="sub">{props.session.user ? props.session.user.name : '-'}</div>
+          </div>
+        </div>
+
+        <div className="grid split">
+          <div>
+            <div className="card">
+              <div className="card-head">
+                <Icon name="Radio" size={14} />
+                <h3>通道状态</h3>
+                <span className="grow" />
+                <button className="btn btn-ghost" onClick={function () { props.navigate('ilink'); }}>
+                  管理 <Icon name="ChevronRight" size={13} />
+                </button>
+              </div>
+              {ilink.error ? <div className="banner banner-bad"><Icon name="AlertTriangle" size={14} />{ilink.error}</div> : (
+                <div className="status-strip">
+                  <StatusDot tone={s.running ? 'on' : 'off'} />
+                  <span className="kv">通道 <b>{s.running ? '运行中' : '已停止'}</b></span>
+                  <span className="sep" />
+                  <span className="kv">凭据 <b>{s.credential_exists ? '已保存' : '未登录'}</b></span>
+                  <span className="sep" />
+                  <span className="kv">{s.credential_expired ? <Badge status="expired">会话过期</Badge> : <Badge status="active">有效</Badge>}</span>
+                </div>
+              )}
+              {s.credential_expired ? (
+                <div className="banner banner-bad" style={{ marginTop: 12 }}>
+                  <Icon name="AlertTriangle" size={14} />
+                  <span><b>会话已过期，需要重新扫码。</b>先获取登录二维码完成扫码，再启动通道；重扫之前反复点「启动通道」只会持续失败。</span>
+                </div>
+              ) : null}
+              {s.last_error ? <div className="mono" style={{ marginTop: 10, color: '#a08a86' }}>最近错误：{s.last_error}</div> : null}
+            </div>
+
+            <div className="card">
+              <div className="card-head">
+                <Icon name="ListChecks" size={14} />
+                <h3>失败任务</h3>
+                <span className="grow" />
+                <button className="btn btn-ghost" onClick={function () { props.navigate('tasks'); }}>
+                  全部 <Icon name="ChevronRight" size={13} />
+                </button>
+              </div>
+              {tasks.loading ? <Skeleton rows={3} /> : failedTasks.length === 0 ? (
+                <Empty icon="CheckCircle2" text="没有待处理的失败任务" />
+              ) : (
+                <div className="tbl-wrap">
+                  <table>
+                    <thead><tr><th>ID</th><th>站点</th><th>动作</th><th>状态</th><th>错误码</th><th style={{ textAlign: 'right' }}>操作</th></tr></thead>
+                    <tbody>
+                      {failedTasks.slice(0, 5).map(function (t) {
+                        return (
+                          <tr key={t.id}>
+                            <td className="mono">#{t.id}</td>
+                            <td>{t.site_id}</td>
+                            <td className="mono">{t.action}</td>
+                            <td><Badge status={t.status} /></td>
+                            <td className="mono">{t.last_error_code || '-'}</td>
+                            <td>
+                              <div className="cell-actions">
+                                <button className="btn btn-ghost" onClick={function () { props.retryTask(t.id); }}>
+                                  <Icon name="RotateCw" size={13} /> 重试
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <div className="card">
+              <div className="card-head">
+                <Icon name="AlertTriangle" size={14} />
+                <h3>最近告警</h3>
+                <span className="grow" />
+                <button className="btn btn-ghost" onClick={function () { props.navigate('diagnostics'); }}>
+                  日志 <Icon name="ChevronRight" size={13} />
+                </button>
+              </div>
+              {logs.loading ? <Skeleton rows={4} /> : alarms.length === 0 ? (
+                <Empty icon="ShieldCheck" text="近期没有 WARN / ERROR 日志" />
+              ) : (
+                <div style={{ display: 'grid', gap: 10 }}>
+                  {alarms.map(function (item, i) {
+                    return (
+                      <div key={i} style={{ display: 'flex', gap: 9, alignItems: 'baseline' }}>
+                        <span className={'lvl lvl-' + item.level} style={{ flex: 'none', width: 42 }}>{item.level}</span>
+                        <span className="mono" style={{ flex: 1, color: 'var(--text-2)', fontFamily: 'var(--mono)', fontSize: 11, wordBreak: 'break-word' }}>
+                          {item.message}
+                          <span style={{ display: 'block', color: '#666560', fontSize: 10.5 }}>{item.ts}</span>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="card">
+              <div className="card-head"><Icon name="Zap" size={14} /><h3>快捷操作</h3></div>
+              <div style={{ display: 'grid', gap: 8 }}>
+                <button className="btn" style={{ justifyContent: 'space-between' }} onClick={function () { props.navigate('pairing'); }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}><Icon name="PlugZap" size={13} /> 生成 WordPress 配对字符串</span>
+                  <Icon name="ChevronRight" size={13} />
+                </button>
+                <button className="btn" style={{ justifyContent: 'space-between' }} onClick={function () { props.navigate('binding'); }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}><Icon name="KeyRound" size={13} /> 生成微信绑定码</span>
+                  <Icon name="ChevronRight" size={13} />
+                </button>
+                <button className="btn" style={{ justifyContent: 'space-between' }} onClick={function () { props.navigate('ilink'); }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}><Icon name="QrCode" size={13} /> 扫码登录微信通道</span>
+                  <Icon name="ChevronRight" size={13} />
+                </button>
+                <button className="btn" style={{ justifyContent: 'space-between' }} onClick={function () { props.navigate('settings'); }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}><Icon name="Sliders" size={13} /> 修改运行配置</span>
+                  <Icon name="ChevronRight" size={13} />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ================= iLink ================= */
+  function IlinkPage(props) {
+    var res = useResource(GET.ilink, []);
+    var [qr, setQr] = useState(null);
+    var [qrStatus, setQrStatus] = useState('');
+    var [busy, setBusy] = useState('');
+    var pollRef = useRef(null);
+
+    useEffect(function () {
+      return function () { if (pollRef.current) clearTimeout(pollRef.current); };
+    }, []);
+
+    var s = res.data || {};
+
+    async function run(name, fn) {
+      setBusy(name);
+      try { await fn(); } catch (e) { props.notify(e.message, 'bad'); }
+      setBusy('');
+    }
+
+    function startChannel() {
+      run('start', async function () {
+        await api('/admin/api/ilink/start', {});
+        props.notify('通道已启动');
+        res.reload();
+      });
+    }
+    function stopChannel() {
+      run('stop', async function () {
+        await api('/admin/api/ilink/stop', {});
+        props.notify('通道已停止（凭据仍保留）');
+        res.reload();
+      });
+    }
+
+    function poll(sessionId) {
+      pollRef.current = setTimeout(async function () {
+        try {
+          var st = await api('/admin/api/ilink/login/' + encodeURIComponent(sessionId));
+          setQrStatus(st.message || st.status);
+          if (st.status === 'succeeded') {
+            props.notify('扫码成功，凭据已保存；点「启动通道」开始收发');
+            res.reload();
+            setQrStatus('登录成功，凭据已保存');
+            return;
+          }
+          if (st.status === 'failed') {
+            props.notify('iLink 登录失败：' + (st.message || ''), 'bad');
+            res.reload();
+            return;
+          }
+          poll(sessionId);
+        } catch (e) {
+          setQrStatus('查询状态失败：' + e.message);
+        }
+      }, 2000);
+    }
+
+    function startLogin() {
+      run('login', async function () {
+        var payload = await api('/admin/api/ilink/login', {});
+        if (!payload.session_id) {
+          props.notify('未获取到二维码：' + (payload.status || ''), 'bad');
+          return;
+        }
+        setQr({ sessionId: payload.session_id, scanUrl: payload.scan_url || '' });
+        setQrStatus('等待扫码…');
+        poll(payload.session_id);
+      });
+    }
+
+    return (
+      <div>
+        <div className="grid split">
+          <div className="card">
+            <div className="card-head"><Icon name="Radio" size={14} /><h3>通道状态</h3>
+              <span className="grow" />
+              <button className="icon-btn" title="刷新" onClick={res.reload}><Icon name="RefreshCw" size={13} /></button>
+            </div>
+            {res.loading && !res.data ? <Skeleton rows={2} /> : res.error ? (
+              <div className="banner banner-bad"><Icon name="AlertTriangle" size={14} />{res.error}</div>
+            ) : (
+              <div>
+                <div className="status-strip">
+                  <StatusDot tone={s.running ? 'on' : 'off'} />
+                  <span className="kv">通道 <b>{s.running ? '运行中' : '已停止'}</b></span>
+                  <span className="sep" />
+                  <span className="kv">凭据 <b>{s.credential_exists ? '已保存' : '未登录'}</b></span>
+                  <span className="sep" />
+                  <span className="kv">{s.credential_expired ? <Badge status="expired">会话过期</Badge> : <Badge status="active">可用</Badge>}</span>
+                </div>
+                {s.credential_expired ? (
+                  <div className="banner banner-bad" style={{ marginTop: 12 }}>
+                    <Icon name="AlertTriangle" size={14} />
+                    <span><b>会话已过期，需要重新扫码。</b>点「获取登录二维码」重新扫码后再启动通道。</span>
+                  </div>
+                ) : null}
+                {s.last_error ? <div className="mono" style={{ marginTop: 10 }}>最近错误：{s.last_error}</div> : null}
+                <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+                  <button className="btn btn-primary" onClick={startChannel} disabled={busy === 'start'}>
+                    <Icon name="Play" size={13} /> 启动通道
+                  </button>
+                  <button className="btn" onClick={stopChannel} disabled={busy === 'stop'}>
+                    <Icon name="Square" size={12} /> 停止通道
+                  </button>
+                  <button className="btn" onClick={startLogin} disabled={busy === 'login'}>
+                    <Icon name="QrCode" size={13} /> 获取登录二维码
+                  </button>
+                </div>
+                <div className="card-note" style={{ marginTop: 12, marginBottom: 0 }}>
+                  扫码后点「启动通道」即可收发，无需重启；设置 <code>ILINK_SDK</code> 后重启会自动启动通道。
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <div className="card-head"><Icon name="QrCode" size={14} /><h3>扫码登录</h3></div>
+            {!qr ? (
+              <Empty icon="ScanLine" text="尚未发起登录，点左侧「获取登录二维码」" />
+            ) : (
+              <div className="qr-wrap">
+                <div className="qr-box"><img src={'/admin/api/ilink/qr/' + encodeURIComponent(qr.sessionId)} alt="iLink 登录二维码" /></div>
+                <div className="qr-meta">
+                  <div style={{ color: 'var(--text-2)' }}>{qrStatus}</div>
+                  <div style={{ marginTop: 8 }}>用微信扫码，完成后本页会自动更新状态。</div>
+                  {qr.scanUrl ? (
+                    <div style={{ marginTop: 8 }}>
+                      <a href={qr.scanUrl} target="_blank" rel="noreferrer">二维码显示异常？在微信页面打开</a>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ================= 站点 ================= */
+  function SitesPage(props) {
+    var res = useResource(GET.sites, []);
+    var [keyword, setKeyword] = useState('');
+    var [status, setStatus] = useState('all');
+    var [editing, setEditing] = useState(null);
+    var [removing, setRemoving] = useState(null);
+    var [saving, setSaving] = useState(false);
+
+    var list = (res.data && res.data.sites) || [];
+    var filtered = useMemo(function () {
+      return list.filter(function (s) {
+        if (status !== 'all' && s.status !== status) return false;
+        if (!keyword) return true;
+        var k = keyword.toLowerCase();
+        return String(s.name || '').toLowerCase().indexOf(k) >= 0 ||
+          String(s.url || '').toLowerCase().indexOf(k) >= 0 ||
+          String(s.id).indexOf(k) >= 0 ||
+          String(s.note || '').toLowerCase().indexOf(k) >= 0;
+      });
+    }, [list, keyword, status]);
+
+    async function doCheck(site) {
+      try {
+        var payload = await api('/admin/api/sites/' + site.id + '/check', {});
+        props.notify('站点 ' + site.id + ' 检查完成：' + payload.site.status + ' / ' + (payload.site.plugin_version || '未识别版本'));
+      } catch (e) { props.notify('检查失败：' + e.message, 'bad'); }
+      res.reload();
+    }
+
+    async function doToggle(site) {
+      try {
+        await api('/admin/api/sites/' + site.id + '/status', { status: site.status === 'disabled' ? 'active' : 'disabled' });
+        props.notify('站点 ' + site.id + ' 已' + (site.status === 'disabled' ? '启用' : '停用'));
+      } catch (e) { props.notify('状态更新失败：' + e.message, 'bad'); }
+      res.reload();
+    }
+
+    async function saveEdit() {
+      if (!editing || !editing.name.trim()) return;
+      setSaving(true);
+      try {
+        await api('/admin/api/sites/' + editing.id, { name: editing.name.trim(), note: editing.note }, 'PATCH');
+        props.notify('站点 ' + editing.id + ' 已更新');
+        setEditing(null);
+        res.reload();
+      } catch (e) { props.notify('更新失败：' + e.message, 'bad'); }
+      setSaving(false);
+    }
+
+    async function confirmRemove() {
+      if (!removing) return;
+      setSaving(true);
+      try {
+        await api('/admin/api/sites/' + removing.id, {}, 'DELETE');
+        props.notify('站点 ' + removing.id + ' 已删除');
+        setRemoving(null);
+        res.reload();
+      } catch (e) { props.notify('删除失败：' + e.message, 'bad'); }
+      setSaving(false);
+    }
+
+    return (
+      <div>
+        <div className="tbl-toolbar">
+          <div className="search">
+            <Icon name="Search" size={13} />
+            <input type="text" placeholder="搜索名称 / 域名 / 备注" value={keyword}
+              onChange={function (e) { setKeyword(e.target.value); }} />
+          </div>
+          <select style={{ width: 130 }} value={status} onChange={function (e) { setStatus(e.target.value); }}>
+            <option value="all">全部状态</option>
+            <option value="active">启用</option>
+            <option value="disabled">停用</option>
+          </select>
+          <span className="grow" />
+          <span className="count">{filtered.length} / {list.length} 个站点</span>
+          <button className="btn" onClick={res.reload}><Icon name="RefreshCw" size={13} /> 刷新</button>
+        </div>
+
+        {res.loading && !res.data ? <div className="card"><Skeleton rows={5} /></div> : res.error ? (
+          <div className="banner banner-bad"><Icon name="AlertTriangle" size={14} />{res.error}</div>
+        ) : list.length === 0 ? (
+          <div className="card"><Empty icon="Globe" text="还没有站点：用「WordPress 配对」或在 CLI 中注册" /></div>
+        ) : (
+          <div className="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style={{ width: 54 }}>ID</th><th>名称</th><th>URL</th><th style={{ width: 84 }}>状态</th>
+                  <th style={{ width: 96 }}>插件</th><th>备注</th><th style={{ width: 150 }}>最近检查</th>
+                  <th style={{ width: 132, textAlign: 'right' }}>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map(function (s) {
+                  return (
+                    <tr key={s.id}>
+                      <td className="mono">{s.id}</td>
+                      <td style={{ color: 'var(--text)', fontWeight: 500 }}>{s.name}</td>
+                      <td className="mono" style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={s.url}>{s.url}</td>
+                      <td><Badge status={s.status} /></td>
+                      <td className="mono">{s.plugin_version || '-'}</td>
+                      <td style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={s.note || ''}>{s.note || '-'}</td>
+                      <td className="mono">{s.last_checked_at || '-'}</td>
+                      <td>
+                        <div className="cell-actions">
+                          <button className="icon-btn" title="检查连通性" onClick={function () { doCheck(s); }}><Icon name="PlugZap" size={13} /></button>
+                          <button className="icon-btn" title="编辑" onClick={function () { setEditing({ id: s.id, name: s.name, note: s.note || '', url: s.url }); }}><Icon name="Pencil" size={13} /></button>
+                          <button className="icon-btn" title={s.status === 'disabled' ? '启用' : '停用'} onClick={function () { doToggle(s); }}>
+                            <Icon name="Power" size={13} />
+                          </button>
+                          <button className="icon-btn danger" title="删除" onClick={function () { setRemoving(s); }}><Icon name="Trash2" size={13} /></button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filtered.length === 0 ? (
+                  <tr><td colSpan="8"><Empty icon="Search" text="没有匹配的站点" /></td></tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {editing ? (
+          <Modal title={'编辑站点 #' + editing.id} icon="Pencil" onClose={function () { setEditing(null); }}
+            footer={
+              <React.Fragment>
+                <button className="btn" onClick={function () { setEditing(null); }}>取消</button>
+                <button className="btn btn-primary" onClick={saveEdit} disabled={saving || !editing.name.trim()}>
+                  <Icon name="Check" size={13} /> 保存
+                </button>
+              </React.Fragment>
+            }>
+            <div className="field">
+              <label>站点 URL</label>
+              <input type="text" value={editing.url} readOnly style={{ color: 'var(--muted)', fontFamily: 'var(--mono)', fontSize: 12 }} />
+              <div className="help">URL 由配对流程写入，管理台不可修改。</div>
+            </div>
+            <div className="field">
+              <label>站点名称</label>
+              <input type="text" value={editing.name} autoFocus
+                onChange={function (e) { setEditing(Object.assign({}, editing, { name: e.target.value })); }} />
+            </div>
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label>备注</label>
+              <textarea rows="3" value={editing.note} placeholder="例如：主站 / 测试环境"
+                onChange={function (e) { setEditing(Object.assign({}, editing, { note: e.target.value })); }} />
+            </div>
+          </Modal>
+        ) : null}
+
+        {removing ? (
+          <Modal title="删除站点" icon="Trash2" onClose={function () { setRemoving(null); }}
+            footer={
+              <React.Fragment>
+                <button className="btn" onClick={function () { setRemoving(null); }}>取消</button>
+                <button className="btn btn-danger" onClick={confirmRemove} disabled={saving}>
+                  <Icon name="Trash2" size={13} /> 确认删除
+                </button>
+              </React.Fragment>
+            }>
+            <div className="banner banner-warn">
+              <Icon name="AlertTriangle" size={14} />
+              <span>将删除站点 <b>{removing.name}</b>（#{removing.id}）及其关联凭据，此操作不可撤销。</span>
+            </div>
+          </Modal>
+        ) : null}
+      </div>
+    );
+  }
+
+  /* ================= 配对 / 绑定 ================= */
+  function PairingPage(props) {
+    var [busy, setBusy] = useState(false);
+    var [code, setCode] = useState('');
+    var [expires, setExpires] = useState('');
+
+    async function generate() {
+      setBusy(true);
+      try {
+        var payload = await api('/admin/api/pairing-code', { ttl_seconds: 600 });
+        setCode(payload.pairing_string);
+        setExpires(payload.expires_at || '');
+        props.notify('配对字符串已生成，10 分钟内有效');
+      } catch (e) { props.notify('生成失败：' + e.message, 'bad'); }
+      setBusy(false);
+    }
+
+    function copy() {
+      if (!code) return;
+      navigator.clipboard.writeText(code).then(function () { props.notify('已复制配对字符串'); },
+        function () { props.notify('复制失败：浏览器未授权剪贴板', 'bad'); });
+    }
+
+    return (
+      <div className="grid split">
+        <div className="card">
+          <div className="card-head"><Icon name="PlugZap" size={14} /><h3>生成配对字符串</h3></div>
+          <div className="card-note">
+            一次性字符串，粘贴到 WordPress 后台「设置 → WP Bot Assistant → 连接 Relay」。
+            10 分钟内有效、单次使用；重新生成会使旧字符串立即失效。
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn btn-primary" onClick={generate} disabled={busy}>
+              <Icon name="KeyRound" size={13} /> {busy ? '生成中…' : '生成'}
+            </button>
+            <button className="btn" onClick={copy} disabled={!code}><Icon name="Copy" size={13} /> 复制</button>
+          </div>
+          <div className="field" style={{ marginTop: 16, marginBottom: 0 }}>
+            <label>配对字符串</label>
+            <textarea rows="4" readOnly value={code} placeholder="生成后显示在这里"
+              style={{ fontSize: 12, letterSpacing: '0.02em' }} />
+            {expires ? <div className="help">有效期至 {expires}</div> : null}
+          </div>
+        </div>
+        <div className="card">
+          <div className="card-head"><Icon name="Info" size={14} /><h3>使用步骤</h3></div>
+          <div className="kv-list" style={{ gridTemplateColumns: '22px 1fr', gap: '11px 10px' }}>
+            <span className="mono" style={{ color: 'var(--accent)' }}>1</span><span style={{ fontFamily: 'inherit', fontSize: 12.5 }}>在 WordPress 安装并启用 WP Bot Assistant 插件</span>
+            <span className="mono" style={{ color: 'var(--accent)' }}>2</span><span style={{ fontFamily: 'inherit', fontSize: 12.5 }}>进入「设置 → WP Bot Assistant → 连接 Relay」</span>
+            <span className="mono" style={{ color: 'var(--accent)' }}>3</span><span style={{ fontFamily: 'inherit', fontSize: 12.5 }}>粘贴配对字符串，保存后站点出现在「站点列表」</span>
+            <span className="mono" style={{ color: 'var(--accent)' }}>4</span><span style={{ fontFamily: 'inherit', fontSize: 12.5 }}>回到站点列表点「检查」确认插件握手成功</span>
+          </div>
+          <div className="banner banner-info" style={{ marginTop: 16 }}>
+            <Icon name="ShieldCheck" size={14} />
+            <span>配对字符串等价于站点注册凭据，请通过安全信道传递，不要贴在公开渠道。</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  function BindingPage(props) {
+    var [busy, setBusy] = useState(false);
+    var [code, setCode] = useState('');
+    var [instruction, setInstruction] = useState('');
+    var [expires, setExpires] = useState('');
+
+    async function generate() {
+      setBusy(true);
+      try {
+        var payload = await api('/admin/api/binding-code', { ttl_seconds: 600 });
+        setCode(payload.binding_code);
+        setInstruction(payload.instruction || '');
+        setExpires(payload.expires_at || '');
+        props.notify('绑定码已生成：' + payload.binding_code);
+      } catch (e) { props.notify('生成失败：' + e.message, 'bad'); }
+      setBusy(false);
+    }
+
+    function copy() {
+      if (!code) return;
+      navigator.clipboard.writeText(code).then(function () { props.notify('已复制绑定码'); },
+        function () { props.notify('复制失败：浏览器未授权剪贴板', 'bad'); });
+    }
+
+    return (
+      <div className="grid split">
+        <div className="card">
+          <div className="card-head"><Icon name="KeyRound" size={14} /><h3>生成绑定码</h3></div>
+          <div className="card-note">
+            微信提示「尚未绑定」时生成一次绑定码，随后在微信里发送「绑定 XXXX-XXXX」。
+            默认绑定当前管理员（user_id {props.session.user ? props.session.user.id : '-'}）。
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn btn-primary" onClick={generate} disabled={busy}>
+              <Icon name="KeyRound" size={13} /> {busy ? '生成中…' : '生成绑定码'}
+            </button>
+            <button className="btn" onClick={copy} disabled={!code}><Icon name="Copy" size={13} /> 复制</button>
+          </div>
+          {code ? (
+            <div style={{ marginTop: 16 }}>
+              <div className="code-block">{code}</div>
+              <div className="mono" style={{ marginTop: 8, lineHeight: 1.7 }}>
+                {instruction}
+                {expires ? <span style={{ display: 'block' }}>有效期至 {expires}，一次有效</span> : null}
+              </div>
+            </div>
+          ) : null}
+        </div>
+        <div className="card">
+          <div className="card-head"><Icon name="Info" size={14} /><h3>说明</h3></div>
+          <div className="kv-list">
+            <dt>有效期</dt><dd>10 分钟</dd>
+            <dt>使用次数</dt><dd>单次</dd>
+            <dt>重新生成</dt><dd>旧码立即失效</dd>
+            <dt>生效范围</dt><dd>当前管理员账号</dd>
+          </div>
+          <div className="banner banner-warn" style={{ marginTop: 16 }}>
+            <Icon name="AlertTriangle" size={14} />
+            <span>绑定码泄露等于把账号交给对方，生成后请勿截图外发。</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ================= 任务 ================= */
+  function TasksPage(props) {
+    var res = useResource(GET.tasks, []);
+    var [status, setStatus] = useState('all');
+    var [keyword, setKeyword] = useState('');
+
+    var list = (res.data && res.data.tasks) || [];
+    var filtered = useMemo(function () {
+      return list.filter(function (t) {
+        if (status !== 'all' && t.status !== status) return false;
+        if (!keyword) return true;
+        var k = keyword.toLowerCase();
+        return String(t.action || '').toLowerCase().indexOf(k) >= 0 ||
+          String(t.id).indexOf(k) >= 0 || String(t.site_id).indexOf(k) >= 0 ||
+          String(t.last_error_code || '').toLowerCase().indexOf(k) >= 0;
+      });
+    }, [list, status, keyword]);
+
+    var statuses = ['all', 'queued', 'processing', 'pending', 'failed', 'cancelled', 'needs_reconciliation'];
+
+    return (
+      <div>
+        <div className="tbl-toolbar">
+          <div className="search">
+            <Icon name="Search" size={13} />
+            <input type="text" placeholder="搜索 ID / 动作 / 错误码" value={keyword}
+              onChange={function (e) { setKeyword(e.target.value); }} />
+          </div>
+          <select style={{ width: 170 }} value={status} onChange={function (e) { setStatus(e.target.value); }}>
+            {statuses.map(function (s) { return <option key={s} value={s}>{s === 'all' ? '全部状态' : s}</option>; })}
+          </select>
+          <span className="grow" />
+          <span className="count">{filtered.length} / {list.length} 条</span>
+          <button className="btn" onClick={res.reload}><Icon name="RefreshCw" size={13} /> 刷新</button>
+        </div>
+
+        {res.loading && !res.data ? <div className="card"><Skeleton rows={5} /></div> : res.error ? (
+          <div className="banner banner-bad"><Icon name="AlertTriangle" size={14} />{res.error}</div>
+        ) : (
+          <div className="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style={{ width: 60 }}>ID</th><th style={{ width: 70 }}>站点</th><th>动作</th>
+                  <th style={{ width: 150 }}>状态</th><th style={{ width: 80 }}>尝试</th>
+                  <th>错误</th><th style={{ width: 170 }}>更新时间</th>
+                  <th style={{ width: 92, textAlign: 'right' }}>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map(function (t) {
+                  var retryable = ['failed', 'cancelled', 'needs_reconciliation'].indexOf(t.status) >= 0;
+                  return (
+                    <tr key={t.id}>
+                      <td className="mono">#{t.id}</td>
+                      <td className="mono">{t.site_id}</td>
+                      <td className="mono" style={{ color: 'var(--text-2)' }}>{t.action}</td>
+                      <td><Badge status={t.status} /></td>
+                      <td className="mono">{t.attempt_count}/{t.max_attempts}</td>
+                      <td className="mono">{t.last_error_code || '-'}</td>
+                      <td className="mono">{t.updated_at}</td>
+                      <td>
+                        <div className="cell-actions">
+                          {retryable ? (
+                            <button className="btn btn-ghost" onClick={function () { props.retryTask(t.id); }}>
+                              <Icon name="RotateCw" size={13} /> 重试
+                            </button>
+                          ) : <span className="mono">—</span>}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filtered.length === 0 ? <tr><td colSpan="8"><Empty icon="ListChecks" text={list.length ? '没有匹配的任务' : '还没有任务'} /></td></tr> : null}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  /* ================= 用户 / 身份 / 审计 ================= */
+  function UsersPage() {
+    var res = useResource(GET.users, []);
+    var list = (res.data && res.data.users) || [];
+    return (
+      <div>
+        <div className="tbl-toolbar">
+          <span className="grow" />
+          <span className="count">{list.length} 个用户</span>
+          <button className="btn" onClick={res.reload}><Icon name="RefreshCw" size={13} /> 刷新</button>
+        </div>
+        {res.loading && !res.data ? <div className="card"><Skeleton rows={4} /></div> : res.error ? (
+          <div className="banner banner-bad"><Icon name="AlertTriangle" size={14} />{res.error}</div>
+        ) : list.length === 0 ? <div className="card"><Empty icon="Users" text="还没有用户" /></div> : (
+          <div className="tbl-wrap">
+            <table>
+              <thead><tr><th style={{ width: 70 }}>ID</th><th>显示名</th><th style={{ width: 110 }}>状态</th><th style={{ width: 190 }}>创建时间</th></tr></thead>
+              <tbody>
+                {list.map(function (u) {
+                  return (
+                    <tr key={u.id}>
+                      <td className="mono">{u.id}</td>
+                      <td style={{ color: 'var(--text)' }}>{u.display_name}</td>
+                      <td><Badge status={u.status} /></td>
+                      <td className="mono">{u.created_at}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  function PrincipalsPage(props) {
+    var res = useResource(GET.principals, []);
+    var [removing, setRemoving] = useState(null);
+    var [busy, setBusy] = useState(false);
+    var list = (res.data && res.data.principals) || [];
+
+    async function revoke() {
+      if (!removing) return;
+      setBusy(true);
+      try {
+        await api('/admin/api/principals/' + removing.id + '/revoke', {});
+        props.notify('已解绑身份 ' + removing.id);
+        setRemoving(null);
+        res.reload();
+      } catch (e) { props.notify('解绑失败：' + e.message, 'bad'); }
+      setBusy(false);
+    }
+
+    return (
+      <div>
+        <div className="tbl-toolbar">
+          <span className="grow" />
+          <span className="count">{list.length} 个身份</span>
+          <button className="btn" onClick={res.reload}><Icon name="RefreshCw" size={13} /> 刷新</button>
+        </div>
+        {res.loading && !res.data ? <div className="card"><Skeleton rows={4} /></div> : res.error ? (
+          <div className="banner banner-bad"><Icon name="AlertTriangle" size={14} />{res.error}</div>
+        ) : list.length === 0 ? <div className="card"><Empty icon="Fingerprint" text="还没有绑定微信身份" /></div> : (
+          <div className="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style={{ width: 60 }}>ID</th><th>用户</th><th>微信外部 ID</th>
+                  <th style={{ width: 110 }}>状态</th><th style={{ width: 190 }}>绑定时间</th>
+                  <th style={{ width: 92, textAlign: 'right' }}>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.map(function (p) {
+                  return (
+                    <tr key={p.id}>
+                      <td className="mono">{p.id}</td>
+                      <td style={{ color: 'var(--text)' }}>{p.display_name}</td>
+                      <td className="mono" style={{ wordBreak: 'break-all' }}>{p.external_user_id}</td>
+                      <td><Badge status={p.status === 'active' ? 'active' : 'disabled'} /></td>
+                      <td className="mono">{p.bound_at || '-'}</td>
+                      <td>
+                        <div className="cell-actions">
+                          {p.status === 'active' ? (
+                            <button className="icon-btn danger" title="解绑" onClick={function () { setRemoving(p); }}><Icon name="Unlink" size={13} /></button>
+                          ) : <span className="mono">—</span>}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {removing ? (
+          <Modal title="解绑微信身份" icon="Unlink" onClose={function () { setRemoving(null); }}
+            footer={
+              <React.Fragment>
+                <button className="btn" onClick={function () { setRemoving(null); }}>取消</button>
+                <button className="btn btn-danger" onClick={revoke} disabled={busy}><Icon name="Unlink" size={13} /> 确认解绑</button>
+              </React.Fragment>
+            }>
+            <div className="banner banner-warn">
+              <Icon name="AlertTriangle" size={14} />
+              <span>解绑 <b>{removing.display_name}</b> 后，该微信将立即失去访问权限，需要重新生成绑定码才能恢复。</span>
+            </div>
+          </Modal>
+        ) : null}
+      </div>
+    );
+  }
+
+  function AuditPage() {
+    var res = useResource(GET.audit, []);
+    var [keyword, setKeyword] = useState('');
+    var list = (res.data && res.data.audit) || [];
+    var filtered = useMemo(function () {
+      if (!keyword) return list;
+      var k = keyword.toLowerCase();
+      return list.filter(function (r) {
+        return String(r.event_type || '').toLowerCase().indexOf(k) >= 0 ||
+          String(r.actor_type || '').toLowerCase().indexOf(k) >= 0 ||
+          String(r.error_code || '').toLowerCase().indexOf(k) >= 0;
+      });
+    }, [list, keyword]);
+
+    return (
+      <div>
+        <div className="tbl-toolbar">
+          <div className="search">
+            <Icon name="Search" size={13} />
+            <input type="text" placeholder="搜索事件 / 主体 / 错误码" value={keyword}
+              onChange={function (e) { setKeyword(e.target.value); }} />
+          </div>
+          <span className="grow" />
+          <span className="count">{filtered.length} / {list.length} 条</span>
+          <button className="btn" onClick={res.reload}><Icon name="RefreshCw" size={13} /> 刷新</button>
+        </div>
+        {res.loading && !res.data ? <div className="card"><Skeleton rows={5} /></div> : res.error ? (
+          <div className="banner banner-bad"><Icon name="AlertTriangle" size={14} />{res.error}</div>
+        ) : (
+          <div className="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style={{ width: 190 }}>时间</th><th>事件</th><th style={{ width: 150 }}>主体</th>
+                  <th style={{ width: 100 }}>结果</th><th style={{ width: 150 }}>错误码</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map(function (r, i) {
+                  return (
+                    <tr key={i}>
+                      <td className="mono">{r.created_at}</td>
+                      <td className="mono" style={{ color: 'var(--text-2)' }}>{r.event_type}</td>
+                      <td className="mono">{r.actor_type}{r.actor_id ? '#' + r.actor_id : ''}</td>
+                      <td><Badge status={r.result === 'success' ? 'active' : 'error'}>{r.result}</Badge></td>
+                      <td className="mono">{r.error_code || '-'}</td>
+                    </tr>
+                  );
+                })}
+                {filtered.length === 0 ? <tr><td colSpan="5"><Empty icon="ScrollText" text="没有匹配的审计记录" /></td></tr> : null}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  /* ================= 日志与诊断 ================= */
+  function DiagnosticsPage(props) {
+    var logs = useResource(GET.logs, []);
+    var timings = useResource(GET.timings, []);
+    var [live, setLive] = useState(true);
+    var [level, setLevel] = useState('all');
+    var [keyword, setKeyword] = useState('');
+    var [store, setStore] = useState([]);
+    var timerRef = useRef(null);
+
+    useEffect(function () {
+      if (logs.data && logs.data.logs) setStore(logs.data.logs);
+    }, [logs.data]);
+
+    useEffect(function () {
+      if (!live) {
+        if (timerRef.current) clearInterval(timerRef.current);
+        return;
+      }
+      timerRef.current = setInterval(function () { logs.reload(); }, 3000);
+      return function () { clearInterval(timerRef.current); };
+    }, [live]);
+
+    var timingList = (timings.data && timings.data.timings) || [];
+    var stats = useMemo(function () {
+      if (!timingList.length) return null;
+      var total = 0, max = 0;
+      timingList.forEach(function (t) {
+        var d = Number(t.duration_ms) || 0;
+        total += d;
+        if (d > max) max = d;
+      });
+      return { avg: Math.round(total / timingList.length), max: max, count: timingList.length };
+    }, [timingList]);
+
+    var filtered = useMemo(function () {
+      return store.filter(function (item) {
+        if (level !== 'all' && item.level !== level) return false;
+        if (!keyword) return true;
+        var k = keyword.toLowerCase();
+        return String(item.message || '').toLowerCase().indexOf(k) >= 0 ||
+          (item.fields && JSON.stringify(item.fields).toLowerCase().indexOf(k) >= 0);
+      });
+    }, [store, level, keyword]);
+
+    function lines() {
+      return store.map(function (item) {
+        var extra = '';
+        if (item.fields) {
+          extra = '  ' + Object.keys(item.fields).map(function (k) { return k + '=' + item.fields[k]; }).join(' ');
+        }
+        return item.ts + '  ' + item.level + '  ' + item.message + extra;
+      }).join('\n');
+    }
+
+    function copyLogs() {
+      var text = lines();
+      if (!text) { props.notify('暂无日志可复制', 'bad'); return; }
+      navigator.clipboard.writeText(text).then(function () { props.notify('已复制 ' + store.length + ' 条日志'); },
+        function () { props.notify('复制失败：浏览器未授权剪贴板', 'bad'); });
+    }
+
+    function downloadLogs() {
+      var text = lines();
+      if (!text) { props.notify('暂无日志可下载', 'bad'); return; }
+      var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'wpbot-relay-logs-' + new Date().toISOString().replace(/[:.]/g, '-') + '.txt';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    return (
+      <div className="grid split">
+        <div className="card">
+          <div className="card-head">
+            <Icon name="Terminal" size={14} />
+            <h3>运行日志</h3>
+            <span className={'live' + (live ? ' on' : '')}><i />{live ? '每 3 秒刷新' : '已暂停'}</span>
+            <span className="grow" />
+            <button className="icon-btn" title={live ? '暂停自动刷新' : '恢复自动刷新'} onClick={function () { setLive(!live); }}>
+              <Icon name={live ? 'Pause' : 'Play'} size={13} />
+            </button>
+            <button className="icon-btn" title="立即刷新" onClick={logs.reload}><Icon name="RefreshCw" size={13} /></button>
+            <button className="icon-btn" title="复制全部" onClick={copyLogs}><Icon name="Copy" size={13} /></button>
+            <button className="icon-btn" title="下载 .txt" onClick={downloadLogs}><Icon name="Download" size={13} /></button>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+            <div className="search" style={{ flex: 1, minWidth: 150 }}>
+              <Icon name="Search" size={13} />
+              <input type="text" placeholder="过滤日志内容" value={keyword}
+                onChange={function (e) { setKeyword(e.target.value); }} />
+            </div>
+            <select style={{ width: 110 }} value={level} onChange={function (e) { setLevel(e.target.value); }}>
+              <option value="all">全部级别</option>
+              <option value="INFO">INFO</option>
+              <option value="WARN">WARN</option>
+              <option value="ERROR">ERROR</option>
+              <option value="DEBUG">DEBUG</option>
+            </select>
+            <span className="count" style={{ alignSelf: 'center' }}>{filtered.length} 条</span>
+          </div>
+
+          {logs.error ? <div className="banner banner-bad"><Icon name="AlertTriangle" size={14} />{logs.error}</div> : null}
+
+          <div className="log-box">
+            {filtered.length === 0 ? <Empty icon="Terminal" text="暂无日志" /> : filtered.map(function (item, i) {
+              var keys = item.fields ? Object.keys(item.fields) : [];
+              return (
+                <div key={i} className={'log-row ' + String(item.level).toLowerCase()}>
+                  <span className="t">{item.ts}</span>
+                  <span className={'lvl lvl-' + item.level}>{item.level}</span>
+                  <span>
+                    <div className="m">{item.message}</div>
+                    {keys.length ? (
+                      <div className="f">{keys.map(function (k) { return k + '=' + item.fields[k]; }).join('  ')}</div>
+                    ) : null}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <div className="card">
+            <div className="card-head">
+              <Icon name="Gauge" size={14} />
+              <h3>消息耗时</h3>
+              <span className="grow" />
+              <button className="icon-btn" title="刷新" onClick={timings.reload}><Icon name="RefreshCw" size={13} /></button>
+            </div>
+            <div className="card-note">最新 20 条；duration_ms 偏高说明卡在模型或 WordPress 调用。</div>
+            {stats ? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10, marginBottom: 12 }}>
+                <div><div className="lab" style={{ fontSize: 10, color: '#6f6e69', letterSpacing: '.1em' }}>SAMPLE</div><div style={{ fontSize: 17, fontWeight: 600 }}>{stats.count}</div></div>
+                <div><div className="lab" style={{ fontSize: 10, color: '#6f6e69', letterSpacing: '.1em' }}>AVG</div><div style={{ fontSize: 17, fontWeight: 600 }}>{stats.avg}<span className="mono" style={{ fontSize: 10, marginLeft: 3 }}>ms</span></div></div>
+                <div><div className="lab" style={{ fontSize: 10, color: '#6f6e69', letterSpacing: '.1em' }}>MAX</div><div style={{ fontSize: 17, fontWeight: 600, color: stats.max > 15000 ? 'var(--amber)' : 'inherit' }}>{stats.max}<span className="mono" style={{ fontSize: 10, marginLeft: 3 }}>ms</span></div></div>
+              </div>
+            ) : null}
+            {timings.error ? <div className="banner banner-bad"><Icon name="AlertTriangle" size={14} />{timings.error}</div> : timingList.length === 0 ? (
+              <Empty icon="Gauge" text="还没有耗时记录" />
+            ) : (
+              <div className="tbl-wrap" style={{ maxHeight: 344, overflow: 'auto' }}>
+                <table>
+                  <thead><tr><th>时间</th><th style={{ width: 88 }}>耗时</th><th>结果</th></tr></thead>
+                  <tbody>
+                    {timingList.map(function (t, i) {
+                      var slow = Number(t.duration_ms) > 15000;
+                      return (
+                        <tr key={i}>
+                          <td className="mono">{t.at}</td>
+                          <td className="mono" style={{ color: slow ? 'var(--amber)' : 'var(--text-2)' }}>{t.duration_ms}</td>
+                          <td className="mono" style={{ fontSize: 11 }}>
+                            {t.outcome || '-'}{t.error_code ? ' / ' + t.error_code : ''}
+                            {t.request_id ? <div style={{ color: '#5f5e5a' }}>{t.request_id}</div> : null}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ================= 运行配置 ================= */
+  function SettingsPage(props) {
+    var res = useResource(GET.settings, []);
+    var [form, setForm] = useState(null);
+    var [apiKey, setApiKey] = useState('');
+    var [saving, setSaving] = useState(false);
+    var [testing, setTesting] = useState(false);
+    var [testResult, setTestResult] = useState(null);
+
+    useEffect(function () {
+      if (!res.data) return;
+      var v = res.data.values || {};
+      setForm({
+        aiEnabled: !!v['ai.enabled'],
+        provider: v['ai.provider'] || 'openai',
+        baseUrl: v['ai.base_url'] || '',
+        model: v['ai.model'] || '',
+        timeout: v['ai.timeout_ms'] || 30000,
+        tokens: v['ai.max_output_tokens'] || 1024,
+        turns: v['ai.context_turns'] || 10,
+        rate: v['rate_limit.per_minute'] || 30,
+        confirmTtl: v['confirmation.ttl_seconds'] || 300,
+        dedup: v['dedup.retention_hours'] || 72,
+        wpTimeout: v['wp.http_timeout_ms'] || 15000,
+        wpPerPage: v['wp.per_page_max'] || 50,
+        poll: v['site_events.poll_seconds'] || 60,
+        ssrf: !!v['ssrf.allow_private_networks']
+      });
+      setApiKey('');
+    }, [res.data]);
+
+    function set(key, value) {
+      setForm(function (f) { return Object.assign({}, f, { [key]: value }); });
+    }
+
+    async function save() {
+      if (!form) return;
+      setSaving(true);
+      try {
+        var values = {
+          'ai.enabled': form.aiEnabled,
+          'ai.provider': form.provider,
+          'ai.base_url': form.baseUrl.trim(),
+          'ai.model': form.model.trim(),
+          'ai.timeout_ms': Number(form.timeout),
+          'ai.max_output_tokens': Number(form.tokens),
+          'ai.context_turns': Number(form.turns),
+          'rate_limit.per_minute': Number(form.rate),
+          'confirmation.ttl_seconds': Number(form.confirmTtl),
+          'dedup.retention_hours': Number(form.dedup),
+          'wp.http_timeout_ms': Number(form.wpTimeout),
+          'wp.per_page_max': Number(form.wpPerPage),
+          'site_events.poll_seconds': Number(form.poll),
+          'ssrf.allow_private_networks': form.ssrf
+        };
+        if (apiKey) values['ai.api_key'] = apiKey;
+        var payload = await api('/admin/api/settings', { values: values }, 'PUT');
+        props.notify('配置已保存并生效：' + ((payload.updated || []).join('、') || '无变更'));
+        setApiKey('');
+        res.reload();
+      } catch (e) { props.notify('保存失败：' + e.message, 'bad'); }
+      setSaving(false);
+    }
+
+    async function testAI() {
+      setTesting(true);
+      setTestResult({ tone: 'info', text: '正在测试…' });
+      try {
+        var payload = await api('/admin/api/ai/test', { prompt: '只回复：pong' });
+        setTestResult({ tone: 'ok', text: 'AI 正常：model=' + payload.model + '，耗时 ' + payload.latency_ms + 'ms' });
+      } catch (e) {
+        setTestResult({ tone: 'bad', text: 'AI 测试失败：' + e.message });
+      }
+      setTesting(false);
+    }
+
+    if (res.loading && !res.data) return <div className="card"><Skeleton rows={8} /></div>;
+    if (res.error) return <div className="banner banner-bad"><Icon name="AlertTriangle" size={14} />{res.error}</div>;
+    if (!form) return null;
+
+    var overridden = (res.data && res.data.overridden) || [];
+
+    return (
+      <div>
+        <div className="grid c2">
+          <div className="card">
+            <div className="card-head"><Icon name="Sparkles" size={14} /><h3>AI 编排</h3></div>
+            <label className="switch" style={{ marginBottom: 14 }}>
+              <input type="checkbox" checked={form.aiEnabled} onChange={function (e) { set('aiEnabled', e.target.checked); }} />
+              <span>启用 AI 编排</span>
+            </label>
+            <div className="row c2">
+              <div className="field">
+                <label>Provider</label>
+                <select value={form.provider} onChange={function (e) { set('provider', e.target.value); }}>
+                  <option value="openai">openai</option>
+                  <option value="deepseek">deepseek</option>
+                  <option value="openai_compatible">openai_compatible</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>模型 ID</label>
+                <input type="text" value={form.model} placeholder="官方文档核实的模型 ID"
+                  onChange={function (e) { set('model', e.target.value); }} />
+              </div>
+            </div>
+            <div className="field">
+              <label>Base URL</label>
+              <input type="text" value={form.baseUrl} placeholder="https://api.openai.com/v1"
+                onChange={function (e) { set('baseUrl', e.target.value); }} />
+              <div className="help">openai_compatible 必填，且必须是 HTTPS。</div>
+            </div>
+            <div className="field">
+              <label>API Key</label>
+              <input type="password" autoComplete="new-password" value={apiKey} placeholder="已配置则留空表示不修改"
+                onChange={function (e) { setApiKey(e.target.value); }} />
+            </div>
+            <div className="row c3">
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label>超时（ms）</label>
+                <input type="number" min="1000" max="120000" value={form.timeout} onChange={function (e) { set('timeout', e.target.value); }} />
+              </div>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label>最大输出 tokens</label>
+                <input type="number" min="128" max="8192" value={form.tokens} onChange={function (e) { set('tokens', e.target.value); }} />
+              </div>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label>上下文（轮）</label>
+                <input type="number" min="1" max="50" value={form.turns} onChange={function (e) { set('turns', e.target.value); }} />
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16, flexWrap: 'wrap' }}>
+              <button className="btn" onClick={testAI} disabled={testing}>
+                <Icon name="FlaskConical" size={13} /> {testing ? '测试中…' : '测试 AI 连接'}
+              </button>
+              {testResult ? (
+                <span className="mono" style={{ color: testResult.tone === 'bad' ? '#ef7269' : (testResult.tone === 'ok' ? '#57c46a' : 'var(--muted)'), fontSize: 11.5 }}>
+                  {testResult.text}
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          <div>
+            <div className="card">
+              <div className="card-head"><Icon name="Timer" size={14} /><h3>限流、确认与去重</h3></div>
+              <div className="row c3">
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>每分钟限流</label>
+                  <input type="number" min="1" max="6000" value={form.rate} onChange={function (e) { set('rate', e.target.value); }} />
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>确认有效期（s）</label>
+                  <input type="number" min="60" max="900" value={form.confirmTtl} onChange={function (e) { set('confirmTtl', e.target.value); }} />
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>去重保留（h）</label>
+                  <input type="number" min="1" max="8760" value={form.dedup} onChange={function (e) { set('dedup', e.target.value); }} />
+                </div>
+              </div>
+            </div>
+
+            <div className="card">
+              <div className="card-head"><Icon name="ServerCog" size={14} /><h3>WordPress 与安全</h3></div>
+              <div className="row c3">
+                <div className="field">
+                  <label>WP 超时（ms）</label>
+                  <input type="number" min="1000" max="120000" value={form.wpTimeout} onChange={function (e) { set('wpTimeout', e.target.value); }} />
+                </div>
+                <div className="field">
+                  <label>分页上限</label>
+                  <input type="number" min="1" max="100" value={form.wpPerPage} onChange={function (e) { set('wpPerPage', e.target.value); }} />
+                </div>
+                <div className="field">
+                  <label>事件轮询（s）</label>
+                  <input type="number" min="10" max="3600" value={form.poll} onChange={function (e) { set('poll', e.target.value); }} />
+                </div>
+              </div>
+              <label className="switch">
+                <input type="checkbox" checked={form.ssrf} onChange={function (e) { set('ssrf', e.target.checked); }} />
+                <span>允许访问私网 / 环回站点 <span className="mono" style={{ color: 'var(--amber)' }}>高风险</span></span>
+              </label>
+              <div className="help" style={{ fontSize: 10.5, color: '#6b6a66', marginTop: 6, marginLeft: 39 }}>
+                关闭时 Relay 会拒绝解析到内网地址的站点 URL，仅在确有评审依据时开启。
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16, flexWrap: 'wrap' }}>
+          <button className="btn btn-primary" onClick={save} disabled={saving}>
+            <Icon name="Save" size={13} /> {saving ? '保存中…' : '保存配置'}
+          </button>
+          <button className="btn" onClick={res.reload}><Icon name="RotateCcw" size={13} /> 重新读取</button>
+          <span className="mono" style={{ fontSize: 11 }}>
+            {overridden.length ? '已覆盖环境变量的键：' + overridden.join('、') : '当前使用环境变量默认值'}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  /* ================= 应用外壳 ================= */
+  function App() {
+    var [session, setSession] = useState(null);
+    var [bootError, setBootError] = useState('');
+    var [page, setPage] = useState('overview');
+    var [refreshKey, setRefreshKey] = useState(0);
+    var [toast, setToast] = useState(null);
+    var [navOpen, setNavOpen] = useState(false);
+    var toastTimer = useRef(null);
+
+    function notify(message, tone) {
+      setToast({ message: message, tone: tone || 'ok' });
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(function () { setToast(null); }, 4200);
+    }
+
+    async function loadSession() {
+      try {
+        var s = await api('/admin/api/session');
+        if (s.authenticated) CSRF = s.csrf || CSRF;
+        setSession(s);
+        setBootError('');
+      } catch (e) {
+        setBootError(e.message);
+        setSession({ authenticated: false, has_credential: true });
+      }
+    }
+
+    useEffect(function () { loadSession(); }, []);
+
+    async function retryTask(id) {
+      try {
+        await api('/admin/api/tasks/' + id + '/retry', {});
+        notify('任务 #' + id + ' 已重新入队');
+        setRefreshKey(function (k) { return k + 1; });
+      } catch (e) { notify('重试失败：' + e.message, 'bad'); }
+    }
+
+    async function logout() {
+      try { await api('/admin/api/logout', {}); } catch (e) { /* 忽略 */ }
+      CSRF = '';
+      setSession({ authenticated: false, has_credential: true });
+      setPage('overview');
+    }
+
+    if (!session) {
+      return <div className="boot">正在校验会话…</div>;
+    }
+
+    if (!session.authenticated) {
+      return (
+        <div>
+          <LoginView hasCredential={session.has_credential} notice={bootError} onLogin={function (payload) {
+            CSRF = payload.csrf || '';
+            setBootError('');
+            notify('登录成功：' + payload.user.name);
+            loadSession();
+          }} />
+          {toast ? <Toast toast={toast} /> : null}
+        </div>
+      );
+    }
+
+    var meta = PAGE_META[page] || PAGE_META.overview;
+    var props = { session: session, notify: notify, navigate: setPage, retryTask: retryTask };
+
+    var body = null;
+    if (page === 'overview') body = <OverviewPage {...props} />;
+    else if (page === 'ilink') body = <IlinkPage {...props} />;
+    else if (page === 'sites') body = <SitesPage {...props} />;
+    else if (page === 'pairing') body = <PairingPage {...props} />;
+    else if (page === 'binding') body = <BindingPage {...props} />;
+    else if (page === 'tasks') body = <TasksPage {...props} />;
+    else if (page === 'users') body = <UsersPage {...props} />;
+    else if (page === 'principals') body = <PrincipalsPage {...props} />;
+    else if (page === 'audit') body = <AuditPage {...props} />;
+    else if (page === 'diagnostics') body = <DiagnosticsPage {...props} />;
+    else if (page === 'settings') body = <SettingsPage {...props} />;
+
+    var initial = (session.user && session.user.name ? session.user.name : 'A').slice(0, 1).toUpperCase();
+
+    return (
+      <div className="shell">
+        {navOpen ? <div className="side-scrim" onClick={function () { setNavOpen(false); }} /> : null}
+        <aside className={'side' + (navOpen ? ' open' : '')}>
+          <div className="side-head">
+            <span className="mark">W</span>
+            <span>
+              <b>WP Bot Assistant</b>
+              <span>Relay Console</span>
+            </span>
+          </div>
+          <nav className="side-nav">
+            {NAV.map(function (group) {
+              return (
+                <div className="nav-group" key={group.group}>
+                  <div className="nav-group-label">{group.group}</div>
+                  {group.items.map(function (item) {
+                    return (
+                      <button key={item.id} className={'nav-item' + (page === item.id ? ' active' : '')}
+                        onClick={function () { setPage(item.id); setNavOpen(false); }}>
+                        <Icon name={item.icon} size={14} />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </nav>
+          <div className="side-foot">
+            <span className="avatar">{initial}</span>
+            <span className="who">
+              <strong>{session.user ? session.user.name : '-'}</strong>
+              <small>uid {session.user ? session.user.id : '-'}</small>
+            </span>
+            <button className="icon-btn" title="退出登录" onClick={logout}><Icon name="LogOut" size={14} /></button>
+          </div>
+        </aside>
+
+        <div className="main">
+          <header className="topbar">
+            <button className="icon-btn menu-btn" title="菜单" onClick={function () { setNavOpen(true); }}>
+              <Icon name="Menu" size={16} />
+            </button>
+            <h1>{meta.title}</h1>
+            <span className="crumb">{meta.crumb}</span>
+            <span className="grow" />
+            <span className="chip expire"><span className="dot" />{session.expires_at ? '会话至 ' + session.expires_at : '会话有效'}</span>
+            <button className="icon-btn" title="刷新当前页" onClick={function () { setRefreshKey(function (k) { return k + 1; }); }}>
+              <Icon name="RefreshCw" size={14} />
+            </button>
+          </header>
+
+          <div className="content">
+            <div className="page-head">
+              <div className="txt">
+                <h2>{meta.title}</h2>
+                <p>{meta.desc}</p>
+              </div>
+            </div>
+            <div key={page + ':' + refreshKey}>{body}</div>
+          </div>
+        </div>
+
+        {toast ? <Toast toast={toast} /> : null}
+      </div>
+    );
+  }
+
+  function Toast(props) {
+    var bad = props.toast.tone === 'bad';
+    return (
+      <div className={'toast' + (bad ? ' bad' : '')}>
+        <Icon name={bad ? 'AlertCircle' : 'CheckCircle2'} size={15} />
+        <span>{props.toast.message}</span>
+      </div>
+    );
+  }
+
+  ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+})();
 </script>
 </body>
 </html>

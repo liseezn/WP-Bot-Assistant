@@ -384,7 +384,7 @@ func (p *Processor) executeTool(
 		var post wpclient.Post
 		post, err = client.CreatePost(callCtx, wpclient.CreatePostRequest{
 			Type:    "shuoshuo",
-			Content: args.String("content"),
+			Content: withWeChatBotAttribution(args.String("content")),
 			Status:  "draft",
 		}, toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID))
 		if err != nil {

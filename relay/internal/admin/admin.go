@@ -191,8 +191,12 @@ func (h *Handler) Handler() http.Handler {
 func (h *Handler) handlePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	// 管理台单文件 React 版本从 jsdelivr 加载 React/ReactDOM/Lucide/Babel，
+	// Babel Standalone 需要 unsafe-eval；其余仍保持最小权限。
 	w.Header().Set("Content-Security-Policy",
-		"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' https: data:; "+
+		"default-src 'none'; style-src 'unsafe-inline' https://fastly.jsdelivr.net; "+
+			"script-src 'unsafe-inline' 'unsafe-eval' https://fastly.jsdelivr.net; "+
+			"font-src 'self' https://fastly.jsdelivr.net data:; img-src 'self' https: data:; "+
 			"connect-src 'self'; frame-ancestors 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")

@@ -245,11 +245,14 @@ func (p *Processor) SetAIProvider(provider ai.Provider) {
 
 // buildAssistant 根据配置装配 AI 编排；AI_ENABLED=false 时返回 nil（只走固定命令）。
 func buildAssistant(opts Options) (*assistant, error) {
-	if !opts.Config.AIEnabled {
-		return nil, nil
-	}
+	// 只要注入了 provider 就构造编排器；是否启用由运行期快照（ai.enabled）在分发层判断。
+	// 这样后台热开启 AI 后无需重启即可生效，也不依赖启动时的 AI_ENABLED 环境变量。
 	if opts.AIProvider == nil {
-		return nil, errors.New("relay: AI_ENABLED requires a provider")
+		if opts.Config.AIEnabled {
+			// 环境变量显式开启却没注入 provider 属于配置错误，直接拒绝启动。
+			return nil, errors.New("relay: AI_ENABLED requires a provider")
+		}
+		return nil, nil
 	}
 	registry := opts.AITools
 	if registry == nil {

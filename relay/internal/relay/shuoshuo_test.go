@@ -31,7 +31,7 @@ func TestHandleShuoshuo(t *testing.T) {
 	if !strings.Contains(joined, "说说草稿已创建") || !strings.Contains(joined, "55") {
 		t.Fatalf("reply text = %q", joined)
 	}
-	if f.fake.lastCreateReq.Type != "shuoshuo" || f.fake.lastCreateReq.Content != "今天天气不错" {
+	if f.fake.lastCreateReq.Type != "shuoshuo" || !strings.Contains(f.fake.lastCreateReq.Content, "今天天气不错") || !strings.Contains(f.fake.lastCreateReq.Content, "来自微信BOT") {
 		t.Fatalf("create req = %+v", f.fake.lastCreateReq)
 	}
 	if countAudit(t, f.store, "shuoshuo.created", store.AuditResultSuccess) != 1 {
@@ -54,7 +54,7 @@ func TestAssistantShuoshuoTool(t *testing.T) {
 	if reply.ErrorCode != "" {
 		t.Fatalf("reply = %+v", reply)
 	}
-	if f.fake.lastCreateReq.Type != "shuoshuo" || f.fake.lastCreateReq.Content != "今天天气不错" {
+	if f.fake.lastCreateReq.Type != "shuoshuo" || !strings.Contains(f.fake.lastCreateReq.Content, "今天天气不错") || !strings.Contains(f.fake.lastCreateReq.Content, "来自微信BOT") {
 		t.Fatalf("create req = %+v", f.fake.lastCreateReq)
 	}
 }
