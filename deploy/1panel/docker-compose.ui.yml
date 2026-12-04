@@ -2,7 +2,7 @@
 # 详细点击步骤见 docs/1panel-ui-tutorial.md。
 services:
   relay:
-    image: ghcr.io/liseezn/wpbot-relay:0.0.27
+    image: ghcr.io/liseezn/wpbot-relay:0.0.28
     container_name: wpbot-relay
     restart: unless-stopped
     environment:

@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.28 — 2026-12-04
+
+### Fixed — 按协议补齐 sendmessage 请求体
+
+- 请求体补上 `msg.from_user_id`（bot 外发为空）、`msg.client_id`（时间戳+随机，出站唯一）与顶层 `base_info.channel_version=2.0.0`（与 getupdates 一致）。
+- 修复 `ret=-2 invalid arguments`（缺失 base_info/from_user_id/client_id 所致）。
+- 新增 `channel.send_request` debug 日志，可直接核对发出的原始 JSON。
+
+
+
 ## 0.0.27 — 2026-12-03
 
 ### Fixed — 移除 client_id（导致 invalid arguments）
