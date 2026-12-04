@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.30 — 2026-12-04
+
+### Fixed — 补齐 bot_agent + 修正 ret=0 语义（对照腾讯官方协议）
+
+- `base_info` 补 `bot_agent: wpbot-relay/0.0.30`（官方客户端 buildBaseInfo() 始终携带，缺失被判 invalid arguments）。
+- 修正响应语义：官方 sendmessage 成功响应为 `{"ret":0,"errmsg":""}`，**不含 message_id**；`ret=0` 即送达（Sent），不再误判「无 message_id = 未送达」。
+- 依据：[Tencent openclaw-weixin 官方协议文档](https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol.md) 的 sendMessage 章节。
+
+
+
 ## 0.0.29 — 2026-12-04
 
 ### Fixed — 对齐 openclaw-weixin 2.4.6 协议头与版本
