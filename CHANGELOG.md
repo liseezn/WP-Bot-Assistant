@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.29 — 2026-12-04
+
+### Fixed — 对齐 openclaw-weixin 2.4.6 协议头与版本
+
+- sendmessage 补上 `iLink-App-Id: bot` 与 `iLink-App-ClientVersion: 132102`（0x00020406 = 2.4.6）两个客户端标识头。
+- `base_info.channel_version` 由旧 SDK 的 `2.0.0` 改为 `2.4.6`（协议对 sendmessage 校验严格，旧版本被判 invalid arguments）。
+- 依据：dsh-wechat-bridge 对 Tencent/openclaw-weixin 2.4.6 的逐字段移植对照（实测 2.4.6 头环境 + channel_version=2.4.6 → ack 带 message_id）。
+
+
+
 ## 0.0.28 — 2026-12-04
 
 ### Fixed — 按协议补齐 sendmessage 请求体

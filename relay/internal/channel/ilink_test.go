@@ -233,7 +233,7 @@ func TestIlinkAdapterSend(t *testing.T) {
 	if cid, _ := msg["client_id"].(string); cid == "" {
 		t.Fatalf("client_id missing or empty: %v", msg["client_id"])
 	}
-	if base, _ := body["base_info"].(map[string]any); base == nil || base["channel_version"] != "2.0.0" {
+	if base, _ := body["base_info"].(map[string]any); base == nil || base["channel_version"] != "2.4.6" {
 		t.Fatalf("base_info = %v", body["base_info"])
 	}
 	if msg["message_type"] != float64(2) || msg["message_state"] != float64(2) {
