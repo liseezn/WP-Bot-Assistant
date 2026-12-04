@@ -126,6 +126,9 @@ func (p *Processor) process(
 	// AI 只接管固定命令识别不了的文本；AI_ENABLED=false 时保持原有确定性行为。
 	switch cmd.kind {
 	case cmdHelp:
+		if cmd.group != "" {
+			return Reply{RequestID: requestID, Segments: splitSegments(helpGroup(cmd.group))}
+		}
 		if p.aiEnabled() {
 			return Reply{RequestID: requestID, Segments: splitSegments(helpTextWithAI())}
 		}
@@ -172,6 +175,25 @@ func (p *Processor) process(
 		}
 	}
 
+	siteNote := ""
+	if len(sites) > 1 {
+		siteNote = fmt.Sprintf(
+			"\n\n（当前账号关联 %d 个站点，本版默认使用：%s；多站点切换为 P1）",
+			len(sites), siteLine(site.Name))
+	}
+
+	// 对话优先：AI 开启时，除安全/账号命令外的全部消息先交给模型（带上下文 + 工具）；
+	// 模型失败且命令可确定性执行时回落到固定链路，避免静默失败。
+	if p.aiEnabled() && aiFirstCommand(cmd.kind) {
+		reply := p.handleNaturalLanguage(ctx, in, site, principal, requestID)
+		if reply.ErrorCode == "" || cmd.kind == cmdUnknown || cmd.kind == cmdWriteBlocked {
+			if siteNote != "" && len(reply.Segments) > 0 {
+				reply.Segments[len(reply.Segments)-1] += siteNote
+			}
+			return reply
+		}
+	}
+
 	// 写路径：发布/删除先提案确认，确认与取消不访问 WordPress。
 	switch cmd.kind {
 	case cmdPublish, cmdTrash, cmdSchedulePublish:
@@ -184,6 +206,8 @@ func (p *Processor) process(
 		return p.handleShuoshuo(ctx, cmd, site, principal, requestID)
 	case cmdCreatePost:
 		return p.handleCreatePost(ctx, cmd, site, principal, requestID)
+	case cmdUpdatePost:
+		return p.handleUpdatePost(ctx, cmd, site, principal, requestID)
 	case cmdConfirm:
 		return p.handleConfirm(ctx, cmd, site, principal, requestID)
 	case cmdCancel:
@@ -193,21 +217,6 @@ func (p *Processor) process(
 	case cmdSwitchSite:
 		return p.handleSwitchSite(ctx, cmd, sites, principal, requestID)
 	}
-	siteNote := ""
-	if len(sites) > 1 {
-		siteNote = fmt.Sprintf(
-			"\n\n（当前账号关联 %d 个站点，本版默认使用：%s；多站点切换为 P1）",
-			len(sites), siteLine(site.Name))
-	}
-
-	if p.aiEnabled() && (cmd.kind == cmdUnknown || cmd.kind == cmdWriteBlocked) {
-		reply := p.handleNaturalLanguage(ctx, in, site, principal, requestID)
-		if siteNote != "" && len(reply.Segments) > 0 {
-			reply.Segments[len(reply.Segments)-1] += siteNote
-		}
-		return reply
-	}
-
 	username, appPassword, err := p.credentials(site)
 	if err != nil {
 		p.logger.Error("site credential unavailable",
@@ -297,13 +306,34 @@ func (p *Processor) dispatch(
 		if p.rt().WPPerPageMax < perPage {
 			perPage = p.rt().WPPerPageMax
 		}
+		page := cmd.page
+		if page <= 0 {
+			page = 1
+		}
 		list, err := client.ListPosts(ctx, wpclient.ListPostsParams{
-			Status: "draft", Page: 1, PerPage: perPage, OrderBy: "modified", Order: "desc",
+			Status: "draft", Page: page, PerPage: perPage, OrderBy: "modified", Order: "desc",
 		})
 		if err != nil {
 			return nil, errorCodeOf(err, "SITE_UNREACHABLE"), err
 		}
 		return splitSegments(renderDrafts(site.Name, list)), "", nil
+
+	case cmdListPosts:
+		perPage := 5
+		if p.rt().WPPerPageMax < perPage {
+			perPage = p.rt().WPPerPageMax
+		}
+		page := cmd.page
+		if page <= 0 {
+			page = 1
+		}
+		list, err := client.ListPosts(ctx, wpclient.ListPostsParams{
+			Status: "any", Page: page, PerPage: perPage, OrderBy: "date", Order: "desc",
+		})
+		if err != nil {
+			return nil, errorCodeOf(err, "SITE_UNREACHABLE"), err
+		}
+		return splitSegments(renderPostList(site.Name, list)), "", nil
 
 	case cmdPost:
 		post, err := client.GetPost(ctx, cmd.postID)
@@ -351,6 +381,23 @@ func (p *Processor) applyRuntime() {
 	p.bindLimiter.setLimit(runtime.RateLimitPerMinute)
 	if runtime.ConfirmationTTLSeconds > 0 {
 		p.confirmer.SetTTL(time.Duration(runtime.ConfirmationTTLSeconds) * time.Second)
+	}
+}
+
+// aiFirstCommand 报告该命令是否应优先交给 AI（有对应工具覆盖）。
+//
+// 安全/账号命令（帮助、确认、取消、绑定、解绑、新对话）与无工具覆盖的
+// 确定性命令（站点列表、切换站点、转写、语音成文、站点事件）保持固定链路。
+func aiFirstCommand(kind commandKind) bool {
+	switch kind {
+	case cmdUnknown, cmdWriteBlocked,
+		cmdListPosts, cmdDrafts, cmdPost, cmdCreatePost, cmdUpdatePost,
+		cmdPublish, cmdTrash, cmdSchedulePublish, cmdShuoshuo,
+		cmdComments, cmdComment, cmdApprove, cmdSpam, cmdCommentTrash,
+		cmdSite, cmdCapabilities, cmdUploadMedia:
+		return true
+	default:
+		return false
 	}
 }
 

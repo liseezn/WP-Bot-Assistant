@@ -361,16 +361,33 @@ func TestAssistantPublishPrecheckSkipsConfirmation(t *testing.T) {
 	}
 }
 
-func TestAssistantDoesNotHandleDeterministicCommands(t *testing.T) {
+func TestAssistantDoesNotHandleSafetyCommands(t *testing.T) {
 	f, provider := newAIFixture(t, nil)
 	provider.Responses = []string{`{"reply":"不该被调用","tool_call":null}`}
 
-	cases := []string{"帮助", "站点信息", "草稿", "文章 12", "确认 123456", "取消 123456", "发布 12"}
+	// 安全/账号与无工具覆盖的命令永远确定性执行，不进模型。
+	cases := []string{"帮助", "确认 123456", "取消 123456", "绑定", "解绑", "新对话", "站点列表", "切换站点 1", "转写 https://example.com/a.m4a"}
 	for i, text := range cases {
 		f.processor.Handle(context.Background(), f.inbound("d"+string(rune('0'+i)), text))
 	}
 	if provider.CallCount() != 0 {
-		t.Fatalf("provider calls = %d, want 0 for deterministic commands", provider.CallCount())
+		t.Fatalf("provider calls = %d, want 0 for safety commands", provider.CallCount())
+	}
+}
+
+func TestAssistantHandlesExplicitCommands(t *testing.T) {
+	f, provider := newAIFixture(t, nil)
+	provider.Responses = []string{
+		`{"reply":"我查一下。","tool_call":{"name":"wp_list_posts","arguments":{}}}`,
+	}
+	f.fake.posts = wpclient.PostList{Items: []wpclient.PostSummary{{ID: 12, Title: "草稿A", Status: "draft"}}}
+
+	reply := f.processor.Handle(context.Background(), f.inbound("e1", "草稿"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if provider.CallCount() != 1 {
+		t.Fatalf("provider calls = %d, want 1", provider.CallCount())
 	}
 }
 
