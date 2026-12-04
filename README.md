@@ -100,9 +100,9 @@ Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状�
 
 `deploy/` 已提供 Dockerfile 与单机 Compose 示例，部署与备份流程见 [部署指南](docs/deployment.md)。
 
-## 快速安装（0.0.30）
+## 快速安装（0.0.31）
 
-1. **装插件**：从 [Release v0.0.30](https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.30) 下载 `wpbot-assistant-0.8.0.zip`，WordPress 后台 → 插件 → 安装插件 → 上传插件 → 启用。
+1. **装插件**：从 [Release v0.0.31](https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.31) 下载 `wpbot-assistant-0.8.0.zip`，WordPress 后台 → 插件 → 安装插件 → 上传插件 → 启用。
 2. **建账号**：创建一个专用 WordPress 用户（可稍后用「连接 Relay」自动创建应用密码，无需手工生成）。
 3. **起 Relay**：`docker compose -f deploy/docker-compose.yml up -d --build`（或按 [1Panel 模板](deploy/1panel/README.md)）。
 4. **走向导**：取 `/data/setup-token`，浏览器打开 `/setup`，完成管理员、站点、iLink 与绑定码；之后登录 `/admin` 管理运行配置、iLink 二维码与 WP 配对字符串。
