@@ -138,8 +138,8 @@
 | `AI_API_KEY` | secret | `AI_ENABLED=true` 时是 | 无 | 是 | 只从环境变量或 Secret 文件注入。泄露导致费用与数据风险；不得出现在 URL、日志、错误信息、模型上下文与仓库 |
 | `AI_MODEL` | string | `AI_ENABLED=true` 时是 | 无 | 否 | 必须是官方文档核实过的模型 ID（≤128 字符、不含空白）；显式空字符串非法，不允许回退到默认模型。模型不可用时返回 `AI_PROVIDER_ERROR` |
 | `AI_TIMEOUT_MS` | int（毫秒） | 否 | `30000` | 否 | 取值 1000 至 120000。过短导致频繁 `AI_TIMEOUT`；过长会拉长单条消息的处理时间 |
-| `AI_MAX_OUTPUT_TOKENS` | int | 否 | `1024` | 否 | 取值 128 至 8192。过大增加成本与上下文溢出风险；过小导致输出截断、结构化解析失败（`AI_INVALID_OUTPUT`） |
-| `AI_CONTEXT_TURNS` | int | 否 | `10` | 否 | 取值 1 至 50。AI 自然语言多轮上下文保留轮数；也支持后台「配置」页热更新（`ai.context_turns`） |
+| `AI_MAX_OUTPUT_TOKENS` | int | 否 | `1024` | 否 | 取值 0 至 1000000；**0 表示不限制**（不下发 `max_tokens`）。过小导致输出截断、结构化解析失败（`AI_INVALID_OUTPUT`） |
+| `AI_CONTEXT_TURNS` | int | 否 | `10` | 否 | 取值 0 至 10000；**0 表示不限制**（保留全部轮次）。AI 自然语言多轮上下文轮数；也支持后台「配置」页热更新（`ai.context_turns`） |
 
 请求格式是 OpenAI 兼容的 Chat Completions（`POST {base}/chat/completions`，`temperature=0`，`max_tokens` 取 `AI_MAX_OUTPUT_TOKENS`），因此 `AI_PROVIDER` 登记的端点必须接受该格式。模型输出契约与工具白名单见 [AI 工具契约](ai-tools.md)；输出不是合法 JSON 时返回 `AI_INVALID_OUTPUT`，不做“尽力修复”。
 

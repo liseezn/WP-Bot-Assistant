@@ -329,10 +329,10 @@
 <body>
 <div id="root"><div class="boot">正在加载控制台…<br><span style="font-size:11px">如果长时间停留在这一屏，请检查到 jsDelivr 的网络连通性。</span></div></div>
 
-<script src="https://fastly.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
-<script src="https://fastly.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
-<script src="https://fastly.jsdelivr.net/npm/lucide@0.263.1/dist/umd/lucide.min.js"></script>
-<script src="https://fastly.jsdelivr.net/npm/@babel/standalone@7.24.7/babel.min.js"></script>
+<script src="/admin/static/react.production.min.js"></script>
+<script src="/admin/static/react-dom.production.min.js"></script>
+<script src="/admin/static/lucide.min.js"></script>
+<script src="/admin/static/babel.min.js"></script>
 
 <script type="text/babel" data-presets="react">
 (function () {
@@ -1639,8 +1639,8 @@
         baseUrl: v['ai.base_url'] || '',
         model: v['ai.model'] || '',
         timeout: v['ai.timeout_ms'] || 30000,
-        tokens: v['ai.max_output_tokens'] || 1024,
-        turns: v['ai.context_turns'] || 10,
+        tokens: v['ai.max_output_tokens'] !== undefined ? v['ai.max_output_tokens'] : 1024,
+        turns: v['ai.context_turns'] !== undefined ? v['ai.context_turns'] : 10,
         rate: v['rate_limit.per_minute'] || 30,
         confirmTtl: v['confirmation.ttl_seconds'] || 300,
         dedup: v['dedup.retention_hours'] || 72,
@@ -1744,12 +1744,12 @@
                 <input type="number" min="1000" max="120000" value={form.timeout} onChange={function (e) { set('timeout', e.target.value); }} />
               </div>
               <div className="field" style={{ marginBottom: 0 }}>
-                <label>最大输出 tokens</label>
-                <input type="number" min="128" max="8192" value={form.tokens} onChange={function (e) { set('tokens', e.target.value); }} />
+                <label>最大输出 tokens（0 = 不限制）</label>
+                <input type="number" min="0" max="1000000" value={form.tokens} onChange={function (e) { set('tokens', e.target.value); }} />
               </div>
               <div className="field" style={{ marginBottom: 0 }}>
-                <label>上下文（轮）</label>
-                <input type="number" min="1" max="50" value={form.turns} onChange={function (e) { set('turns', e.target.value); }} />
+                <label>上下文（轮，0 = 不限制）</label>
+                <input type="number" min="0" max="10000" value={form.turns} onChange={function (e) { set('turns', e.target.value); }} />
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16, flexWrap: 'wrap' }}>

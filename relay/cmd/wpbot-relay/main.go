@@ -76,7 +76,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "0.0.36"
+	version   = "0.0.37"
 	commit    = ""
 	buildTime = ""
 )
@@ -645,6 +645,17 @@ func buildIlinkBridge(cfg config.Config, processor *relay.Processor, logger *slo
 // buildAIProviderRuntime 按热更新运行快照构造模型客户端。
 //
 // AI_ENABLED=false 时返回 nil：处理器只走确定性命令，不发起任何外网请求。
+// maxOutputTokensSetting 把 0（不限制）映射为 ai 客户端的负值哨兵。
+func maxOutputTokensSetting(value int) int {
+	if value < 0 {
+		return 0
+	}
+	if value == 0 {
+		return -1
+	}
+	return value
+}
+
 func buildAIProviderRuntime(runtime config.Runtime) (ai.Provider, error) {
 	if !runtime.AIEnabled {
 		return nil, nil
@@ -654,7 +665,7 @@ func buildAIProviderRuntime(runtime config.Runtime) (ai.Provider, error) {
 		APIKey:          runtime.AIAPIKey,
 		Model:           runtime.AIModel,
 		Timeout:         time.Duration(runtime.AITimeoutMS) * time.Millisecond,
-		MaxOutputTokens: runtime.AIMaxOutputTokens,
+		MaxOutputTokens: maxOutputTokensSetting(runtime.AIMaxOutputTokens),
 	})
 }
 

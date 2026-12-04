@@ -65,8 +65,12 @@ func New(cfg Config) (*Client, error) {
 	if timeout <= 0 {
 		timeout = defaultTimeout
 	}
+	// 负数表示“不限制”（请求里不下发 max_tokens）；0 使用默认值。
 	maxOutputTokens := cfg.MaxOutputTokens
-	if maxOutputTokens <= 0 {
+	switch {
+	case maxOutputTokens < 0:
+		maxOutputTokens = 0
+	case maxOutputTokens == 0:
 		maxOutputTokens = defaultMaxOutputTokens
 	}
 	httpClient := cfg.HTTPClient
@@ -119,7 +123,10 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	defer cancel()
 
 	maxTokens := req.MaxOutputTokens
-	if maxTokens <= 0 {
+	switch {
+	case maxTokens < 0:
+		maxTokens = 0 // 不限制：omitempty 不会有 max_tokens 字段
+	case maxTokens == 0:
 		maxTokens = c.maxOutputTokens
 	}
 	messages := make([]chatMessage, 0, len(req.History)+2)
