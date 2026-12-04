@@ -9,6 +9,18 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.36 — 2026-12-05
+
+### Fixed — 对话失效、说说发布与原生媒体
+
+- **AI 输出容错**：模型把 JSON 包在 ```json 代码块里、前后带说明、或直接回自然语言时不再报 `AI_INVALID_OUTPUT`；提取第一个 JSON 对象解析，纯文本按回复返回。
+- **public 类型读写**：插件 `GET /posts/{id}`、`PATCH`、回收站等路径改为 `show_in_rest || public`，修复 Argon `shuoshuo` 发布时报 `WP_NOT_SUPPORTED`。
+- **原生媒体**：入站 `message_type` 映射为 `image/voice/file`，修复图片/语音消息 `record inbound` 内部错误。
+- **空标题**：无标题草稿（说说）不再显示 `《》`。
+- 测试：Go 376（容忍解析、媒体类型、JSON 提取）、插件 66（shuoshuo 读取）。
+
+
+
 ## 0.0.35 — 2026-12-05
 
 ### Changed — 微信 Bot 固定功能重设计：对话优先 + 两字命令兜底

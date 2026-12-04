@@ -53,7 +53,30 @@ func parseAssistantOutput(content string) (assistantOutput, error) {
 	if trimmed == "" {
 		return assistantOutput{}, errors.New("relay: assistant output is empty")
 	}
-	decoder := json.NewDecoder(strings.NewReader(trimmed))
+	candidates := []string{trimmed}
+	if obj := extractFirstJSONObject(trimmed); obj != "" && obj != trimmed {
+		candidates = append(candidates, obj)
+	}
+	for _, candidate := range candidates {
+		out, err := decodeAssistantOutput(candidate)
+		if err != nil {
+			continue
+		}
+		if out.Reply == "" && out.ToolCall == nil {
+			continue
+		}
+		return out, nil
+	}
+	// 不是 JSON（模型直接用自然语言回答）：整段作为回复，而不是判为非法。
+	if !looksLikeJSON(trimmed) {
+		return assistantOutput{Reply: sanitizeReplyText(trimmed)}, nil
+	}
+	return assistantOutput{}, errors.New("relay: assistant output is not valid")
+}
+
+// decodeAssistantOutput 严格解码单个 JSON 对象（拒绝未知字段与尾随内容）。
+func decodeAssistantOutput(raw string) (assistantOutput, error) {
+	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	var out assistantOutput
 	if err := decoder.Decode(&out); err != nil {
@@ -64,20 +87,58 @@ func parseAssistantOutput(content string) (assistantOutput, error) {
 		return assistantOutput{}, errors.New("relay: assistant output contains trailing content")
 	}
 	out.Reply = sanitizeReplyText(out.Reply)
-	if out.ToolCall == nil {
-		if out.Reply == "" {
-			return assistantOutput{}, errors.New("relay: assistant output has neither reply nor tool_call")
+	if out.ToolCall != nil {
+		out.ToolCall.Name = strings.TrimSpace(out.ToolCall.Name)
+		if out.ToolCall.Name == "" {
+			return assistantOutput{}, errors.New("relay: assistant tool_call has empty name")
 		}
-		return out, nil
-	}
-	out.ToolCall.Name = strings.TrimSpace(out.ToolCall.Name)
-	if out.ToolCall.Name == "" {
-		return assistantOutput{}, errors.New("relay: assistant tool_call has empty name")
 	}
 	return out, nil
 }
 
+// looksLikeJSON 判断文本是否明显是（尝试写的）JSON 对象。
+func looksLikeJSON(text string) bool {
+	text = strings.TrimSpace(text)
+	return strings.HasPrefix(text, "{") || strings.HasPrefix(text, "```")
+}
+
 // sanitizeReplyText 去掉控制字符并按契约截断模型自由文本。
+// extractFirstJSONObject 从文本中提取第一个完整的 JSON 对象（跳过代码块围栏与前后说明）。
+func extractFirstJSONObject(text string) string {
+	start := strings.IndexByte(text, '{')
+	if start < 0 {
+		return ""
+	}
+	depth := 0
+	inString := false
+	escaped := false
+	for i := start; i < len(text); i++ {
+		ch := text[i]
+		if inString {
+			if escaped {
+				escaped = false
+			} else if ch == '\\' {
+				escaped = true
+			} else if ch == '"' {
+				inString = false
+			}
+			continue
+		}
+		switch ch {
+		case '"':
+			inString = true
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return text[start : i+1]
+			}
+		}
+	}
+	return ""
+}
+
 func sanitizeReplyText(text string) string {
 	text = strings.TrimSpace(stripControlChars(text))
 	if runes := []rune(text); len(runes) > assistantMaxReplyRunes {

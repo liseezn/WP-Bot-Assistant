@@ -117,27 +117,48 @@ func TestAssistantStrictOutputParsing(t *testing.T) {
 	tests := []struct {
 		name     string
 		response string
-		wantCode string
 	}{
-		{name: "free text", response: "我建议你先发布文章", wantCode: "AI_INVALID_OUTPUT"},
-		{name: "fenced json", response: "```json\n{\"reply\":\"hi\",\"tool_call\":null}\n```", wantCode: "AI_INVALID_OUTPUT"},
-		{name: "unknown field", response: `{"reply":"hi","action":"publish"}`, wantCode: "AI_INVALID_OUTPUT"},
-		{name: "empty object", response: `{}`, wantCode: "AI_INVALID_OUTPUT"},
-		{name: "trailing content", response: `{"reply":"hi","tool_call":null} extra`, wantCode: "AI_INVALID_OUTPUT"},
+		{name: "unknown field", response: `{"reply":"hi","action":"publish"}`},
+		{name: "empty object", response: `{}`},
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
 			f, provider := newAIFixture(t, nil)
 			provider.Responses = []string{testCase.response}
 			reply := f.processor.Handle(context.Background(), f.inbound("m1", "随便聊聊"))
-			if reply.ErrorCode != testCase.wantCode {
-				t.Fatalf("ErrorCode = %q, want %q", reply.ErrorCode, testCase.wantCode)
+			if reply.ErrorCode != "AI_INVALID_OUTPUT" {
+				t.Fatalf("ErrorCode = %q, want AI_INVALID_OUTPUT", reply.ErrorCode)
 			}
 			if f.fake.calls != 0 {
 				t.Fatalf("WordPress calls = %d, want 0", f.fake.calls)
 			}
 			if countAudit(t, f.store, "ai.request_failed", store.AuditResultFailure) != 1 {
 				t.Fatal("expected ai.request_failed audit event")
+			}
+		})
+	}
+}
+
+func TestAssistantTolerantOutputParsing(t *testing.T) {
+	tests := []struct {
+		name     string
+		response string
+		want     string
+	}{
+		{name: "fenced json", response: "```json\n{\"reply\":\"hi\",\"tool_call\":null}\n```", want: "hi"},
+		{name: "trailing content", response: `{"reply":"hi","tool_call":null} extra`, want: "hi"},
+		{name: "free text", response: "我建议你先发布文章", want: "我建议你先发布文章"},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			f, provider := newAIFixture(t, nil)
+			provider.Responses = []string{testCase.response}
+			reply := f.processor.Handle(context.Background(), f.inbound("m1", "随便聊聊"))
+			if reply.ErrorCode != "" {
+				t.Fatalf("ErrorCode = %q, want empty", reply.ErrorCode)
+			}
+			if !strings.Contains(replyText(reply), testCase.want) {
+				t.Fatalf("reply = %q, want contains %q", replyText(reply), testCase.want)
 			}
 		})
 	}
