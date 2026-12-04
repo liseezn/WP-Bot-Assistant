@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.32 — 2026-12-04
+
+### Fixed — sendmessage 单请求多 item 导致 invalid arguments（根因）
+
+- 日志证据：短回复（1 段）全部 `channel.sent` 成功；长回复（帮助文本被拆成 2 段 → item_list 含 2 个 item）全部 `ret=-2 invalid arguments`。
+- 按协议「出站单条 item 一条消息」：多分段回复改为逐段发送，每请求只带 1 个 text item；任一失败即停止并返回已投递段数。
+- 测试：Go 366（更新多分段→两次请求断言）。
+
+
+
 ## 0.0.31 — 2026-12-04
 
 ### Changed — 发送拒绝日志带完整请求

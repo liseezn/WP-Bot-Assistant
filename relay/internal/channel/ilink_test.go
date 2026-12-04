@@ -239,14 +239,21 @@ func TestIlinkAdapterSend(t *testing.T) {
 	if msg["message_type"] != float64(2) || msg["message_state"] != float64(2) {
 		t.Fatalf("msg type/state = %v/%v", msg["message_type"], msg["message_state"])
 	}
+	// 协议要求“出站单条 item 一条消息”：两个分段应拆成两次请求，各带 1 个 item。
+	fake.mu.Lock()
+	calls := fake.sendCalls
+	fake.mu.Unlock()
+	if calls != 2 {
+		t.Fatalf("sendCalls = %d, want 2", calls)
+	}
 	items, _ := msg["item_list"].([]any)
-	if len(items) != 2 {
-		t.Fatalf("items = %v", msg["item_list"])
+	if len(items) != 1 {
+		t.Fatalf("items = %v, want single item", msg["item_list"])
 	}
 	first, _ := items[0].(map[string]any)
 	text, _ := first["text_item"].(map[string]any)
-	if text["text"] != "第一段" {
-		t.Fatalf("first item = %v", first)
+	if text["text"] != "第二段" {
+		t.Fatalf("item = %v, want last segment", first)
 	}
 }
 
