@@ -380,6 +380,34 @@ func (p *Processor) executeTool(
 		}
 		body = renderCreatedDraft(site.Name, post)
 
+	case tool.ToolGetTask:
+		taskID := args.Int("task_id")
+		if taskID > 0 {
+			task, taskErr := p.store.GetTask(callCtx, taskID)
+			if taskErr != nil {
+				code = "TASK_NOT_FOUND"
+				err = taskErr
+				break
+			}
+			body = renderTask(site.Name, task)
+			break
+		}
+		tasks, taskErr := p.store.ListTasks(callCtx, store.TaskFilter{SiteID: site.ID, Limit: 5})
+		if taskErr != nil {
+			code = "INTERNAL_ERROR"
+			err = taskErr
+			break
+		}
+		if len(tasks) == 0 {
+			body = "当前没有任务记录。"
+			break
+		}
+		lines := []string{"最近任务："}
+		for _, task := range tasks {
+			lines = append(lines, fmt.Sprintf("#%d %s %s%s", task.ID, task.Action, taskStatusLabel(task.Status), taskErrorSuffix(task)))
+		}
+		body = strings.Join(lines, "\n")
+
 	case tool.ToolGetHelp:
 		body = helpTopic(args.String("topic"))
 

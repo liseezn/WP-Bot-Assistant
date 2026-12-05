@@ -208,6 +208,8 @@ func (p *Processor) process(
 		return p.handleCreatePost(ctx, cmd, site, principal, requestID)
 	case cmdSEO:
 		return p.handleSEO(ctx, cmd, site, principal, requestID)
+	case cmdTask:
+		return p.handleTaskList(ctx, cmd.postID, site, requestID)
 	case cmdUpdatePost:
 		return p.handleUpdatePost(ctx, cmd, site, principal, requestID)
 	case cmdConfirm:

@@ -62,6 +62,7 @@ const (
 	ToolListSites       = "wp_list_sites"
 	ToolSwitchSite      = "wp_switch_site"
 	ToolListEvents      = "wp_list_events"
+	ToolGetTask         = "get_task_status"
 )
 
 // Definition 是一个工具的完整契约。
@@ -329,6 +330,17 @@ func Default() *Registry {
 				{Name: "url", Kind: KindString, Required: true, MaxLength: 2048},
 				{Name: "filename", Kind: KindString, MaxLength: 200},
 				{Name: "alt_text", Kind: KindString, MaxLength: 200},
+			}},
+		},
+		Definition{
+			Name:      ToolGetTask,
+			Summary:   "查询异步任务状态（发布/删除等是否完成、失败原因）",
+			Risk:      RiskReadOnly,
+			MinRole:   "read_only",
+			Endpoint:  "本地",
+			Available: true,
+			Schema: Schema{Fields: []Field{
+				{Name: "task_id", Kind: KindInteger, Minimum: 1},
 			}},
 		},
 		Definition{
