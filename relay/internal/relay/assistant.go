@@ -380,6 +380,19 @@ func (p *Processor) executeTool(
 		}
 		body = renderCreatedDraft(site.Name, post)
 
+	case tool.ToolSetSEO:
+		seo, seoErr := client.SetSEO(callCtx, args.Int("post_id"), wpclient.SEORequest{
+			Title:        args.String("seo_title"),
+			Description:  args.String("seo_description"),
+			FocusKeyword: args.String("focus_keyword"),
+		}, toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID))
+		if seoErr != nil {
+			code = errorCodeOf(seoErr, "SITE_UNREACHABLE")
+			break
+		}
+		body = fmt.Sprintf("SEO 已写入（ID %d）\n标题：%s\n描述：%s\n关键词：%s",
+			seo.ID, seo.Title, seo.Description, seo.FocusKeyword)
+
 	case tool.ToolCreateShuoshuo:
 		var post wpclient.Post
 		post, err = client.CreatePost(callCtx, wpclient.CreatePostRequest{

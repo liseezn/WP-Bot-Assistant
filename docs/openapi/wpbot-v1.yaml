@@ -556,6 +556,35 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /posts/{id}/seo:
+    post:
+      tags: [文章]
+      operationId: setPostSEO
+      summary: 写入 Yoast SEO 字段
+      description: 写入标题/描述/焦点关键词（`_yoast_wpseo_*`），需要 edit_post。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                seo_title: { type: string, maxLength: 500 }
+                seo_description: { type: string, maxLength: 500 }
+                focus_keyword: { type: string, maxLength: 500 }
+      responses:
+        '200': { description: 已写入 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /media:
     post:
       tags: [媒体]

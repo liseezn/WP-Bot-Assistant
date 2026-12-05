@@ -1162,7 +1162,7 @@ wpbot_test(
 		WPBot\Assistant\Plugin::instance()->register_routes();
 
 		$state = &wpbot_test_state();
-		wpbot_assert_same( 16, count( $state['routes'] ), 'sixteen routes registered' );
+		wpbot_assert_same( 17, count( $state['routes'] ), 'seventeen routes registered' );
 
 		$paths = array();
 		foreach ( $state['routes'] as $route ) {
@@ -1181,6 +1181,7 @@ wpbot_test(
 			'/posts/(?P<id>\d+) PATCH',
 			'/posts/(?P<id>\d+)/publish POST',
 			'/posts/(?P<id>\d+)/trash POST',
+			'/posts/(?P<id>\d+)/seo POST',
 			'/comments GET',
 			'/comments/(?P<id>\d+) GET',
 			'/comments/(?P<id>\d+)/approve POST',
@@ -2879,6 +2880,33 @@ wpbot_test(
 		list( $detailRequest, $detailResult ) = wpbot_call_detail( $id );
 		list( , $detail ) = wpbot_assert_success( $detailResult, $detailRequest, 200 );
 		wpbot_assert_same( 'shuoshuo', $detail['type'], 'detail type' );
+	}
+);
+
+wpbot_test(
+	'T67 POST /posts/{id}/seo writes Yoast meta',
+	static function () {
+		wpbot_editor_session();
+		$post_id = wpbot_test_add_post( array( 'post_title' => 'SEO 测试' ) );
+
+		$request = wpbot_request(
+			'POST',
+			wpbot_ns() . 'posts/' . $post_id . '/seo',
+			array(),
+			array( 'Idempotency-Key' => 't67-seo' ),
+			array(
+				'seo_title'       => '最佳标题',
+				'seo_description' => '这是描述',
+				'focus_keyword'   => '关键词',
+			)
+		);
+		$request->set_url_params( array( 'id' => (string) $post_id ) );
+		$result = wpbot_dispatch( new Posts_Controller(), 'permission_edit_post', 'set_seo', $request );
+		list( , $body ) = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( $post_id, $body['id'], 'post id' );
+		wpbot_assert_same( '最佳标题', $body['seo_title'], 'seo title' );
+		wpbot_assert_same( '这是描述', $GLOBALS['wpbot_post_meta'][ $post_id ]['_yoast_wpseo_metadesc'], 'meta desc' );
+		wpbot_assert_same( '关键词', $GLOBALS['wpbot_post_meta'][ $post_id ]['_yoast_wpseo_focuskw'], 'focus kw' );
 	}
 );
 

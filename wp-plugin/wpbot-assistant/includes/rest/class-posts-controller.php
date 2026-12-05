@@ -56,6 +56,13 @@ final class Posts_Controller extends Rest_Controller {
 	private const PUBLISH_FIELDS = array( 'status', 'date_gmt' );
 
 	/**
+	 * 允许写入的 SEO 字段。
+	 *
+	 * @var string[]
+	 */
+	private const SEO_FIELDS = array( 'seo_title', 'seo_description', 'focus_keyword' );
+
+	/**
 	 * Statuses accepted by POST /posts/{id}/publish.
 	 *
 	 * @var string[]
@@ -109,6 +116,7 @@ final class Posts_Controller extends Rest_Controller {
 		$this->register_route( '/posts/(?P<id>\d+)', 'PATCH', array( $this, 'update_post' ), array( $this, 'permission_edit_post' ) );
 		$this->register_route( '/posts/(?P<id>\d+)/publish', 'POST', array( $this, 'publish_post' ), array( $this, 'permission_publish_posts' ) );
 		$this->register_route( '/posts/(?P<id>\d+)/trash', 'POST', array( $this, 'trash_post' ), array( $this, 'permission_trash_post' ) );
+		$this->register_route( '/posts/(?P<id>\d+)/seo', 'POST', array( $this, 'set_seo' ), array( $this, 'permission_edit_post' ) );
 	}
 
 	/**
@@ -560,7 +568,7 @@ final class Posts_Controller extends Rest_Controller {
 			return Error::make( 'WP_INVALID_STATUS_TRANSITION', $context->request_id(), array( 'post_id' => $post_id ) );
 		}
 
-		$lock_owner = \wp_check_post_lock( $post_id );
+		$lock_owner = $this->post_lock_owner( $post_id );
 		if ( ! empty( $lock_owner ) ) {
 			return Error::make( 'WP_POST_LOCKED', $context->request_id(), array( 'post_id' => $post_id ) );
 		}
@@ -604,6 +612,76 @@ final class Posts_Controller extends Rest_Controller {
 		Idempotency::store( $user_id, Idempotency::SCOPE_POSTS_PUBLISH, $idempotency_key, $request_hash, 200, $encoded );
 
 		return $this->success( $context, $body, 200 );
+	}
+
+	/**
+	 * Handle POST /posts/{id}/seo：写入 Yoast SEO 字段（标题/描述/焦点关键词）。
+	 *
+	 * @param \WP_REST_Request $request REST request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function set_seo( $request ) {
+		$context = Request_Context::from_request( $request );
+
+		$post_id = $this->request_post_id( $request );
+		if ( null === $post_id || $post_id < 1 ) {
+			return $this->invalid_param( $context, 'id' );
+		}
+
+		$size_error = $context->assert_body_size();
+		if ( null !== $size_error ) {
+			return $size_error;
+		}
+
+		$payload = $context->json_object();
+		if ( $payload instanceof \WP_Error ) {
+			return $payload;
+		}
+
+		$unknown = $context->reject_unknown_fields( $payload, self::SEO_FIELDS );
+		if ( null !== $unknown ) {
+			return $unknown;
+		}
+
+		$post = $this->resolve_visible_post( $context, $request );
+		if ( $post instanceof \WP_Error ) {
+			return $post;
+		}
+
+		$fields = array(
+			'seo_title'       => '_yoast_wpseo_title',
+			'seo_description' => '_yoast_wpseo_metadesc',
+			'focus_keyword'   => '_yoast_wpseo_focuskw',
+		);
+		$written = array();
+		foreach ( $fields as $field => $meta_key ) {
+			if ( ! array_key_exists( $field, $payload ) ) {
+				continue;
+			}
+			if ( ! is_string( $payload[ $field ] ) ) {
+				return $this->invalid_param( $context, $field );
+			}
+			$value = self::strip_control_characters( $payload[ $field ] );
+			if ( self::char_length( $value ) > 500 ) {
+				return $this->invalid_param( $context, $field, 500 );
+			}
+			if ( ! function_exists( 'update_post_meta' ) ) {
+				return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'field' => $field ) );
+			}
+			\update_post_meta( $post_id, $meta_key, $value );
+			$written[ $field ] = $value;
+		}
+
+		if ( array() === $written ) {
+			return $this->invalid_param( $context, 'seo_title' );
+		}
+
+		return $this->success( $context, array(
+			'id'              => $post_id,
+			'seo_title'       => isset( $written['seo_title'] ) ? $written['seo_title'] : '',
+			'seo_description' => isset( $written['seo_description'] ) ? $written['seo_description'] : '',
+			'focus_keyword'   => isset( $written['focus_keyword'] ) ? $written['focus_keyword'] : '',
+		) );
 	}
 
 	/**
@@ -1404,6 +1482,26 @@ final class Posts_Controller extends Rest_Controller {
 		$detail['tags']       = $this->post_terms( $post, 'post_tag' );
 
 		return $detail;
+	}
+
+	/**
+	 * 返回文章的编辑锁持有者；REST 请求默认没有加载 wp-admin/includes/post.php，
+	 * 直接调用 wp_check_post_lock() 会致命错误（500），这里按需加载并兜底。
+	 *
+	 * @param int $post_id Post ID.
+	 * @return string|false
+	 */
+	private function post_lock_owner( $post_id ) {
+		if ( ! function_exists( '\wp_check_post_lock' ) ) {
+			$lock_file = ABSPATH . 'wp-admin/includes/post.php';
+			if ( defined( 'ABSPATH' ) && file_exists( $lock_file ) ) {
+				require_once $lock_file;
+			}
+		}
+		if ( ! function_exists( '\wp_check_post_lock' ) ) {
+			return false;
+		}
+		return \wp_check_post_lock( $post_id );
 	}
 
 	/**
