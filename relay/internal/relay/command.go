@@ -33,6 +33,7 @@ const (
 	cmdListPosts
 	cmdNewChat
 	cmdSEO
+	cmdTask
 	cmdComments
 	cmdComment
 	cmdApprove
@@ -94,6 +95,12 @@ func parseCommand(text string) command {
 		if strings.HasPrefix(lower, prefix) {
 			return command{kind: cmdHelp, group: strings.TrimSpace(normalized[len(prefix):])}
 		}
+	}
+	if id, ok := parseTrailingID(lower, "任务", "task"); ok {
+		return command{kind: cmdTask, postID: id}
+	}
+	if lower == "任务" || lower == "tasks" {
+		return command{kind: cmdTask}
 	}
 	if id, ok := parseTrailingID(lower, "seo", "seo优化", "优化"); ok {
 		return command{kind: cmdSEO, postID: id}

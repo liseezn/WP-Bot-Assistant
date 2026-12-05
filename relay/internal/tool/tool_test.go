@@ -9,8 +9,8 @@ import (
 func TestDefaultRegistryContract(t *testing.T) {
 	registry := Default()
 	all := registry.All()
-	if len(all) != 18 {
-		t.Fatalf("tools = %d, want 18", len(all))
+	if len(all) != 19 {
+		t.Fatalf("tools = %d, want 19", len(all))
 	}
 	wantNames := []string{
 		ToolGetSite, ToolGetCapability, ToolListPosts, ToolGetPost, ToolCreateDraft,
@@ -42,7 +42,7 @@ func TestDefaultRegistryContract(t *testing.T) {
 		t.Fatal("wp_update_post is R1: confirmation depends on target status, not the registry")
 	}
 
-	// 提示词列出的正是可调用工具（当前 18 个全部接通）。
+	// 提示词列出的正是可调用工具（当前 19 个全部接通）。
 	prompt := registry.Prompt()
 	for _, name := range wantNames {
 		if !strings.Contains(prompt, name) {

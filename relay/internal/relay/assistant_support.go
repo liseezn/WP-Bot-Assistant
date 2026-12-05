@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -54,6 +55,10 @@ func parseAssistantOutput(content string) (assistantOutput, error) {
 	if trimmed == "" {
 		return assistantOutput{}, errors.New("relay: assistant output is empty")
 	}
+	// 兼容模型原生工具调用标记（DeepSeek DSML）：能解析就转成 tool_call，绝不把标记漏给用户。
+	if dsml := extractDSMLToolCall(trimmed); dsml != nil {
+		return *dsml, nil
+	}
 	candidates := []string{trimmed}
 	if obj := extractFirstJSONObject(trimmed); obj != "" && obj != trimmed {
 		candidates = append(candidates, obj)
@@ -95,6 +100,52 @@ func decodeAssistantOutput(raw string) (assistantOutput, error) {
 		}
 	}
 	return out, nil
+}
+
+var (
+	dsmlInvokePattern = regexp.MustCompile(`invoke\s+name="([^"]+)"`)
+	dsmlArgsPattern   = regexp.MustCompile(`name="arguments"[^>]*>([\s\S]*?)<`)
+)
+
+// extractDSMLToolCall 解析模型原生的工具调用标记（DeepSeek DSML）；
+// 文本里出现 DSML 但没有可解析的调用时返回 nil（后续会按纯文本处理并剥离标记）。
+func extractDSMLToolCall(content string) *assistantOutput {
+	if !strings.Contains(strings.ToUpper(content), "DSML") {
+		return nil
+	}
+	match := dsmlInvokePattern.FindStringSubmatch(content)
+	if match == nil {
+		return nil
+	}
+	name := strings.TrimSpace(match[1])
+	if name == "" {
+		return nil
+	}
+	args := "{}"
+	if am := dsmlArgsPattern.FindStringSubmatch(content); am != nil {
+		if candidate := strings.TrimSpace(am[1]); candidate != "" {
+			args = candidate
+		}
+	} else if obj := extractFirstJSONObject(content); obj != "" {
+		args = obj
+	}
+	return &assistantOutput{
+		Reply:    sanitizeReplyText(stripDSML(content)),
+		ToolCall: &assistantToolCall{Name: name, Arguments: json.RawMessage(args)},
+	}
+}
+
+// stripDSML 去掉模型原生工具调用标记，只保留普通文本行。
+func stripDSML(content string) string {
+	lines := strings.Split(content, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if strings.Contains(strings.ToUpper(line), "DSML") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
 }
 
 // looksLikeJSON 判断文本是否明显是（尝试写的）JSON 对象。

@@ -385,6 +385,7 @@ func ilinkEventFromMessage(msg *ilink.Message) (string, map[string]any, bool) {
 					"media_ref":   truncateRef(ilinkMediaRef(item.Voice.Media, ""), 256),
 					"full_url":    mediaFullURL(item.Voice.Media),
 					"aes_key":     mediaAESKey(item.Voice.Media),
+					"recogn_text": truncateRef(item.Voice.RecognText, 2000),
 					"duration_ms": item.Voice.PlaytimeMs,
 					"encode_type": int(item.Voice.EncodeType),
 				}, true

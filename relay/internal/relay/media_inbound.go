@@ -72,6 +72,24 @@ func (p *Processor) HandleMedia(ctx context.Context, in Inbound, kind string, pa
 	}
 
 	media := channel.ParseInboundMedia(payload)
+
+	// 语音优先使用微信自带的转写文本（voice_item.text），无需下载音频。
+	if kind == channel.EventMessageVoice {
+		if recogn := strings.TrimSpace(payloadString(payload, "recogn_text")); recogn != "" {
+			return p.handleInboundVoiceText(ctx, recogn, site, principal, requestID)
+		}
+		if media.FullURL == "" && media.MediaRef == "" {
+			return p.fail(requestID, "CHANNEL_UNSUPPORTED_MESSAGE", "语音既没有转写文本也没有下载地址，请改发文字。")
+		}
+		data, err := channel.DownloadInboundMedia(ctx, media)
+		if err != nil {
+			p.logger.Warn("inbound voice download failed", "event", "media.download_failed",
+				"request_id", requestID, "error", err)
+			return p.fail(requestID, "SITE_UNREACHABLE", "下载语音失败，请重发或改用文字。")
+		}
+		return p.handleInboundVoice(ctx, data, site, principal, requestID)
+	}
+
 	if media.FullURL == "" && media.MediaRef == "" {
 		return p.fail(requestID, "CHANNEL_UNSUPPORTED_MESSAGE", "未能解析该媒体消息，请重发或改用文字。")
 	}
@@ -81,15 +99,30 @@ func (p *Processor) HandleMedia(ctx context.Context, in Inbound, kind string, pa
 			"request_id", requestID, "error", err)
 		return p.fail(requestID, "SITE_UNREACHABLE", "下载媒体失败，请重发。")
 	}
-
-	switch kind {
-	case channel.EventMessageImage:
+	if kind == channel.EventMessageImage {
 		return p.handleInboundImage(ctx, data, site, principal, requestID)
-	case channel.EventMessageVoice:
-		return p.handleInboundVoice(ctx, data, site, principal, requestID)
-	default:
-		return p.fail(requestID, "CHANNEL_UNSUPPORTED_MESSAGE", "暂不支持该文件类型，请发图片、语音或文字。")
 	}
+	return p.fail(requestID, "CHANNEL_UNSUPPORTED_MESSAGE", "暂不支持该文件类型，请发图片、语音或文字。")
+}
+
+// payloadString 读取 payload 里的字符串字段。
+func payloadString(payload map[string]any, key string) string {
+	if value, ok := payload[key].(string); ok {
+		return value
+	}
+	return ""
+}
+
+// handleInboundVoiceText 直接用微信自带转写文本生成草稿（无需 STT）。
+func (p *Processor) handleInboundVoiceText(ctx context.Context, text string, site store.Site, principal store.Principal, requestID string) Reply {
+	if !p.aiEnabled() {
+		return p.fail(requestID, "AI_DISABLED", "语音成文需要启用 AI（润色）。")
+	}
+	title, content, err := p.polishTranscript(ctx, text)
+	if err != nil {
+		return p.fail(requestID, "AI_UPSTREAM_ERROR", "润色失败："+err.Error())
+	}
+	return p.proposeVoiceDraft(ctx, title, content, site, principal, requestID)
 }
 
 func (p *Processor) handleInboundImage(ctx context.Context, data []byte, site store.Site, principal store.Principal, requestID string) Reply {
