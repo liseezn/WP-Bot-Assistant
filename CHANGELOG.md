@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.44 — 2026-12-05
+
+### Fixed — 站点授权 CLI + 事件轮询退避
+
+- 新增 `site grant --site-id --user-id --role` 与 `site members --site-id`：修复「账号没有关联站点（PERM_SITE_SCOPE_DENIED）」时无处授权的问题。
+- 站点事件轮询失败改为指数退避（1→2→4…分钟，上限 30 分钟），WARN 只在首次与每 10 次输出，日志带 `failures` 与 `next_interval_seconds`，不再每分钟刷屏。
+- 测试：Go 395（+4）。
+
+
+
 ## 0.0.43 — 2026-12-05
 
 ### Added — 语音/文件直传 + 博友圈（See Friends）

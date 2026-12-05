@@ -94,6 +94,26 @@ func (s *Store) ListSitesForUser(ctx context.Context, userID int64) ([]Site, err
 	return sites, nil
 }
 
+// ListMembershipsForSite 返回某站点的全部成员（用于管理台/CLI 授权查看）。
+func (s *Store) ListMembershipsForSite(ctx context.Context, siteID int64) ([]Membership, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+membershipColumns+` FROM site_memberships WHERE site_id = ? ORDER BY user_id`, siteID)
+	if err != nil {
+		return nil, fmt.Errorf("store: list memberships for site: %w", err)
+	}
+	defer rows.Close()
+	memberships := make([]Membership, 0)
+	for rows.Next() {
+		var membership Membership
+		if err := rows.Scan(&membership.SiteID, &membership.UserID, &membership.Role,
+			&membership.CapabilitiesJSON, &membership.CreatedAt, &membership.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("store: scan membership: %w", err)
+		}
+		memberships = append(memberships, membership)
+	}
+	return memberships, rows.Err()
+}
+
 // UpsertMembership 写入或更新用户在某站点上的角色。
 //
 // (site_id, user_id) 唯一：重复调用只更新 role 与 updated_at，不产生重复行；
