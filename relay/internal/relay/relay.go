@@ -71,6 +71,7 @@ type WPClient interface {
 	ListEvents(ctx context.Context, p wpclient.ListEventsParams) (wpclient.EventList, error)
 	UploadMedia(ctx context.Context, p wpclient.UploadMediaParams, idempotencyKey string) (wpclient.Media, error)
 	SetSEO(ctx context.Context, id int64, p wpclient.SEORequest, idempotencyKey string) (wpclient.SEO, error)
+	FriendPosts(ctx context.Context, limit int) ([]wpclient.FriendPost, error)
 }
 
 // ClientFactory 根据站点、凭据与随机路径前缀创建客户端；生产实现会做 SSRF 校验与安全拨号。
@@ -117,6 +118,7 @@ type Processor struct {
 	aiTools       *tool.Registry
 	fetchImage    func(ctx context.Context, raw string) ([]byte, string, string, error)
 	fetchAudio    func(ctx context.Context, raw string) ([]byte, string, string, error)
+	fetchMedia    func(ctx context.Context, raw string) ([]byte, string, string, error)
 	sttClient     stt.Transcriber
 	assistant     atomic.Pointer[assistant]
 	conversations *conversationStore
@@ -174,6 +176,9 @@ func NewProcessor(opts Options) (*Processor, error) {
 		},
 		fetchAudio: func(ctx context.Context, raw string) ([]byte, string, string, error) {
 			return downloadAudio(ctx, raw, runtimeFn().SSRFAllowPrivateNetworks)
+		},
+		fetchMedia: func(ctx context.Context, raw string) ([]byte, string, string, error) {
+			return downloadMedia(ctx, raw, runtimeFn().SSRFAllowPrivateNetworks)
 		},
 		sttClient:     opts.STT,
 		conversations: newConversationStore(),

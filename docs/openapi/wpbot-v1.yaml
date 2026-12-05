@@ -585,6 +585,22 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /friend-posts:
+    get:
+      tags: [博友圈]
+      operationId: listFriendPosts
+      summary: 博友圈（See Friends 友链 RSS 聚合）最新文章
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 20, default: 10 }
+      responses:
+        '200': { description: 聚合文章列表 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '501': { $ref: '#/components/responses/BadRequest' }
   /media:
     post:
       tags: [媒体]

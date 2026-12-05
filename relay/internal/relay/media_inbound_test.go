@@ -1,10 +1,6 @@
 package relay
 
-import (
-	"context"
-	"strings"
-	"testing"
-)
+import "testing"
 
 func TestInboundMessageType(t *testing.T) {
 	cases := map[string]string{
@@ -32,17 +28,17 @@ func TestExtractFirstJSONObject(t *testing.T) {
 	}
 }
 
-func TestInboundVoiceUsesWeChatTranscript(t *testing.T) {
-	f, provider := newAIFixture(t, nil)
-	provider.Responses = []string{`{"title":"天气随笔","content":"<p>今天天气不错</p>"}`}
-	reply := f.processor.HandleMedia(context.Background(), Inbound{
-		ExternalUserID:    f.externalID,
-		ExternalMessageID: "voice-1",
-	}, "message.voice", map[string]any{"recogn_text": "今天天气不错"})
-	if reply.ErrorCode != "" {
-		t.Fatalf("reply = %+v", reply)
+func TestVoiceAndFileMimeSniffing(t *testing.T) {
+	if got := sniffAudioMime([]byte("#!SILK_V3xxxx")); got != "audio/silk" {
+		t.Fatalf("silk mime = %q", got)
 	}
-	if !strings.Contains(replyPlainText(reply), "确认码") {
-		t.Fatalf("reply = %q", replyPlainText(reply))
+	if got := sniffAudioMime([]byte("#!AMR\nxxxx")); got != "audio/amr" {
+		t.Fatalf("amr mime = %q", got)
+	}
+	if got := mimeFromFilename("report.pdf"); got != "application/pdf" {
+		t.Fatalf("pdf mime = %q", got)
+	}
+	if got := mimeFromFilename("voice.m4a"); got != "audio/mp4" {
+		t.Fatalf("m4a mime = %q", got)
 	}
 }

@@ -24,7 +24,7 @@ func TestParseUploadMediaCommand(t *testing.T) {
 
 func TestHandleMediaPropose(t *testing.T) {
 	f := newFixture(t)
-	f.processor.fetchImage = func(ctx context.Context, raw string) ([]byte, string, string, error) {
+	f.processor.fetchMedia = func(ctx context.Context, raw string) ([]byte, string, string, error) {
 		return []byte("fake-image"), "photo.png", "image/png", nil
 	}
 	reply := f.processor.Handle(context.Background(), f.inbound("m1", "上传媒体 https://img.example.com/photo.png"))
@@ -39,7 +39,7 @@ func TestHandleMediaPropose(t *testing.T) {
 		t.Fatal("confirmation.created audit missing")
 	}
 
-	f.processor.fetchImage = func(ctx context.Context, raw string) ([]byte, string, string, error) {
+	f.processor.fetchMedia = func(ctx context.Context, raw string) ([]byte, string, string, error) {
 		return nil, "", "", errors.New("download failed")
 	}
 	denied := f.processor.Handle(context.Background(), f.inbound("m2", "上传媒体 https://img.example.com/x.png"))

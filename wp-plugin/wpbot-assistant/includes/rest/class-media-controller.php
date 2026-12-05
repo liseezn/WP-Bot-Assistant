@@ -19,11 +19,17 @@ defined( 'ABSPATH' ) || exit;
 final class Media_Controller extends Rest_Controller {
 
 	/**
-	 * 允许上传的 MIME 类型（仅图片）。
+	 * 允许上传的 MIME 类型：图片、音频、视频与常见文档。
 	 *
 	 * @var string[]
 	 */
-	private const ALLOWED_MIME_TYPES = array( 'image/jpeg', 'image/png', 'image/gif', 'image/webp' );
+	private const ALLOWED_MIME_TYPES = array(
+		'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp',
+		'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg', 'audio/wav', 'audio/x-wav',
+		'audio/amr', 'audio/silk', 'audio/webm',
+		'video/mp4', 'video/quicktime', 'video/webm',
+		'application/pdf', 'application/zip', 'text/plain',
+	);
 
 	/**
 	 * 允许的字段。
@@ -33,9 +39,14 @@ final class Media_Controller extends Rest_Controller {
 	private const MEDIA_FIELDS = array( 'filename', 'mime_type', 'data_base64', 'alt_text' );
 
 	/**
-	 * 单文件大小上限（字节，5 MiB）。
+	 * 图片大小上限（字节，10 MiB）。
 	 */
-	private const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
+	private const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+	/**
+	 * 音频/视频/文档大小上限（字节，32 MiB）。
+	 */
+	private const MAX_MEDIA_BYTES = 32 * 1024 * 1024;
 
 	/**
 	 * Register POST /media.
@@ -172,8 +183,9 @@ final class Media_Controller extends Rest_Controller {
 		if ( false === $data ) {
 			return $this->invalid_param( $context, 'data_base64' );
 		}
-		if ( strlen( $data ) > self::MAX_MEDIA_BYTES ) {
-			return Error::make( 'WP_BODY_TOO_LARGE', $context->request_id(), array( 'max' => self::MAX_MEDIA_BYTES ) );
+		$limit = 0 === strpos( $mime_type, 'image/' ) ? self::MAX_IMAGE_BYTES : self::MAX_MEDIA_BYTES;
+		if ( strlen( $data ) > $limit ) {
+			return Error::make( 'WP_BODY_TOO_LARGE', $context->request_id(), array( 'max' => $limit ) );
 		}
 		if ( strlen( $data ) < 1 ) {
 			return $this->invalid_param( $context, 'data_base64' );

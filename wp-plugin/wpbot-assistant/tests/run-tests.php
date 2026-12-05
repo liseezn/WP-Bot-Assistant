@@ -16,6 +16,7 @@ use WPBot\Assistant\Rest\Capabilities_Controller;
 use WPBot\Assistant\Rest\Comments_Controller;
 use WPBot\Assistant\Rest\Events_Controller;
 use WPBot\Assistant\Rest\Health_Controller;
+use WPBot\Assistant\Rest\Friends_Controller;
 use WPBot\Assistant\Rest\Media_Controller;
 use WPBot\Assistant\Rest\Posts_Controller;
 use WPBot\Assistant\Rest\Rest_Controller;
@@ -1162,7 +1163,7 @@ wpbot_test(
 		WPBot\Assistant\Plugin::instance()->register_routes();
 
 		$state = &wpbot_test_state();
-		wpbot_assert_same( 17, count( $state['routes'] ), 'seventeen routes registered' );
+		wpbot_assert_same( 18, count( $state['routes'] ), 'eighteen routes registered' );
 
 		$paths = array();
 		foreach ( $state['routes'] as $route ) {
@@ -1189,6 +1190,7 @@ wpbot_test(
 			'/comments/(?P<id>\d+)/trash POST',
 			'/events GET',
 			'/media POST',
+			'/friend-posts GET',
 		);
 
 		wpbot_assert_same( $expected, $paths, 'registered routes' );
@@ -2820,7 +2822,7 @@ wpbot_test(
 		wpbot_test_set_user( wpbot_test_author_caps() );
 
 		$bad_mime = wpbot_request( 'POST', wpbot_ns() . 'media', array(), array( 'Idempotency-Key' => 'm63-mime' ),
-			array( 'filename' => 'a.png', 'mime_type' => 'application/pdf', 'data_base64' => base64_encode( 'x' ) ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+			array( 'filename' => 'a.png', 'mime_type' => 'application/x-evil', 'data_base64' => base64_encode( 'x' ) ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
 		wpbot_assert_error( wpbot_dispatch( new Media_Controller(), 'permission_upload_files', 'upload_media', $bad_mime ), $bad_mime, 'WP_INVALID_PARAM', 400 );
 
 		$bad_b64 = wpbot_request( 'POST', wpbot_ns() . 'media', array(), array( 'Idempotency-Key' => 'm63-b64' ),
@@ -2907,6 +2909,28 @@ wpbot_test(
 		wpbot_assert_same( '最佳标题', $body['seo_title'], 'seo title' );
 		wpbot_assert_same( '这是描述', $GLOBALS['wpbot_post_meta'][ $post_id ]['_yoast_wpseo_metadesc'], 'meta desc' );
 		wpbot_assert_same( '关键词', $GLOBALS['wpbot_post_meta'][ $post_id ]['_yoast_wpseo_focuskw'], 'focus kw' );
+	}
+);
+
+wpbot_test(
+	'T68 GET /friend-posts aggregates See Friends items',
+	static function () {
+		wpbot_editor_session();
+		add_filter(
+			'wpbot_friend_posts',
+			static function () {
+				return array(
+					array( 'title' => '旧文章', 'link' => 'https://a/1', 'date' => '2026-12-01 10:00:00', 'site_name' => '甲站', 'site_url' => 'https://a' ),
+					array( 'title' => '新文章', 'link' => 'https://b/2', 'date' => '2026-12-05 09:00:00', 'site_name' => '乙站', 'site_url' => 'https://b' ),
+				);
+			}
+		);
+		$request = wpbot_request( 'GET', wpbot_ns() . 'friend-posts', array( 'limit' => 5 ) );
+		$result  = wpbot_dispatch( new Friends_Controller(), 'permission_read', 'get_friend_posts', $request );
+		list( , $body ) = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 'see-friends', $body['source'], 'source' );
+		wpbot_assert_same( 2, count( $body['items'] ), 'items count' );
+		wpbot_assert_same( '新文章', $body['items'][0]['title'], 'sorted desc' );
 	}
 );
 

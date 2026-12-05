@@ -3,7 +3,7 @@ Contributors: liseezn
 Tags: rest-api, application-passwords, automation, bot, drafts
 Requires at least: 6.5
 Requires PHP: 8.1
-Stable tag: 0.8.3
+Stable tag: 0.8.4
 
 Controlled WordPress REST API (wpbot/v1) used by the WP Bot Assistant Relay.
 
@@ -83,6 +83,10 @@ Phase 1 is single-site focused. Multisite sites can activate it per site, but
 network-wide behaviour has not been validated.
 
 == Changelog ==
+
+= 0.8.4 =
+* 新增 GET /friend-posts：读取 See Friends 插件的友链 RSS 聚合。
+* /media 支持音频/视频/PDF/ZIP/文本（图片 10 MiB、其它 32 MiB），并注册 silk/amr/m4a/opus 上传类型。
 
 = 0.8.3 =
 * 新增 POST /posts/{id}/seo：写入 Yoast SEO 标题/描述/焦点关键词。

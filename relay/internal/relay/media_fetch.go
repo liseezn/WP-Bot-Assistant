@@ -157,3 +157,55 @@ func downloadAudio(ctx context.Context, raw string, allowPrivate bool) ([]byte, 
 	}
 	return body, filename, mime, nil
 }
+
+// maxUploadBytes 是媒体上传的下载上限（32 MiB，与插件上限一致）。
+const maxUploadBytes = 32 * 1024 * 1024
+
+// downloadMedia 下载任意媒体（图片/音频/视频/文档），按 Content-Type 推断 MIME。
+func downloadMedia(ctx context.Context, raw string, allowPrivate bool) ([]byte, string, string, error) {
+	raw = strings.TrimSpace(raw)
+	parsed, err := wpclient.ValidateSiteURL(raw, allowPrivate, nil)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("download: %w", err)
+	}
+	client := &http.Client{
+		Timeout: 60 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+	if err != nil {
+		return nil, "", "", err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, "", "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, "", "", fmt.Errorf("下载失败：HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxUploadBytes+1))
+	if err != nil {
+		return nil, "", "", err
+	}
+	if len(body) == 0 {
+		return nil, "", "", errors.New("下载内容为空")
+	}
+	if len(body) > maxUploadBytes {
+		return nil, "", "", errors.New("媒体超过 32 MiB 上限")
+	}
+	mime := strings.ToLower(strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0]))
+	if mime == "" {
+		mime = http.DetectContentType(body)
+	}
+	filename := filenameFromURL(parsed)
+	if filename == "" {
+		filename = "media"
+	}
+	if !strings.Contains(filename, ".") {
+		filename += extensionForMime(mime)
+	}
+	return body, filename, mime, nil
+}

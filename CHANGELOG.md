@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.43 — 2026-12-05
+
+### Added — 语音/文件直传 + 博友圈（See Friends）
+
+- **语音直接上传**：微信语音/文件不再转文字，直接上传到媒体库并返回 ID/URL。
+- **多格式上传**：`/media` 支持图片、音频（mp3/m4a/amr/silk/ogg/wav）、视频（mp4/mov/webm）、PDF/ZIP/文本；图片上限 10 MiB、其它 32 MiB；注册 silk/amr/m4a/opus 上传类型。`上传 <URL>` 同步支持任意媒体。
+- **博友圈**：插件新增 `GET /friend-posts` 读取 See Friends 插件的友链 RSS 聚合；Relay 新增命令 `博友圈 [N]` 与工具 `wp_list_friend_posts`（20 个工具）。
+- 测试：Go 391、插件 68（+1 博友圈）。
+
+
+
 ## 0.0.42 — 2026-12-05
 
 ### Fixed — 语音用微信自带转写 + 任务状态 + 工具调用标记不再泄露

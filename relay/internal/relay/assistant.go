@@ -380,6 +380,18 @@ func (p *Processor) executeTool(
 		}
 		body = renderCreatedDraft(site.Name, post)
 
+	case tool.ToolListFriendPosts:
+		limit := args.Int("limit")
+		if limit <= 0 || limit > 20 {
+			limit = 10
+		}
+		posts, friendErr := client.FriendPosts(callCtx, int(limit))
+		if friendErr != nil {
+			code = errorCodeOf(friendErr, "SITE_UNREACHABLE")
+			break
+		}
+		body = renderFriendPosts(site.Name, posts)
+
 	case tool.ToolGetTask:
 		taskID := args.Int("task_id")
 		if taskID > 0 {

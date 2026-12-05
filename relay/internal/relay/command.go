@@ -34,6 +34,7 @@ const (
 	cmdNewChat
 	cmdSEO
 	cmdTask
+	cmdFriends
 	cmdComments
 	cmdComment
 	cmdApprove
@@ -94,6 +95,18 @@ func parseCommand(text string) command {
 	for _, prefix := range []string{"帮助 ", "help "} {
 		if strings.HasPrefix(lower, prefix) {
 			return command{kind: cmdHelp, group: strings.TrimSpace(normalized[len(prefix):])}
+		}
+	}
+	for _, prefix := range []string{"博友圈", "友链圈", "订阅推送"} {
+		if lower == prefix {
+			return command{kind: cmdFriends, page: 10}
+		}
+		if strings.HasPrefix(lower, prefix+" ") {
+			rest := strings.TrimSpace(normalized[len(prefix)+1:])
+			count, err := strconv.Atoi(rest)
+			if err == nil && count > 0 {
+				return command{kind: cmdFriends, page: count}
+			}
 		}
 	}
 	if id, ok := parseTrailingID(lower, "任务", "task"); ok {
