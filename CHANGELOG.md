@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.39 — 2026-12-05
+
+### Fixed — 发布任务 500 可诊断
+
+- 插件 0.8.2：发布/回收/更新文章时用 `try/catch (Throwable)` 包裹 `wp_update_post`/`wp_trash_post`，WordPress 钩子抛错时返回带 `exception` 的 `WP_UPSTREAM_ERROR`，而不是裸 500。
+- Relay：`task.failed` 日志新增 `error`（插件错误原文），可直接定位失败原因。
+- 测试：Go 377、插件 66。
+
+
+
 ## 0.0.38 — 2026-12-05
 
 ### Fixed — 管理台登录后白屏（生产级改造）

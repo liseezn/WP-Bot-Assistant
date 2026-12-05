@@ -198,8 +198,17 @@ func (w *Worker) RunOnce(ctx context.Context) (bool, error) {
 	w.Logger.Error("task failed",
 		"event", "task.failed",
 		"task_id", t.ID, "action", t.Action,
-		"error_code", failCode, "cause", code, "attempt", attempt)
+		"error_code", failCode, "cause", code, "attempt", attempt,
+		"error", errorText(execErr))
 	return true, nil
+}
+
+// errorText 返回错误文案（不含敏感凭据），用于失败日志定位插件侧原因。
+func errorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 // safeExecute 隔离执行器 panic，避免单个任务打挂整个 Worker。

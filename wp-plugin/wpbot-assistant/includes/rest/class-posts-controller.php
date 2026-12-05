@@ -579,7 +579,12 @@ final class Posts_Controller extends Rest_Controller {
 			}
 		}
 
-		$result = \wp_update_post( $update, true );
+		$result = $this->guard_wp_call( $context, function () use ( $update ) {
+			return \wp_update_post( $update, true );
+		} );
+		if ( $result instanceof \WP_Error ) {
+			return $result;
+		}
 		if ( \is_wp_error( $result ) || (int) $result < 1 ) {
 			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
 		}
@@ -661,7 +666,12 @@ final class Posts_Controller extends Rest_Controller {
 				return Error::make( 'WP_NOT_SUPPORTED', $context->request_id() );
 			}
 
-			$result = \wp_trash_post( $post_id );
+			$result = $this->guard_wp_call( $context, function () use ( $post_id ) {
+				return \wp_trash_post( $post_id );
+			} );
+			if ( $result instanceof \WP_Error ) {
+				return $result;
+			}
 			if ( \is_wp_error( $result ) || ! is_object( $result ) || ! isset( $result->ID ) ) {
 				return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
 			}
@@ -806,7 +816,12 @@ final class Posts_Controller extends Rest_Controller {
 
 		$update       = $validated['postarr'];
 		$update['ID'] = $post_id;
-		$result       = \wp_update_post( $update, true );
+		$result       = $this->guard_wp_call( $context, function () use ( $update ) {
+			return \wp_update_post( $update, true );
+		} );
+		if ( $result instanceof \WP_Error ) {
+			return $result;
+		}
 		if ( \is_wp_error( $result ) || (int) $result < 1 ) {
 			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
 		}
@@ -1389,6 +1404,21 @@ final class Posts_Controller extends Rest_Controller {
 		$detail['tags']       = $this->post_terms( $post, 'post_tag' );
 
 		return $detail;
+	}
+
+	/**
+	 * 把 WordPress 调用中的 Throwable 转成可诊断的 WP_UPSTREAM_ERROR，避免裸 500。
+	 *
+	 * @param Request_Context $context Request context.
+	 * @param callable        $fn      Callable.
+	 * @return mixed|\WP_Error
+	 */
+	private function guard_wp_call( Request_Context $context, $fn ) {
+		try {
+			return $fn();
+		} catch ( \Throwable $e ) {
+			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'exception' => $e->getMessage() ) );
+		}
 	}
 
 	/**
