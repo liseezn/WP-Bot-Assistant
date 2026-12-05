@@ -944,9 +944,19 @@
   }
 
   /* ================= 用户 / 身份 / 审计 ================= */
-  function UsersPage() {
+  function UsersPage(props) {
     var res = useResource(GET.users, []);
     var list = (res.data && res.data.users) || [];
+    var [busyId, setBusyId] = useState(null);
+    async function toggleAuto(u) {
+      setBusyId(u.id);
+      try {
+        await api('/admin/api/users/' + u.id, { auto_confirm: !u.auto_confirm }, 'PATCH');
+        props.notify('已' + (u.auto_confirm ? '关闭' : '开启') + '「' + u.display_name + '」的自动确认');
+        res.reload();
+      } catch (e) { props.notify('保存失败：' + e.message, 'bad'); }
+      setBusyId(null);
+    }
     return (
       <div>
         <div className="tbl-toolbar">
@@ -959,7 +969,7 @@
         ) : list.length === 0 ? <div className="card"><Empty icon="Users" text="还没有用户" /></div> : (
           <div className="tbl-wrap">
             <table>
-              <thead><tr><th style={{ width: 70 }}>ID</th><th>显示名</th><th style={{ width: 110 }}>状态</th><th style={{ width: 190 }}>创建时间</th></tr></thead>
+              <thead><tr><th style={{ width: 70 }}>ID</th><th>显示名</th><th style={{ width: 110 }}>状态</th><th style={{ width: 190 }}>创建时间</th><th style={{ width: 150 }}>自动确认</th></tr></thead>
               <tbody>
                 {list.map(function (u) {
                   return (
@@ -968,6 +978,13 @@
                       <td style={{ color: 'var(--text)' }}>{u.display_name}</td>
                       <td><Badge status={u.status} /></td>
                       <td className="mono">{u.created_at}</td>
+                      <td>
+                        <button className={'btn ' + (u.auto_confirm ? 'btn-primary' : '')}
+                          disabled={busyId === u.id} onClick={function () { toggleAuto(u); }}
+                          title="开启后该用户的发布/删除/审核等高风险操作会直接执行，不再要求确认码">
+                          {u.auto_confirm ? '已开启' : '未开启'}
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}

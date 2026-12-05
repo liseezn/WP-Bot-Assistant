@@ -183,6 +183,7 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/api/tasks", h.handleTasks)
 	mux.HandleFunc("POST /admin/api/tasks/{id}/retry", h.handleTaskRetry)
 	mux.HandleFunc("GET /admin/api/users", h.handleUsers)
+	mux.HandleFunc("PATCH /admin/api/users/{id}", h.handleUserUpdate)
 	mux.HandleFunc("GET /admin/api/principals", h.handlePrincipals)
 	mux.HandleFunc("POST /admin/api/principals/{id}/revoke", h.handlePrincipalRevoke)
 	mux.HandleFunc("GET /admin/api/audit", h.handleAudit)
@@ -489,6 +490,43 @@ func (h *Handler) handleTasks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": out})
 }
 
+// handleUserUpdate 更新用户偏好（目前仅自动确认开关）。
+func (h *Handler) handleUserUpdate(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	userID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || userID <= 0 {
+		writeError(w, http.StatusBadRequest, "INVALID_PARAM", "用户 ID 非法")
+		return
+	}
+	var body struct {
+		AutoConfirm *bool `json:"auto_confirm"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.AutoConfirm == nil {
+		writeError(w, http.StatusBadRequest, "INVALID_PARAM", "需要 auto_confirm 字段")
+		return
+	}
+	if err := h.store.SetUserAutoConfirm(r.Context(), userID, *body.AutoConfirm); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "保存用户偏好失败")
+		return
+	}
+	enabled := "false"
+	if *body.AutoConfirm {
+		enabled = "true"
+	}
+	target := strconv.FormatInt(userID, 10)
+	h.auditMetadata(r.Context(), "user.auto_confirm_changed", &target, map[string]any{
+		"user_id":      userID,
+		"auto_confirm": *body.AutoConfirm,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"id": userID, "auto_confirm": enabled == "true"})
+}
+
 // handleUsers 返回用户列表。
 func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.requireAuth(w, r); !ok {
@@ -501,9 +539,11 @@ func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(users))
 	for _, user := range users {
+		autoConfirm, _ := h.store.GetUserAutoConfirm(r.Context(), user.ID)
 		out = append(out, map[string]any{
 			"id": user.ID, "display_name": user.DisplayName,
 			"status": user.Status, "created_at": user.CreatedAt,
+			"auto_confirm": autoConfirm,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"users": out})

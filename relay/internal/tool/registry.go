@@ -58,6 +58,10 @@ const (
 	ToolUploadMedia     = "wp_upload_media"
 	ToolCreateShuoshuo  = "wp_create_shuoshuo"
 	ToolSetSEO          = "wp_set_seo"
+	ToolGetHelp         = "get_help"
+	ToolListSites       = "wp_list_sites"
+	ToolSwitchSite      = "wp_switch_site"
+	ToolListEvents      = "wp_list_events"
 )
 
 // Definition 是一个工具的完整契约。
@@ -325,6 +329,51 @@ func Default() *Registry {
 				{Name: "url", Kind: KindString, Required: true, MaxLength: 2048},
 				{Name: "filename", Kind: KindString, MaxLength: 200},
 				{Name: "alt_text", Kind: KindString, MaxLength: 200},
+			}},
+		},
+		Definition{
+			Name:      ToolGetHelp,
+			Summary:   "查询本站功能与用法说明（命令、确认流程、媒体/语音、SEO、绑定、故障）",
+			Risk:      RiskReadOnly,
+			MinRole:   "read_only",
+			Endpoint:  "-",
+			Available: true,
+			Schema: Schema{Fields: []Field{
+				{Name: "topic", Kind: KindString, Enum: []string{
+					"命令", "发布", "确认", "媒体", "语音", "SEO", "说说", "绑定", "故障", "全部",
+				}, Default: "全部", HasDefault: true},
+			}},
+		},
+		Definition{
+			Name:      ToolListSites,
+			Summary:   "列出当前微信身份可操作的 WordPress 站点",
+			Risk:      RiskReadOnly,
+			MinRole:   "read_only",
+			Endpoint:  "-",
+			Available: true,
+			Schema:    Schema{},
+		},
+		Definition{
+			Name:      ToolSwitchSite,
+			Summary:   "切换默认站点（后续操作默认作用到该站点）",
+			Risk:      RiskLowWrite,
+			MinRole:   "editor",
+			Endpoint:  "-",
+			Available: true,
+			Schema: Schema{Fields: []Field{
+				{Name: "site", Kind: KindInteger, Required: true, Minimum: 1},
+			}},
+		},
+		Definition{
+			Name:      ToolListEvents,
+			Summary:   "查看当前站点最近事件（待审评论、文章变更）",
+			Risk:      RiskReadOnly,
+			MinRole:   "reviewer",
+			Endpoint:  "-",
+			Available: true,
+			Schema: Schema{Fields: []Field{
+				{Name: "site", Kind: KindInteger, Minimum: 1},
+				{Name: "limit", Kind: KindInteger, Minimum: 1, Maximum: 20, Default: int64(10), HasDefault: true},
 			}},
 		},
 		Definition{

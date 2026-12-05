@@ -9,6 +9,19 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.41 — 2026-12-05
+
+### Added — AI 能力扩展、使用手册进上下文、按用户自动确认
+
+- **AI 工具 14 → 18**：新增 `get_help`（内置使用手册）、`wp_list_sites`、`wp_switch_site`、`wp_list_events`。
+- **使用文档进 AI 上下文**：`relay/internal/relay/knowledge/usage.md` 内置，AI 回答「怎么发布/确认码/媒体/SEO/绑定」时先查手册再答；系统提示要求不编造功能。
+- **按用户自动确认**：迁移 0009 `user_preferences.auto_confirm`；后台「用户」页可开关；开启后该用户发布/删除/审核/更新/媒体/SEO 直接提交任务（审计 `confirmation.auto_confirmed`），默认关闭。
+- 管理台新增 `PATCH /admin/api/users/{id}`（审计 `user.auto_confirm_changed`）；用户列表返回 `auto_confirm`。
+- 修复 `wp_upload_media` 的 `url` 参数曾被「禁止字段」误拒；`wp_switch_site`/`wp_list_events` 参数改为 `site`。
+- 测试：Go 386（+6）、插件 67。
+
+
+
 ## 0.0.40 — 2026-12-05
 
 ### Fixed — 发布 500 根因 + AI SEO（Yoast）

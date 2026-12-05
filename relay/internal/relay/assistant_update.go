@@ -151,6 +151,9 @@ func (p *Processor) proposeUpdateAction(
 	if err != nil {
 		return p.internalError(requestID, "propose confirmation", err)
 	}
+	if reply, ok := p.tryAutoConfirm(ctx, confirmation, site, principal, requestID); ok {
+		return reply
+	}
 
 	targetType := targetTypePost
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.created",

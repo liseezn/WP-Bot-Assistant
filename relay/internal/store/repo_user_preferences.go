@@ -44,3 +44,39 @@ func (s *Store) SetDefaultSite(ctx context.Context, userID, siteID int64) error 
 	}
 	return nil
 }
+
+// GetUserAutoConfirm 返回用户是否开启「自动确认」；未设置返回 false。
+func (s *Store) GetUserAutoConfirm(ctx context.Context, userID int64) (bool, error) {
+	var enabled int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT auto_confirm FROM user_preferences WHERE user_id = ?`, userID).Scan(&enabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: get auto confirm: %w", err)
+	}
+	return enabled != 0, nil
+}
+
+// SetUserAutoConfirm 开启/关闭用户的「自动确认」偏好（UPSERT）。
+func (s *Store) SetUserAutoConfirm(ctx context.Context, userID int64, enabled bool) error {
+	if userID <= 0 {
+		return errors.New("store: auto confirm requires user")
+	}
+	value := 0
+	if enabled {
+		value = 1
+	}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO user_preferences (user_id, auto_confirm, updated_at)
+		 VALUES (?, ?, ?)
+		 ON CONFLICT (user_id) DO UPDATE SET
+		     auto_confirm = excluded.auto_confirm,
+		     updated_at   = excluded.updated_at`,
+		userID, value, nowTimestamp())
+	if err != nil {
+		return fmt.Errorf("store: set auto confirm: %w", err)
+	}
+	return nil
+}

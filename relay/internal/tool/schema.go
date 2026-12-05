@@ -212,11 +212,10 @@ func (a Args) CanonicalJSON() string {
 // 这些字段没有出现在任何 Schema 里，所以也会被“未知字段”规则拒绝；
 // 单独列出是为了给出更明确的拒绝原因，便于排查提示词泄露。
 var forbiddenFields = map[string]bool{
-	"site_id":      true,
+
 	"principal_id": true,
 	"user_id":      true,
 	"credential":   true,
-	"url":          true,
 	"token":        true,
 	"password":     true,
 	"confirmed":    true,
