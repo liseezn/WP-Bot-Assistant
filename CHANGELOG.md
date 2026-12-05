@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.40 — 2026-12-05
+
+### Fixed — 发布 500 根因 + AI SEO（Yoast）
+
+- **发布 500 根因**：REST 请求默认未加载 `wp-admin/includes/post.php`，直接调用 `wp_check_post_lock()` 触发 PHP 致命错误（WP 返回“此站点遇到了致命错误”）。插件改为按需 `require_once` 并兜底 `false`。
+- **AI SEO**：插件新增 `POST /posts/{id}/seo`（写入 `_yoast_wpseo_title` / `_yoast_wpseo_metadesc` / `_yoast_wpseo_focuskw`）；Relay 新增命令 `seo <ID>`（AI 生成标题/描述/关键词并写入）与工具 `wp_set_seo`。
+- 测试：Go 380（+3 SEO 解析/命令/执行）、插件 67（+1 SEO 写入 + 路由）。
+
+
+
 ## 0.0.39 — 2026-12-05
 
 ### Fixed — 发布任务 500 可诊断

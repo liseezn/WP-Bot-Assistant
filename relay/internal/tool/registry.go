@@ -57,6 +57,7 @@ const (
 	ToolModerateComment = "wp_moderate_comment"
 	ToolUploadMedia     = "wp_upload_media"
 	ToolCreateShuoshuo  = "wp_create_shuoshuo"
+	ToolSetSEO          = "wp_set_seo"
 )
 
 // Definition 是一个工具的完整契约。
@@ -324,6 +325,20 @@ func Default() *Registry {
 				{Name: "url", Kind: KindString, Required: true, MaxLength: 2048},
 				{Name: "filename", Kind: KindString, MaxLength: 200},
 				{Name: "alt_text", Kind: KindString, MaxLength: 200},
+			}},
+		},
+		Definition{
+			Name:      ToolSetSEO,
+			Summary:   "写入 Yoast SEO 标题/描述/焦点关键词（低风险写）",
+			Risk:      RiskLowWrite,
+			MinRole:   "editor",
+			Endpoint:  "POST /posts/{id}/seo",
+			Available: true,
+			Schema: Schema{MinProperties: 2, Fields: []Field{
+				{Name: "post_id", Kind: KindInteger, Required: true, Minimum: 1},
+				{Name: "seo_title", Kind: KindString, MaxLength: 200},
+				{Name: "seo_description", Kind: KindString, MaxLength: 500},
+				{Name: "focus_keyword", Kind: KindString, MaxLength: 200},
 			}},
 		},
 		Definition{

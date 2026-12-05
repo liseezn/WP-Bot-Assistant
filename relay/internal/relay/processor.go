@@ -206,6 +206,8 @@ func (p *Processor) process(
 		return p.handleShuoshuo(ctx, cmd, site, principal, requestID)
 	case cmdCreatePost:
 		return p.handleCreatePost(ctx, cmd, site, principal, requestID)
+	case cmdSEO:
+		return p.handleSEO(ctx, cmd, site, principal, requestID)
 	case cmdUpdatePost:
 		return p.handleUpdatePost(ctx, cmd, site, principal, requestID)
 	case cmdConfirm:

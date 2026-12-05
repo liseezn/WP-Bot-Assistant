@@ -134,6 +134,7 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 | POST | `/comments/{id}/trash` | 删除（回收）评论 | `moderate_comments` | 必需 |
 | GET | `/events` | 站点事件轮询 | `read` + 事件级 capability | 否 |
 | POST | `/media` | 上传图片附件 | `upload_files` | 必需 |
+| POST | `/posts/{id}/seo` | 写入 Yoast SEO 字段 | `edit_post` | 否 |
 
 `delete_post` 是 WP 中区分 post type 的能力（文章为 `delete_post`，页面为 `delete_page`）；插件按目标 post type 解析实际能力名。
 
@@ -581,6 +582,21 @@ Relay 用 `url` 与 `https` 做站点身份校验（防止 Application Password 
 
 - 请求体上限为 `WPBOT_MAX_MEDIA_BYTES`（8 MiB，含 base64 膨胀）；解码后超 5 MiB 返回 `413 WP_BODY_TOO_LARGE`。
 - 未知字段、非法 MIME、非法 base64、空文件返回 `400 WP_INVALID_PARAM`；无 `upload_files` 返回 `403 WP_CAPABILITY_DENIED`。
+
+### 4.17 POST /posts/{id}/seo
+
+写入 Yoast SEO 元数据（`_yoast_wpseo_title` / `_yoast_wpseo_metadesc` / `_yoast_wpseo_focuskw`）。
+
+**请求体**
+
+```json
+{ "seo_title": "不超过 60 字符", "seo_description": "不超过 160 字符", "focus_keyword": "关键词" }
+```
+
+- 三个字段至少提供一个；未知字段返回 `400 WP_UNKNOWN_FIELD`；单字段最长 500 字符。
+- 需要目标文章的 `edit_post` 能力；对象不可见时返回 404（不泄露存在性）。
+
+**响应 200**：`{ "id": 66, "seo_title": "...", "seo_description": "...", "focus_keyword": "..." }`
 
 ## 5. 权限与数据边界
 

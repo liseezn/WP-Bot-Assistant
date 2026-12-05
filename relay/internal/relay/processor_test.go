@@ -71,6 +71,10 @@ type fakeWP struct {
 	post      wpclient.Post
 	postErr   error
 
+	lastSEOID  int64
+	lastSEOReq wpclient.SEORequest
+	seoErr     error
+
 	created       wpclient.Post
 	createdErr    error
 	lastCreateReq wpclient.CreatePostRequest
@@ -183,6 +187,13 @@ func (f *fakeWP) ModerateComment(
 	f.lastModerateAction = action
 	f.lastIdeaKey = idempotencyKey
 	return f.moderate, f.moderateErr
+}
+
+func (f *fakeWP) SetSEO(_ context.Context, id int64, p wpclient.SEORequest, _ string) (wpclient.SEO, error) {
+	f.calls++
+	f.lastSEOID = id
+	f.lastSEOReq = p
+	return wpclient.SEO{ID: id, Title: p.Title, Description: p.Description, FocusKeyword: p.FocusKeyword}, f.seoErr
 }
 
 func (f *fakeWP) UploadMedia(_ context.Context, p wpclient.UploadMediaParams, _ string) (wpclient.Media, error) {
