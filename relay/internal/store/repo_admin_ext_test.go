@@ -91,3 +91,22 @@ func TestUserAutoConfirmRoundtrip(t *testing.T) {
 		t.Fatalf("after set auto_confirm = %t err=%v", enabled, err)
 	}
 }
+
+func TestMembershipsForSite(t *testing.T) {
+	st := openMigratedStore(t)
+	ctx := context.Background()
+	user, _ := st.CreateUser(ctx, "成员用户")
+	site, err := st.CreateSite(ctx, CreateSiteInput{
+		URL: "https://blog.example.com", Name: "博客", RouteSecret: "abcdefghij", CredentialRef: "cred",
+	})
+	if err != nil {
+		t.Fatalf("CreateSite: %v", err)
+	}
+	if err := st.UpsertMembership(ctx, site.ID, user.ID, RoleOwner); err != nil {
+		t.Fatalf("UpsertMembership: %v", err)
+	}
+	memberships, err := st.ListMembershipsForSite(ctx, site.ID)
+	if err != nil || len(memberships) != 1 || memberships[0].UserID != user.ID || memberships[0].Role != RoleOwner {
+		t.Fatalf("memberships = %+v err=%v", memberships, err)
+	}
+}

@@ -35,6 +35,7 @@ type EventPoller struct {
 	lookback time.Duration
 	now      func() time.Time
 	runtime  func() config.Runtime
+	failures int
 }
 
 // NewEventPoller 构造轮询器；interval<=0 时使用配置的 SITE_EVENTS_POLL_SECONDS（默认 60s）。
@@ -76,9 +77,30 @@ func (p *EventPoller) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(p.currentInterval()):
+		case <-time.After(p.nextInterval()):
 		}
 	}
+}
+
+// nextInterval 在连续失败时指数退避（上限 30 分钟），避免每分钟刷同一条错误。
+func (p *EventPoller) nextInterval() time.Duration {
+	base := p.currentInterval()
+	if p.failures <= 0 {
+		return base
+	}
+	multiplier := 1 << uint(minInt(p.failures, 5))
+	delay := base * time.Duration(multiplier)
+	if delay > 30*time.Minute {
+		delay = 30 * time.Minute
+	}
+	return delay
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 // currentInterval 返回当前轮询间隔（热更新后下一次循环生效）。
@@ -102,9 +124,20 @@ func firstRuntime(fns ...func() config.Runtime) func() config.Runtime {
 func (p *EventPoller) runPoll(ctx context.Context) {
 	stored, err := p.PollOnce(ctx)
 	if err != nil {
-		p.logger.Warn("site events poll failed",
-			"event", "site.events_poll_failed", "error", err)
-	} else if stored > 0 {
+		p.failures++
+		// 首次失败与每 10 次失败告警一次；其余降为 debug，避免日志刷屏。
+		if p.failures == 1 || p.failures%10 == 0 {
+			p.logger.Warn("site events poll failed",
+				"event", "site.events_poll_failed", "failures", p.failures,
+				"next_interval_seconds", int(p.nextInterval().Seconds()), "error", err)
+		} else {
+			p.logger.Debug("site events poll failed",
+				"event", "site.events_poll_failed", "failures", p.failures, "error", err)
+		}
+		return
+	}
+	p.failures = 0
+	if stored > 0 {
 		p.logger.Info("site events stored",
 			"event", "site.events_polled", "count", stored,
 			"interval_seconds", int(p.currentInterval().Seconds()))

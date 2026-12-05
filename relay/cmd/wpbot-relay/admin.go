@@ -105,7 +105,7 @@ func runUser(args []string, stdout, stderr io.Writer) int {
 
 func runSite(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprint(stderr, "用法：wpbot-relay site add|list ...\n")
+		fmt.Fprint(stderr, "用法：wpbot-relay site add|list|grant|members ...\n")
 		return exitUsage
 	}
 	switch args[0] {
@@ -113,8 +113,12 @@ func runSite(args []string, stdout, stderr io.Writer) int {
 		return runSiteAdd(args[1:], stdout, stderr)
 	case "list":
 		return runSiteList(args[1:], stdout, stderr)
+	case "grant":
+		return runSiteGrant(args[1:], stdout, stderr)
+	case "members":
+		return runSiteMembers(args[1:], stdout, stderr)
 	default:
-		fmt.Fprintf(stderr, "site: 未知子命令 %q（支持 add、list）\n", args[0])
+		fmt.Fprintf(stderr, "site: 未知子命令 %q（支持 add、list、grant、members）\n", args[0])
 		return exitUsage
 	}
 }
@@ -188,6 +192,77 @@ func runSiteAdd(args []string, stdout, stderr io.Writer) int {
 		return exitFailure
 	}
 	fmt.Fprintf(stdout, "site_id=%d name=%s url=%s role=%s\n", site.ID, site.Name, site.URL, *role)
+	return 0
+}
+
+func runSiteGrant(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("site grant", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	siteID := fs.Int64("site-id", 0, "站点 ID（必填）")
+	userID := fs.Int64("user-id", 0, "Relay 用户 ID（必填）")
+	role := fs.String("role", store.RoleOwner, "成员角色：owner/admin/editor/reviewer/readonly")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	if *siteID <= 0 || *userID <= 0 {
+		fmt.Fprint(stderr, "site grant: --site-id 与 --user-id 均为必填\n")
+		return exitUsage
+	}
+	if !validRole(*role) {
+		fmt.Fprintf(stderr, "site grant: 非法角色 %q\n", *role)
+		return exitUsage
+	}
+	_, st, logger, code := openAdmin(stdout)
+	if st == nil {
+		return code
+	}
+	defer func() { _ = st.Close() }()
+	ctx, cancel := context.WithTimeout(context.Background(), adminTimeout)
+	defer cancel()
+	if _, err := st.GetSite(ctx, *siteID); err != nil {
+		logger.Error("site not found", "event", "admin.site_grant_failed", "site_id", *siteID, "error", err)
+		return exitFailure
+	}
+	if err := st.UpsertMembership(ctx, *siteID, *userID, *role); err != nil {
+		logger.Error("grant membership failed", "event", "admin.site_grant_failed", "error", err)
+		return exitFailure
+	}
+	logger.Info("site membership granted", "event", "admin.site_granted",
+		"site_id", *siteID, "user_id", *userID, "role", *role)
+	fmt.Fprintf(stdout, "granted site_id=%d user_id=%d role=%s\n", *siteID, *userID, *role)
+	return 0
+}
+
+func runSiteMembers(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("site members", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	siteID := fs.Int64("site-id", 0, "站点 ID（必填）")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	if *siteID <= 0 {
+		fmt.Fprint(stderr, "site members: --site-id 必填\n")
+		return exitUsage
+	}
+	_, st, _, code := openAdmin(stdout)
+	if st == nil {
+		return code
+	}
+	defer func() { _ = st.Close() }()
+	ctx, cancel := context.WithTimeout(context.Background(), adminTimeout)
+	defer cancel()
+	memberships, err := st.ListMembershipsForSite(ctx, *siteID)
+	if err != nil {
+		fmt.Fprintf(stderr, "site members: %v\n", err)
+		return exitFailure
+	}
+	if len(memberships) == 0 {
+		fmt.Fprintln(stdout, "（该站点没有成员授权）")
+		return 0
+	}
+	for _, membership := range memberships {
+		fmt.Fprintf(stdout, "user_id=%d role=%s\n", membership.UserID, membership.Role)
+	}
 	return 0
 }
 

@@ -134,3 +134,18 @@ func TestEventPollerNoSites(t *testing.T) {
 		t.Fatalf("PollOnce() = (%d, %v), want (0, nil)", stored, err)
 	}
 }
+
+func TestEventPollerBackoff(t *testing.T) {
+	poller := &EventPoller{interval: time.Minute}
+	if got := poller.nextInterval(); got != time.Minute {
+		t.Fatalf("healthy interval = %v", got)
+	}
+	poller.failures = 1
+	if got := poller.nextInterval(); got != 2*time.Minute {
+		t.Fatalf("first failure interval = %v", got)
+	}
+	poller.failures = 10
+	if got := poller.nextInterval(); got != 30*time.Minute {
+		t.Fatalf("capped interval = %v", got)
+	}
+}

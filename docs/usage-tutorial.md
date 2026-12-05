@@ -73,7 +73,21 @@
 - 默认关闭，可随时关闭；开启/关闭都会写审计；
 - 只影响该用户自己，其他用户的确认码流程不变。
 
-### 3.2 AI 问答（帮助）
+### 3.2 站点未授权（PERM_SITE_SCOPE_DENIED）
+
+机器人回复「你的账号还没有关联任何站点」时，说明当前微信身份没有该站点的成员授权。管理员在服务器执行：
+
+```bash
+# 查看站点成员
+docker compose exec relay /app/wpbot-relay site members --site-id 1
+
+# 给用户 1 授权 owner
+docker compose exec relay /app/wpbot-relay site grant --site-id 1 --user-id 1 --role owner
+```
+
+授权后重新发消息即可（无需重启）。
+
+### 3.3 AI 问答（帮助）
 
 AI 开启时可以直接问用法，例如「怎么发布文章」「确认码怎么用」「图片怎么发」「SEO 怎么设置」。
 AI 会先调用内置使用手册（`get_help`）再回答，不会编造功能。

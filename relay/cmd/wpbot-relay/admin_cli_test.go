@@ -65,3 +65,45 @@ func TestRunAdminSetPassword(t *testing.T) {
 		t.Fatalf("missing user id code = %d, want %d", code, exitUsage)
 	}
 }
+
+func TestRunSiteGrantAndMembers(t *testing.T) {
+	setTestEnv(t)
+	var stdout, stderr bytes.Buffer
+	if code := runMigrate([]string{"up"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("migrate up code = %d, stderr = %s", code, stderr.String())
+	}
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	st, err := store.Open(*cfg)
+	if err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	user, err := st.CreateUser(context.Background(), "授权用户")
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	site, err := st.CreateSite(context.Background(), store.CreateSiteInput{
+		URL: "https://blog.example.com", Name: "博客", RouteSecret: "abcdefghij", CredentialRef: "cred",
+	})
+	if err != nil {
+		t.Fatalf("CreateSite: %v", err)
+	}
+	_ = st.Close()
+
+	stdout.Reset()
+	if code := runSite([]string{"grant", "--site-id", "1", "--user-id", "1", "--role", "owner"},
+		&stdout, &stderr); code != 0 {
+		t.Fatalf("site grant code = %d, stderr = %s", code, stderr.String())
+	}
+	stdout.Reset()
+	if code := runSite([]string{"members", "--site-id", "1"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("site members code = %d, stderr = %s", code, stderr.String())
+	}
+	if !bytes.Contains(stdout.Bytes(), []byte("role=owner")) {
+		t.Fatalf("members stdout = %q", stdout.String())
+	}
+	_ = user
+	_ = site
+}
