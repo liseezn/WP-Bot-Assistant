@@ -1,6 +1,6 @@
 # AI 工具契约
 
-**版本：1.0.0｜文档修订：2026-12-03｜状态：已实现（14 个工具全部接通）**
+**版本：1.0.0｜文档修订：2026-12-03｜状态：已实现（18 个工具全部接通）**
 
 本文定义 Relay 暴露给 AI 的白名单工具、参数 Schema、执行契约与失败映射。AI 只能提出工具调用意图；是否执行、以什么参数执行，由 Relay 服务端决定。端点细节见 [API 参考](api-reference.md)，错误码见 [错误码目录](error-codes.md)。
 
@@ -113,10 +113,14 @@ idempotency_key = base32(sha256(
 | `wp_upload_media` | 上传图片到媒体库 | R2 | **是** | Editor | `upload_files` | 必需 | POST /media | Phase 4 |
 | `wp_create_shuoshuo` | 发布一条说说（无标题短文） | R1 | 否 | Editor | `edit_posts` | 必需 | POST /posts | Phase 4 |
 | `wp_set_seo` | 写入 Yoast SEO 标题/描述/关键词 | R1 | 否 | Editor | `edit_post` | 否 | POST /posts/{id}/seo | Phase 4 |
+| `get_help` | 查询功能与用法说明 | R0 | 否 | ReadOnly | — | 自然幂等 | 本地 | Phase 4 |
+| `wp_list_sites` | 列出可操作站点 | R0 | 否 | ReadOnly | `read` | 自然幂等 | 本地 | Phase 4 |
+| `wp_switch_site` | 切换默认站点 | R1 | 否 | Editor | `read` | 自然幂等 | 本地 | Phase 4 |
+| `wp_list_events` | 查看站点最近事件 | R0 | 否 | Reviewer | `read` | 自然幂等 | 本地 | Phase 4 |
 
 “Relay 角色下限”只说明某角色**可以**触发该工具；实际是否放行还需 WordPress capability 与站点策略同时满足（[权限模型](permissions.md)）。
 
-**实现状态：**14 个工具全部接通（插件 0.8.3 提供 Yoast SEO 写入）。未登记工具不进入系统提示词；模型若强行调用，按未登记工具拒绝（`PERM_TOOL_NOT_ALLOWED`）。
+**实现状态：**18 个工具全部接通（含 `get_help` 使用手册、站点列表/切换、站点事件）。未登记工具不进入系统提示词；模型若强行调用，按未登记工具拒绝（`PERM_TOOL_NOT_ALLOWED`）。
 
 **本版实现细节：**
 
@@ -456,6 +460,22 @@ idempotency_key = base32(sha256(
 - 自然语言「发一条说说：…」会映射到该工具。
 
 **输出**：草稿创建结果（含 ID 与编辑链接）。
+
+### 4.15 get_help（R0）
+
+查询内置使用手册（命令、发布/确认、媒体/语音、说说、SEO、绑定、故障）。参数 `topic`（枚举：命令/发布/确认/媒体/语音/SEO/说说/绑定/故障/全部），返回对应章节文本（≤4KB）。
+
+### 4.16 wp_list_sites（R0）
+
+输入 `{}`。返回当前微信身份可操作站点（`#ID 名称 URL 状态`）。
+
+### 4.17 wp_switch_site（R1）
+
+输入 `{ "site": 2 }`（`site` 为站点 ID）。校验归属后设为默认站点，审计 `site.switched`；不属于该身份时 `PERM_SITE_SCOPE_DENIED`。
+
+### 4.18 wp_list_events（R0）
+
+输入 `{ "site": 2, "limit": 10 }`（`site` 可选，默认当前站点；`limit` 1–20）。返回最近站点事件。
 
 ### 4.14 wp_set_seo（R1）
 

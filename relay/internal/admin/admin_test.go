@@ -702,6 +702,33 @@ func TestUsersPrincipalsTaskRetryAPI(t *testing.T) {
 	}
 }
 
+func TestUserAutoConfirmAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	csrf, _ := loginPayload["csrf"].(string)
+
+	path := "/admin/api/users/" + strconv.FormatInt(f.userID, 10)
+	_, payload := f.request(t, http.MethodPatch, path, map[string]any{"auto_confirm": true}, cookie, csrf)
+	if auto, _ := payload["auto_confirm"].(bool); !auto {
+		t.Fatalf("patch payload = %v", payload)
+	}
+
+	_, list := f.request(t, http.MethodGet, "/admin/api/users", nil, cookie, "")
+	users, _ := list["users"].([]any)
+	if len(users) != 1 {
+		t.Fatalf("users = %v", list)
+	}
+	first, _ := users[0].(map[string]any)
+	if enabled, _ := first["auto_confirm"].(bool); !enabled {
+		t.Fatalf("user auto_confirm = %v", first["auto_confirm"])
+	}
+}
+
 func TestAdminStaticAssets(t *testing.T) {
 	f := newAdminFixture(t, "test-password-123")
 	for _, name := range []string{"react.production.min.js", "react-dom.production.min.js", "lucide.min.js", "admin_app.js"} {

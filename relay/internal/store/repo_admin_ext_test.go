@@ -71,3 +71,23 @@ func TestRetryTask(t *testing.T) {
 		t.Fatalf("retry missing = %v", err)
 	}
 }
+
+func TestUserAutoConfirmRoundtrip(t *testing.T) {
+	st := openMigratedStore(t)
+	ctx := context.Background()
+	user, err := st.CreateUser(ctx, "自动确认用户")
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	enabled, err := st.GetUserAutoConfirm(ctx, user.ID)
+	if err != nil || enabled {
+		t.Fatalf("default auto_confirm = %t err=%v", enabled, err)
+	}
+	if err := st.SetUserAutoConfirm(ctx, user.ID, true); err != nil {
+		t.Fatalf("SetUserAutoConfirm: %v", err)
+	}
+	enabled, err = st.GetUserAutoConfirm(ctx, user.ID)
+	if err != nil || !enabled {
+		t.Fatalf("after set auto_confirm = %t err=%v", enabled, err)
+	}
+}

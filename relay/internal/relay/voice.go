@@ -100,6 +100,9 @@ func (p *Processor) proposeVoiceDraft(
 	if proposeErr != nil {
 		return p.internalError(requestID, "propose confirmation", proposeErr)
 	}
+	if reply, ok := p.tryAutoConfirm(ctx, confirmation, site, principal, requestID); ok {
+		return reply
+	}
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.created",
 		&[]string{targetTypePost}[0], &[]string{"new"}[0],
 		fmt.Sprintf(`{"action":%q,"confirmation_id":%d}`, action, confirmation.ID))

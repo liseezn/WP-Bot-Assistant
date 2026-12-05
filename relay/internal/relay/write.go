@@ -93,6 +93,9 @@ func (p *Processor) handlePropose(
 	if err != nil {
 		return p.internalError(requestID, "propose confirmation", err)
 	}
+	if reply, ok := p.tryAutoConfirm(ctx, confirmation, site, principal, requestID); ok {
+		return reply
+	}
 
 	targetType, targetID := targetTypePost, strconv.FormatInt(post.ID, 10)
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.created", &targetType, &targetID,
@@ -267,6 +270,9 @@ func (p *Processor) handleCommentPropose(
 	if err != nil {
 		return p.internalError(requestID, "propose confirmation", err)
 	}
+	if reply, ok := p.tryAutoConfirm(ctx, confirmation, site, principal, requestID); ok {
+		return reply
+	}
 
 	targetType, targetID := targetTypeComment, strconv.FormatInt(comment.ID, 10)
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.created", &targetType, &targetID,
@@ -324,6 +330,9 @@ func (p *Processor) handleMediaPropose(
 	})
 	if err != nil {
 		return p.internalError(requestID, "propose confirmation", err)
+	}
+	if reply, ok := p.tryAutoConfirm(ctx, confirmation, site, principal, requestID); ok {
+		return reply
 	}
 
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.created", &[]string{targetTypeMedia}[0], &cmd.mediaURL,

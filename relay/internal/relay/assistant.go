@@ -380,6 +380,47 @@ func (p *Processor) executeTool(
 		}
 		body = renderCreatedDraft(site.Name, post)
 
+	case tool.ToolGetHelp:
+		body = helpTopic(args.String("topic"))
+
+	case tool.ToolListSites:
+		out, listErr := p.renderSitesForUser(callCtx, principal.UserID)
+		if listErr != nil {
+			code = "INTERNAL_ERROR"
+			err = listErr
+			break
+		}
+		body = out
+
+	case tool.ToolSwitchSite:
+		text, ok, switchErr := p.switchUserSite(callCtx, principal, args.Int("site"))
+		if switchErr != nil {
+			code = "INTERNAL_ERROR"
+			err = switchErr
+			break
+		}
+		if !ok {
+			code = "PERM_SITE_SCOPE_DENIED"
+			err = fmt.Errorf("relay: site %d is not accessible", args.Int("site"))
+			break
+		}
+		p.auditToolEvent(ctx, &principal.UserID, &site.ID, requestID, "site.switched", store.AuditResultSuccess,
+			nil, nil, nil, fmt.Sprintf(`{"tool":%q,"site":%d}`, def.Name, args.Int("site")))
+		body = text
+
+	case tool.ToolListEvents:
+		limit := args.Int("limit")
+		if limit <= 0 || limit > 20 {
+			limit = 10
+		}
+		events, listErr := p.store.ListSiteEventsForSite(callCtx, site.ID, int(limit))
+		if listErr != nil {
+			code = "INTERNAL_ERROR"
+			err = listErr
+			break
+		}
+		body = renderSiteEvents(site.Name, events)
+
 	case tool.ToolSetSEO:
 		seo, seoErr := client.SetSEO(callCtx, args.Int("post_id"), wpclient.SEORequest{
 			Title:        args.String("seo_title"),
@@ -496,6 +537,9 @@ func (p *Processor) proposeToolAction(
 	})
 	if err != nil {
 		return p.internalError(requestID, "propose confirmation", err)
+	}
+	if reply, ok := p.tryAutoConfirm(ctx, confirmation, site, principal, requestID); ok {
+		return reply
 	}
 
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.created",

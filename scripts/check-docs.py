@@ -489,6 +489,9 @@ def check_tools(endpoints: dict[tuple[str, str], str]) -> None:
             err(f"AI 工具 {tool} 注册表行字段不足（应为 9 列）")
             continue
         endpoint_cell = cells[7]
+        # 本地（不调用 WordPress 端点）的工具允许用「本地」标注。
+        if endpoint_cell in ("本地", "—", "-"):
+            continue
         match = re.match(r"(GET|POST|PATCH|PUT|DELETE)\s+(/\S+)", endpoint_cell)
         if not match:
             err(f"AI 工具 {tool} 的端点列无法解析: {endpoint_cell}")

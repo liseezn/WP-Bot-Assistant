@@ -284,6 +284,8 @@
 | channel.reply_no_context | 回复缺少会话上下文（可能“成功但不显示”） | warn | request_id、to | 否 |
 | channel.credential_expired_terminal | 会话过期进入终态（需重新扫码） | error | — | 否 |
 | shuoshuo.created | 说说草稿创建成功 | info | post_id、type | 否 |
+| confirmation.auto_confirmed | 用户开启自动确认后直接提交 | info | action、confirmation_id、task_id | 否 |
+| user.auto_confirm_changed | 管理台修改用户自动确认开关 | info | user_id、auto_confirm | 否 |
 | channel.send_failed（含 ret/errcode/errmsg） | 出站发送失败（含配额/限流/会话分类） | warn | request_id、ret、errmsg、error_code | 否 |
 | channel.send_unknown | 发送结果不确定（连接中断等） | warn | request_id、error_code | 否 |
 | channel.send_request | sendmessage 请求（debug 级，含 body/app_client_version） | debug | request_id、body、app_client_version | 否 |
@@ -292,7 +294,7 @@
 | voice.transcribe_failed | 语音转写失败 | warn | request_id | 否 |
 | voice.polish_failed | 语音润色失败 | warn | request_id | 否 |
 
-共 105 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
+共 107 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
 
 ### 4.3 等级与审计判定
 

@@ -1632,9 +1632,23 @@
   }
 
   /* ================= 用户 / 身份 / 审计 ================= */
-  function UsersPage() {
+  function UsersPage(props) {
     var res = useResource(GET.users, []);
     var list = res.data && res.data.users || [];
+    var [busyId, setBusyId] = useState(null);
+    async function toggleAuto(u) {
+      setBusyId(u.id);
+      try {
+        await api('/admin/api/users/' + u.id, {
+          auto_confirm: !u.auto_confirm
+        }, 'PATCH');
+        props.notify('已' + (u.auto_confirm ? '关闭' : '开启') + '「' + u.display_name + '」的自动确认');
+        res.reload();
+      } catch (e) {
+        props.notify('保存失败：' + e.message, 'bad');
+      }
+      setBusyId(null);
+    }
     return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
       className: "tbl-toolbar"
     }, /*#__PURE__*/React.createElement("span", {
@@ -1675,7 +1689,11 @@
       style: {
         width: 190
       }
-    }, "\u521B\u5EFA\u65F6\u95F4"))), /*#__PURE__*/React.createElement("tbody", null, list.map(function (u) {
+    }, "\u521B\u5EFA\u65F6\u95F4"), /*#__PURE__*/React.createElement("th", {
+      style: {
+        width: 150
+      }
+    }, "\u81EA\u52A8\u786E\u8BA4"))), /*#__PURE__*/React.createElement("tbody", null, list.map(function (u) {
       return /*#__PURE__*/React.createElement("tr", {
         key: u.id
       }, /*#__PURE__*/React.createElement("td", {
@@ -1688,7 +1706,14 @@
         status: u.status
       })), /*#__PURE__*/React.createElement("td", {
         className: "mono"
-      }, u.created_at));
+      }, u.created_at), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("button", {
+        className: 'btn ' + (u.auto_confirm ? 'btn-primary' : ''),
+        disabled: busyId === u.id,
+        onClick: function () {
+          toggleAuto(u);
+        },
+        title: "\u5F00\u542F\u540E\u8BE5\u7528\u6237\u7684\u53D1\u5E03/\u5220\u9664/\u5BA1\u6838\u7B49\u9AD8\u98CE\u9669\u64CD\u4F5C\u4F1A\u76F4\u63A5\u6267\u884C\uFF0C\u4E0D\u518D\u8981\u6C42\u786E\u8BA4\u7801"
+      }, u.auto_confirm ? '已开启' : '未开启')));
     })))));
   }
   function PrincipalsPage(props) {
