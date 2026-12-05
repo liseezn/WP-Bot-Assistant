@@ -73,23 +73,6 @@ func (p *Processor) HandleMedia(ctx context.Context, in Inbound, kind string, pa
 
 	media := channel.ParseInboundMedia(payload)
 
-	// 语音优先使用微信自带的转写文本（voice_item.text），无需下载音频。
-	if kind == channel.EventMessageVoice {
-		if recogn := strings.TrimSpace(payloadString(payload, "recogn_text")); recogn != "" {
-			return p.handleInboundVoiceText(ctx, recogn, site, principal, requestID)
-		}
-		if media.FullURL == "" && media.MediaRef == "" {
-			return p.fail(requestID, "CHANNEL_UNSUPPORTED_MESSAGE", "语音既没有转写文本也没有下载地址，请改发文字。")
-		}
-		data, err := channel.DownloadInboundMedia(ctx, media)
-		if err != nil {
-			p.logger.Warn("inbound voice download failed", "event", "media.download_failed",
-				"request_id", requestID, "error", err)
-			return p.fail(requestID, "SITE_UNREACHABLE", "下载语音失败，请重发或改用文字。")
-		}
-		return p.handleInboundVoice(ctx, data, site, principal, requestID)
-	}
-
 	if media.FullURL == "" && media.MediaRef == "" {
 		return p.fail(requestID, "CHANNEL_UNSUPPORTED_MESSAGE", "未能解析该媒体消息，请重发或改用文字。")
 	}
@@ -99,10 +82,120 @@ func (p *Processor) HandleMedia(ctx context.Context, in Inbound, kind string, pa
 			"request_id", requestID, "error", err)
 		return p.fail(requestID, "SITE_UNREACHABLE", "下载媒体失败，请重发。")
 	}
-	if kind == channel.EventMessageImage {
+	switch kind {
+	case channel.EventMessageImage:
 		return p.handleInboundImage(ctx, data, site, principal, requestID)
+	case channel.EventMessageVoice:
+		// 按用户要求：语音直接上传到媒体库，不转文字。
+		return p.uploadInboundMedia(ctx, data, "wechat-"+requestID+extForAudio(data), sniffAudioMime(data), "语音", site, principal, requestID)
+	case channel.EventMessageFile:
+		filename := payloadString(payload, "file_name")
+		return p.uploadInboundMedia(ctx, data, filenameOrDefault(filename, requestID), mimeFromFilename(filename), "文件", site, principal, requestID)
+	default:
+		return p.fail(requestID, "CHANNEL_UNSUPPORTED_MESSAGE", "暂不支持该消息类型。")
 	}
-	return p.fail(requestID, "CHANNEL_UNSUPPORTED_MESSAGE", "暂不支持该文件类型，请发图片、语音或文字。")
+}
+
+// uploadInboundMedia 把下载到的媒体上传到 WordPress 媒体库并回复 ID/URL。
+func (p *Processor) uploadInboundMedia(
+	ctx context.Context, data []byte, filename, mime, label string,
+	site store.Site, principal store.Principal, requestID string,
+) Reply {
+	username, appPassword, err := p.credentials(site)
+	if err != nil {
+		return p.fail(requestID, "SITE_CREDENTIALS_INVALID", friendlyError("SITE_CREDENTIALS_INVALID"))
+	}
+	client, err := p.factory(site.URL, username, appPassword, site.RouteSecret)
+	if err != nil {
+		code := errorCodeOf(err, "SITE_SSRF_BLOCKED")
+		return p.fail(requestID, code, friendlyError(code))
+	}
+	writeCtx, cancel := context.WithTimeout(ctx, 3*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
+	defer cancel()
+	media, err := client.UploadMedia(writeCtx, wpclient.UploadMediaParams{
+		Filename: filename, MimeType: mime, DataBase64: string(data),
+	}, "wechat-media-"+requestID)
+	if err != nil {
+		code := errorCodeOf(err, "SITE_UNREACHABLE")
+		return p.fail(requestID, code, friendlyError(code))
+	}
+	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "media.uploaded", &[]string{"media"}[0], nil,
+		fmt.Sprintf(`{"media_id":%d,"mime":%q}`, media.ID, media.MimeType))
+	return Reply{RequestID: requestID, Segments: splitSegments(fmt.Sprintf(
+		"%s已上传到媒体库（ID %d）：\n%s", label, media.ID, media.URL))}
+}
+
+// sniffAudioMime 按文件头识别微信常见语音格式（SILK/AMR），兜底 audio/mpeg。
+func sniffAudioMime(data []byte) string {
+	head := string(data)
+	switch {
+	case strings.HasPrefix(head, "#!SILK_V3") || strings.HasPrefix(head, "#!SILK"):
+		return "audio/silk"
+	case strings.HasPrefix(head, "#!AMR"):
+		return "audio/amr"
+	case strings.HasPrefix(head, "ID3"):
+		return "audio/mpeg"
+	default:
+		return "audio/mpeg"
+	}
+}
+
+func extForAudio(data []byte) string {
+	switch sniffAudioMime(data) {
+	case "audio/silk":
+		return ".silk"
+	case "audio/amr":
+		return ".amr"
+	default:
+		return ".mp3"
+	}
+}
+
+// mimeFromFilename 按扩展名推断常见媒体类型。
+func mimeFromFilename(name string) string {
+	lower := strings.ToLower(name)
+	switch {
+	case strings.HasSuffix(lower, ".jpg") || strings.HasSuffix(lower, ".jpeg"):
+		return "image/jpeg"
+	case strings.HasSuffix(lower, ".png"):
+		return "image/png"
+	case strings.HasSuffix(lower, ".gif"):
+		return "image/gif"
+	case strings.HasSuffix(lower, ".webp"):
+		return "image/webp"
+	case strings.HasSuffix(lower, ".mp3"):
+		return "audio/mpeg"
+	case strings.HasSuffix(lower, ".m4a"):
+		return "audio/mp4"
+	case strings.HasSuffix(lower, ".amr"):
+		return "audio/amr"
+	case strings.HasSuffix(lower, ".silk"):
+		return "audio/silk"
+	case strings.HasSuffix(lower, ".wav"):
+		return "audio/wav"
+	case strings.HasSuffix(lower, ".ogg"):
+		return "audio/ogg"
+	case strings.HasSuffix(lower, ".mp4"):
+		return "video/mp4"
+	case strings.HasSuffix(lower, ".mov"):
+		return "video/quicktime"
+	case strings.HasSuffix(lower, ".pdf"):
+		return "application/pdf"
+	case strings.HasSuffix(lower, ".zip"):
+		return "application/zip"
+	case strings.HasSuffix(lower, ".txt"):
+		return "text/plain"
+	default:
+		return "application/octet-stream"
+	}
+}
+
+func filenameOrDefault(name, requestID string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "wechat-file-" + requestID
+	}
+	return truncateRunes(name, 120)
 }
 
 // payloadString 读取 payload 里的字符串字段。
@@ -111,18 +204,6 @@ func payloadString(payload map[string]any, key string) string {
 		return value
 	}
 	return ""
-}
-
-// handleInboundVoiceText 直接用微信自带转写文本生成草稿（无需 STT）。
-func (p *Processor) handleInboundVoiceText(ctx context.Context, text string, site store.Site, principal store.Principal, requestID string) Reply {
-	if !p.aiEnabled() {
-		return p.fail(requestID, "AI_DISABLED", "语音成文需要启用 AI（润色）。")
-	}
-	title, content, err := p.polishTranscript(ctx, text)
-	if err != nil {
-		return p.fail(requestID, "AI_UPSTREAM_ERROR", "润色失败："+err.Error())
-	}
-	return p.proposeVoiceDraft(ctx, title, content, site, principal, requestID)
 }
 
 func (p *Processor) handleInboundImage(ctx context.Context, data []byte, site store.Site, principal store.Principal, requestID string) Reply {

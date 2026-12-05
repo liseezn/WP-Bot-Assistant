@@ -63,6 +63,7 @@ const (
 	ToolSwitchSite      = "wp_switch_site"
 	ToolListEvents      = "wp_list_events"
 	ToolGetTask         = "get_task_status"
+	ToolListFriendPosts = "wp_list_friend_posts"
 )
 
 // Definition 是一个工具的完整契约。
@@ -330,6 +331,17 @@ func Default() *Registry {
 				{Name: "url", Kind: KindString, Required: true, MaxLength: 2048},
 				{Name: "filename", Kind: KindString, MaxLength: 200},
 				{Name: "alt_text", Kind: KindString, MaxLength: 200},
+			}},
+		},
+		Definition{
+			Name:      ToolListFriendPosts,
+			Summary:   "查看博友圈（See Friends 友链 RSS 聚合）最新文章",
+			Risk:      RiskReadOnly,
+			MinRole:   "read_only",
+			Endpoint:  "GET /friend-posts",
+			Available: true,
+			Schema: Schema{Fields: []Field{
+				{Name: "limit", Kind: KindInteger, Minimum: 1, Maximum: 20, Default: int64(10), HasDefault: true},
 			}},
 		},
 		Definition{

@@ -135,6 +135,7 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 | GET | `/events` | 站点事件轮询 | `read` + 事件级 capability | 否 |
 | POST | `/media` | 上传图片附件 | `upload_files` | 必需 |
 | POST | `/posts/{id}/seo` | 写入 Yoast SEO 字段 | `edit_post` | 否 |
+| GET | `/friend-posts` | 博友圈（See Friends 友链 RSS 聚合）最新文章 | `read` | 否 |
 
 `delete_post` 是 WP 中区分 post type 的能力（文章为 `delete_post`，页面为 `delete_page`）；插件按目标 post type 解析实际能力名。
 
@@ -597,6 +598,22 @@ Relay 用 `url` 与 `https` 做站点身份校验（防止 Application Password 
 - 需要目标文章的 `edit_post` 能力；对象不可见时返回 404（不泄露存在性）。
 
 **响应 200**：`{ "id": 66, "seo_title": "...", "seo_description": "...", "focus_keyword": "..." }`
+
+### 4.18 GET /friend-posts
+
+读取 See Friends 插件聚合的友链最新文章（`_fabb_rss_posts`）。
+
+**查询参数**：`limit`（1–20，默认 10）。
+
+**响应 200**
+
+```json
+{ "items": [ { "title": "文章", "link": "https://a/1", "date": "2026-12-05 09:00:00",
+  "site_name": "甲站", "site_url": "https://a", "description": "摘要" } ], "source": "see-friends" }
+```
+
+- 未安装 See Friends 时返回 `501 WP_NOT_SUPPORTED`；站点可通过 `wpbot_friend_posts` 过滤器自定义数据源。
+- 按日期倒序，最多返回 `limit` 条。
 
 ## 5. 权限与数据边界
 

@@ -71,6 +71,9 @@ type fakeWP struct {
 	post      wpclient.Post
 	postErr   error
 
+	friendPosts    []wpclient.FriendPost
+	friendPostsErr error
+
 	lastSEOID  int64
 	lastSEOReq wpclient.SEORequest
 	seoErr     error
@@ -187,6 +190,11 @@ func (f *fakeWP) ModerateComment(
 	f.lastModerateAction = action
 	f.lastIdeaKey = idempotencyKey
 	return f.moderate, f.moderateErr
+}
+
+func (f *fakeWP) FriendPosts(_ context.Context, limit int) ([]wpclient.FriendPost, error) {
+	f.calls++
+	return f.friendPosts, f.friendPostsErr
 }
 
 func (f *fakeWP) SetSEO(_ context.Context, id int64, p wpclient.SEORequest, _ string) (wpclient.SEO, error) {

@@ -299,7 +299,7 @@ func (p *Processor) handleMediaPropose(
 	if strings.TrimSpace(cmd.mediaURL) == "" {
 		return p.fail(requestID, "INPUT_MISSING_FIELD", "请提供图片地址：上传媒体 <URL>")
 	}
-	data, filename, mime, err := p.fetchImage(ctx, cmd.mediaURL)
+	data, filename, mime, err := p.fetchMedia(ctx, cmd.mediaURL)
 	if err != nil {
 		p.logger.Warn("media fetch failed", "event", "media.fetch_failed",
 			"request_id", requestID, "error", err)
