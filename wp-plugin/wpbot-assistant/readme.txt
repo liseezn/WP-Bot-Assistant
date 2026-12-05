@@ -3,7 +3,7 @@ Contributors: liseezn
 Tags: rest-api, application-passwords, automation, bot, drafts
 Requires at least: 6.5
 Requires PHP: 8.1
-Stable tag: 0.8.1
+Stable tag: 0.8.2
 
 Controlled WordPress REST API (wpbot/v1) used by the WP Bot Assistant Relay.
 
@@ -83,6 +83,9 @@ Phase 1 is single-site focused. Multisite sites can activate it per site, but
 network-wide behaviour has not been validated.
 
 == Changelog ==
+
+= 0.8.2 =
+* 发布/回收/更新文章时捕获 WordPress 钩子异常，返回带 exception 的 WP_UPSTREAM_ERROR，避免裸 500。
 
 = 0.8.1 =
 * 公开内容类型（public，如 Argon shuoshuo 说说）支持读取、更新与回收站操作。
