@@ -1,9 +1,13 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -86,11 +90,22 @@ func (p *Processor) HandleMedia(ctx context.Context, in Inbound, kind string, pa
 	case channel.EventMessageImage:
 		return p.handleInboundImage(ctx, data, site, principal, requestID)
 	case channel.EventMessageVoice:
-		// 按用户要求：语音直接上传到媒体库，不转文字。
-		return p.uploadInboundMedia(ctx, data, "wechat-"+requestID+extForAudio(data), sniffAudioMime(data), "语音", site, principal, requestID)
+		// 语音直接上传媒体库；SILK/AMR 浏览器不能播放，配置了 AUDIO_CONVERT_CMD 时先转 MP3。
+		transcript := payloadString(payload, "recogn_text")
+		filename := "wechat-" + requestID + extForAudio(data)
+		mime := sniffAudioMime(data)
+		if p.cfg.AudioConvertCmd != "" && !isWebPlayableAudio(mime) {
+			if converted, convErr := convertAudio(ctx, p.cfg.AudioConvertCmd, data, extForAudio(data)); convErr == nil {
+				data, mime, filename = converted, "audio/mpeg", "wechat-"+requestID+".mp3"
+			} else {
+				p.logger.Warn("audio conversion failed",
+					"event", "media.convert_failed", "request_id", requestID, "error", convErr.Error())
+			}
+		}
+		return p.uploadInboundMedia(ctx, data, filename, mime, "语音", transcript, site, principal, requestID)
 	case channel.EventMessageFile:
 		filename := payloadString(payload, "file_name")
-		return p.uploadInboundMedia(ctx, data, filenameOrDefault(filename, requestID), mimeFromFilename(filename), "文件", site, principal, requestID)
+		return p.uploadInboundMedia(ctx, data, filenameOrDefault(filename, requestID), mimeFromFilename(filename), "文件", "", site, principal, requestID)
 	default:
 		return p.fail(requestID, "CHANNEL_UNSUPPORTED_MESSAGE", "暂不支持该消息类型。")
 	}
@@ -98,7 +113,7 @@ func (p *Processor) HandleMedia(ctx context.Context, in Inbound, kind string, pa
 
 // uploadInboundMedia 把下载到的媒体上传到 WordPress 媒体库并回复 ID/URL。
 func (p *Processor) uploadInboundMedia(
-	ctx context.Context, data []byte, filename, mime, label string,
+	ctx context.Context, data []byte, filename, mime, label, transcript string,
 	site store.Site, principal store.Principal, requestID string,
 ) Reply {
 	username, appPassword, err := p.credentials(site)
@@ -121,8 +136,56 @@ func (p *Processor) uploadInboundMedia(
 	}
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "media.uploaded", &[]string{"media"}[0], nil,
 		fmt.Sprintf(`{"media_id":%d,"mime":%q}`, media.ID, media.MimeType))
-	return Reply{RequestID: requestID, Segments: splitSegments(fmt.Sprintf(
-		"%s已上传到媒体库（ID %d）：\n%s", label, media.ID, media.URL))}
+	text := fmt.Sprintf("%s已上传到媒体库（ID %d）：\n%s", label, media.ID, media.URL)
+	if !isWebPlayableAudio(media.MimeType) {
+		text += "\n（原始格式，网页可能无法直接播放）"
+	}
+	if strings.TrimSpace(transcript) != "" {
+		text += "\n转写：" + truncateRunes(transcript, 200)
+	}
+	return Reply{RequestID: requestID, Segments: splitSegments(text)}
+}
+
+// isWebPlayableAudio 判断浏览器能否直接播放该音频格式。
+func isWebPlayableAudio(mime string) bool {
+	switch mime {
+	case "audio/mpeg", "audio/mp4", "audio/aac", "audio/ogg", "audio/wav", "audio/x-wav", "audio/webm":
+		return true
+	default:
+		return false
+	}
+}
+
+// convertAudio 用外部命令把语音转成 MP3（命令模板支持 {in}/{out} 占位符）。
+func convertAudio(ctx context.Context, template string, data []byte, ext string) ([]byte, error) {
+	dir, err := os.MkdirTemp("", "wpbot-audio-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	inPath := filepath.Join(dir, "in"+ext)
+	outPath := filepath.Join(dir, "out.mp3")
+	if err := os.WriteFile(inPath, data, 0o600); err != nil {
+		return nil, err
+	}
+	cmdLine := strings.ReplaceAll(template, "{in}", inPath)
+	cmdLine = strings.ReplaceAll(cmdLine, "{out}", outPath)
+	execCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(execCtx, "sh", "-c", cmdLine)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	converted, err := os.ReadFile(outPath)
+	if err != nil {
+		return nil, err
+	}
+	if len(converted) == 0 {
+		return nil, fmt.Errorf("relay: converted file is empty")
+	}
+	return converted, nil
 }
 
 // sniffAudioMime 按文件头识别微信常见语音格式（SILK/AMR），兜底 audio/mpeg。

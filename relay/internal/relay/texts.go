@@ -404,6 +404,8 @@ func friendlyError(code string) string {
 		return "绑定码已过期，请向管理员重新索取。"
 	case "AUTH_BINDING_CODE_CONSUMED":
 		return "绑定码已被使用，请向管理员重新索取。"
+	case "rest_no_route":
+		return "站点路径前缀不匹配（插件重装后路径前缀可能变了），请在管理台重新配对站点。"
 	case "PERM_SITE_SCOPE_DENIED":
 		return "你的账号还没有关联任何站点，请联系管理员添加站点授权。"
 	case "PERM_ROLE_DENIED", "WP_CAPABILITY_DENIED":
