@@ -518,16 +518,62 @@ var ErrTaskNotFound = errors.New("store: task not found")
 // ErrTaskNotRetryable 表示任务当前状态不允许手工重试。
 var ErrTaskNotRetryable = errors.New("store: task is not retryable")
 
-// RetryTask 把失败/取消/待对账任务重置为 queued，供管理台手工重试。
+// MarkTaskReconciled 记录人工核对结果（needs_reconciliation 专用）。
+//
+// outcome:
+//   - "succeeded"     外部操作已确认完成 → 任务标成功；
+//   - "not_occurred"  确认没有产生副作用 → 任务标失败（可安全重试）；
+//   - "unknown"       仍无法判断 → 保持 needs_reconciliation，只更新错误码备注。
+func (s *Store) MarkTaskReconciled(ctx context.Context, taskID int64, outcome, note string) error {
+	now := nowTimestamp()
+	var (
+		query string
+		args  []any
+	)
+	switch outcome {
+	case "succeeded":
+		query = `UPDATE tasks SET status = ?, reconcile_required = 0, last_error_code = NULL,
+		                finished_at = ?, updated_at = ? WHERE id = ? AND status = ?`
+		args = []any{TaskStatusSucceeded, now, now, taskID, TaskStatusNeedsReconciliation}
+	case "not_occurred":
+		query = `UPDATE tasks SET status = ?, reconcile_required = 0, last_error_code = ?,
+		                finished_at = ?, updated_at = ? WHERE id = ? AND status = ?`
+		args = []any{TaskStatusFailed, note, now, now, taskID, TaskStatusNeedsReconciliation}
+	default:
+		query = `UPDATE tasks SET last_error_code = ?, updated_at = ? WHERE id = ? AND status = ?`
+		args = []any{note, now, taskID, TaskStatusNeedsReconciliation}
+	}
+	result, err := s.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("store: mark task reconciled: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: mark task reconciled: %w", err)
+	}
+	if affected == 0 {
+		var exists int
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE id = ?`, taskID).Scan(&exists); err != nil {
+			return fmt.Errorf("store: mark task reconciled: %w", err)
+		}
+		if exists == 0 {
+			return ErrTaskNotFound
+		}
+		return fmt.Errorf("store: mark task reconciled: %w", ErrTaskNotRetryable)
+	}
+	return nil
+}
+
+// RetryTask 把失败/取消任务重置为 queued；待核对任务必须先核对，不能直接重试。
 func (s *Store) RetryTask(ctx context.Context, taskID int64) error {
 	result, err := s.db.ExecContext(ctx,
 		`UPDATE tasks
 		    SET status = ?, attempt_count = 0, last_error_code = NULL,
 		        next_run_at = NULL, started_at = NULL, finished_at = NULL,
 		        reconcile_required = 0, updated_at = ?
-		  WHERE id = ? AND status IN (?, ?, ?)`,
+		  WHERE id = ? AND status IN (?, ?)`,
 		TaskStatusQueued, nowTimestamp(), taskID,
-		TaskStatusFailed, TaskStatusCancelled, TaskStatusNeedsReconciliation)
+		TaskStatusFailed, TaskStatusCancelled)
 	if err != nil {
 		return fmt.Errorf("store: retry task: %w", err)
 	}

@@ -7,7 +7,7 @@
 | 阶段 | 内容 | 优先级 | 状态 |
 |---|---|---|---|
 | 一 | Context V2（会话/站点隔离、当前文章、持久化） | P0 | 已完成（0.0.54，迁移 0010） |
-| 一 | 待核对（needs_reconciliation）禁止直接重试 + 核对流程 | P0 | 待实现 |
+| 一 | 待核对（needs_reconciliation）禁止直接重试 + 核对流程 | P0 | 已完成（0.0.55） |
 | 一 | 风险分级落地（已发布内容修改需确认） | P0 | 待实现 |
 | 一 | 幂等补齐（插图/SEO/评论回复） | P0 | 待实现 |
 | 二 | 统一 Action 层（命令与 AI 同一执行路径） | P0 | 待实现 |
@@ -20,6 +20,7 @@
 
 - 迁移 0010 `context_v2`：`relay/migrations/0010_context_v2.sql`，`docs/sql/` 镜像一致。
 - 隔离与持久化：`internal/store/repo_context_test.go`、`internal/relay/context_test.go`。
+- 待核对门禁与核对流程：`internal/store/repo_reconcile_test.go`、`internal/relay/reconcile_test.go`、`internal/admin/admin_test.go`（`TestTaskReconcileAPI`）。
 - 全量测试：`go test ./...` 21 个包 / 417 个测试通过；`scripts/check-docs.py` 0 错误。
 - 开关：`CONTEXT_V2_ENABLED`（默认开启，关闭回落内存上下文）。
 

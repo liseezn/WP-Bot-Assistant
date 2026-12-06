@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.55 — 2026-12-06
+
+### Fixed — 待核对任务禁止直接重试 + 核对流程（重构阶段一 · PR-2）
+
+- `RetryTask` 收紧为只接受 `failed`/`cancelled`；`needs_reconciliation` 直接重试返回 409（避免重复创建文章/重复上传）。
+- 新增核对流程 `ReconcileTask`：对 `post.publish`/`post.trash`/`post.update`/`comment.*` 查询 WordPress 真实状态，输出 `succeeded`/`not_occurred`/`unknown` 三态并落库（`store.MarkTaskReconciled`）。
+- 管理台：新增 `POST /admin/api/tasks/{id}/reconcile`（审计 `task.reconciled`）；任务页待核对行只显示「核对」按钮。
+- 测试：Go 423（+6）。
+
+
+
 ## 0.0.54 — 2026-12-06
 
 ### Added — Task Context V2（重构阶段一）
