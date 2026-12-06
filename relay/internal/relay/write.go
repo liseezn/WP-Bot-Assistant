@@ -41,14 +41,14 @@ func (p *Processor) handlePropose(
 	username, appPassword, err := p.credentials(site)
 	if err != nil {
 		p.logger.Error("site credential unavailable",
-			"event", "site.credential_unavailable", "request_id", requestID, "site_id", site.ID, "error", err)
+			"event", "site.credential_unavailable", "request_id", requestID, "site_id", site.ID, "error", err.Error())
 		return p.fail(requestID, "SITE_CREDENTIALS_INVALID", friendlyError("SITE_CREDENTIALS_INVALID"))
 	}
 	client, err := p.factory(site.URL, username, appPassword, site.RouteSecret)
 	if err != nil {
 		code := errorCodeOf(err, "SITE_SSRF_BLOCKED")
 		p.logger.Warn("site client rejected", "event", "site.client_rejected",
-			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err)
+			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err.Error())
 		return p.fail(requestID, code, friendlyError(code))
 	}
 
@@ -58,7 +58,7 @@ func (p *Processor) handlePropose(
 	if err != nil {
 		code := errorCodeOf(err, "SITE_UNREACHABLE")
 		p.logger.Warn("read target post failed", "event", "wp.request_failed",
-			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err)
+			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err.Error())
 		if isSecurityDenial(code) {
 			p.auditFailure(ctx, &principal.UserID, &site.ID, requestID, code, `{"stage":"propose_read"}`)
 		}
@@ -216,14 +216,14 @@ func (p *Processor) handleCommentPropose(
 	username, appPassword, err := p.credentials(site)
 	if err != nil {
 		p.logger.Error("site credential unavailable",
-			"event", "site.credential_unavailable", "request_id", requestID, "site_id", site.ID, "error", err)
+			"event", "site.credential_unavailable", "request_id", requestID, "site_id", site.ID, "error", err.Error())
 		return p.fail(requestID, "SITE_CREDENTIALS_INVALID", friendlyError("SITE_CREDENTIALS_INVALID"))
 	}
 	client, err := p.factory(site.URL, username, appPassword, site.RouteSecret)
 	if err != nil {
 		code := errorCodeOf(err, "SITE_SSRF_BLOCKED")
 		p.logger.Warn("site client rejected", "event", "site.client_rejected",
-			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err)
+			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err.Error())
 		return p.fail(requestID, code, friendlyError(code))
 	}
 
@@ -233,7 +233,7 @@ func (p *Processor) handleCommentPropose(
 	if err != nil {
 		code := errorCodeOf(err, "SITE_UNREACHABLE")
 		p.logger.Warn("read target comment failed", "event", "wp.request_failed",
-			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err)
+			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err.Error())
 		if isSecurityDenial(code) {
 			p.auditFailure(ctx, &principal.UserID, &site.ID, requestID, code, `{"stage":"propose_comment_read"}`)
 		}
@@ -302,7 +302,7 @@ func (p *Processor) handleMediaPropose(
 	data, filename, mime, err := p.fetchMedia(ctx, cmd.mediaURL)
 	if err != nil {
 		p.logger.Warn("media fetch failed", "event", "media.fetch_failed",
-			"request_id", requestID, "error", err)
+			"request_id", requestID, "error", err.Error())
 		return p.fail(requestID, "SITE_UNREACHABLE", "下载图片失败："+err.Error())
 	}
 
@@ -440,7 +440,7 @@ func (p *Processor) handleConfirm(
 		code := confirmErrorCode(err)
 		p.logger.Warn("consume confirmation failed",
 			"event", "confirmation.consume_failed",
-			"request_id", requestID, "confirmation_id", confirmation.ID, "error_code", code, "error", err)
+			"request_id", requestID, "confirmation_id", confirmation.ID, "error_code", code, "error", err.Error())
 		p.auditFailure(ctx, &principal.UserID, &site.ID, requestID, code, `{"stage":"consume"}`)
 		return p.fail(requestID, code, friendlyError(code))
 	}

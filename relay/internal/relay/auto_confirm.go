@@ -53,7 +53,7 @@ func (p *Processor) tryAutoConfirm(
 	if err != nil {
 		p.logger.Warn("auto confirm failed, fallback to code",
 			"event", "confirmation.auto_confirm_failed",
-			"request_id", requestID, "confirmation_id", confirmation.ID, "error", err)
+			"request_id", requestID, "confirmation_id", confirmation.ID, "error", err.Error())
 		return Reply{}, false
 	}
 

@@ -58,7 +58,7 @@ func (p *Processor) handleUpdatePost(
 	if err != nil {
 		code := errorCodeOf(err, "SITE_UNREACHABLE")
 		p.logger.Warn("update post failed", "event", "wp.request_failed",
-			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err)
+			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err.Error())
 		if isSecurityDenial(code) {
 			p.auditFailure(ctx, &principal.UserID, &site.ID, requestID, code, `{"stage":"update_post"}`)
 		}

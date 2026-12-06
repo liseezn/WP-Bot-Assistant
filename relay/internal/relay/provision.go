@@ -153,7 +153,7 @@ func RegisterSite(
 		Result:       store.AuditResultSuccess,
 		MetadataJSON: metadata,
 	}); err != nil {
-		logger.Error("audit write failed", "event", "audit.write_failed", "site_id", site.ID, "error", err)
+		logger.Error("audit write failed", "event", "audit.write_failed", "site_id", site.ID, "error", err.Error())
 	}
 	logger.Info("site registered",
 		"event", "site.registered",

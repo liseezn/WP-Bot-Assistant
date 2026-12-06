@@ -78,8 +78,6 @@ final class Plugin {
 		add_action( 'rest_api_init', array( self::instance(), 'register_routes' ) );
 		Admin_Settings::ensure_route_secret();
 		add_filter( 'rest_post_dispatch', array( Rest\Rest_Controller::class, 'finalize_response' ), 10, 3 );
-		// 微信语音/录音常用格式默认不在 WP 允许列表里，注册后 /media 才能落库。
-		add_filter( 'upload_mimes', array( self::class, 'allow_extra_upload_mimes' ) );
 		Admin_Settings::boot();
 	}
 

@@ -2934,6 +2934,21 @@ wpbot_test(
 	}
 );
 
+wpbot_test(
+	'T69 plugin boots without fatal and registers all controllers',
+	static function () {
+		\WPBot\Assistant\Plugin::boot();
+		$plugin = \WPBot\Assistant\Plugin::instance();
+		$controllers = $plugin->controllers();
+		wpbot_assert_same( 8, count( $controllers ), 'controllers registered' );
+		$names = array();
+		foreach ( $controllers as $controller ) {
+			$names[] = get_class( $controller );
+		}
+		wpbot_assert_same( true, in_array( 'WPBot\\Assistant\\Rest\\Friends_Controller', $names, true ), 'friends controller present' );
+	}
+);
+
 /* -------------------------------------------------------------------------
  * Runner
  * ---------------------------------------------------------------------- */

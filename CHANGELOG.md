@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.45 — 2026-12-06
+
+### Fixed — 插件启动不再挂全局过滤器 + 错误可见
+
+- 插件 0.8.5：把 `upload_mimes` 过滤器从插件启动移到真正上传时注册，避免启动阶段异常导致整站 500；新增启动冒烟测试（8 个控制器、Friends_Controller）。
+- Relay：所有 `error` 日志改成字符串（管理台日志面板此前丢弃 `slog.Any("error", err)`，看不到原因）；`site.events_poll_failed` 增加 `error_code`。
+- 测试：Go 394、插件 69。
+
+
+
 ## 0.0.44 — 2026-12-05
 
 ### Fixed — 站点授权 CLI + 事件轮询退避

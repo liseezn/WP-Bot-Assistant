@@ -33,7 +33,7 @@ func (p *Processor) handleTranscribe(ctx context.Context, cmd command, principal
 	}
 	text, err := p.transcribeAudio(ctx, cmd.mediaURL)
 	if err != nil {
-		p.logger.Warn("transcribe failed", "event", "voice.transcribe_failed", "request_id", requestID, "error", err)
+		p.logger.Warn("transcribe failed", "event", "voice.transcribe_failed", "request_id", requestID, "error", err.Error())
 		if err == errVoiceDisabled {
 			return p.fail(requestID, "AI_DISABLED", err.Error())
 		}
@@ -55,7 +55,7 @@ func (p *Processor) handleVoiceDraft(
 	}
 	text, err := p.transcribeAudio(ctx, cmd.mediaURL)
 	if err != nil {
-		p.logger.Warn("voice draft transcribe failed", "event", "voice.transcribe_failed", "request_id", requestID, "error", err)
+		p.logger.Warn("voice draft transcribe failed", "event", "voice.transcribe_failed", "request_id", requestID, "error", err.Error())
 		if err == errVoiceDisabled {
 			return p.fail(requestID, "AI_DISABLED", err.Error())
 		}
@@ -63,7 +63,7 @@ func (p *Processor) handleVoiceDraft(
 	}
 	title, content, err := p.polishTranscript(ctx, text)
 	if err != nil {
-		p.logger.Warn("polish failed", "event", "voice.polish_failed", "request_id", requestID, "error", err)
+		p.logger.Warn("polish failed", "event", "voice.polish_failed", "request_id", requestID, "error", err.Error())
 		return p.fail(requestID, "AI_UPSTREAM_ERROR", "润色失败："+err.Error())
 	}
 
