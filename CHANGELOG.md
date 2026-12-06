@@ -9,6 +9,19 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.54 — 2026-12-06
+
+### Added — Task Context V2（重构阶段一）
+
+- 新增迁移 `0010_context_v2`：`conversation_sessions`（按 principal+site 唯一）、`conversation_messages`、`conversation_state`（当前文章/任务/最近结果）。
+- 会话上下文落 SQLite：重启不丢；不同站点、不同微信身份互不可见；「新对话」清空该用户全部站点会话。
+- 「当前文章」服务端注入：创建/更新/插图/说说成功后记录，下一条消息自动带 `（当前文章：#ID）`，让「这篇文章/再改改」有确定对象。
+- 开关 `CONTEXT_V2_ENABLED`（默认开启；存储异常自动回落内存上下文并记 WARN）。
+- 文档：新增 [Task Context V2](docs/architecture/TASK-CONTEXT-V2.md)、[产品重构路线](docs/roadmap/PRODUCT-REFACTOR-ROADMAP.md)。
+- 测试：Go 417（+7）。
+
+
+
 ## 0.0.53 — 2026-12-06
 
 ### Fixed — `<tool_call>` 泄露 + 引用标记兜底

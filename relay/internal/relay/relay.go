@@ -126,6 +126,7 @@ type Processor struct {
 	sttClient     stt.Transcriber
 	assistant     atomic.Pointer[assistant]
 	conversations *conversationStore
+	contexts      *contextService
 }
 
 // NewProcessor 校验依赖并返回处理器。
@@ -186,6 +187,7 @@ func NewProcessor(opts Options) (*Processor, error) {
 		},
 		sttClient:     opts.STT,
 		conversations: newConversationStore(),
+		contexts:      newContextService(opts.Store, opts.Logger, opts.Config.ContextV2Enabled, newConversationStore()),
 	}
 	processor.assistant.Store(assist)
 	return processor, nil

@@ -56,6 +56,7 @@ func (p *Processor) handleCreatePost(
 
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "post.created", &[]string{targetTypePost}[0], nil,
 		fmt.Sprintf(`{"post_id":%d,"type":%q}`, post.ID, post.Type))
+	p.contexts.SetCurrentPost(ctx, principal.ID, site.ID, post.ID, post.Type)
 
 	return Reply{RequestID: requestID, Segments: splitSegments(createdDraftText(post, site.Name))}
 }

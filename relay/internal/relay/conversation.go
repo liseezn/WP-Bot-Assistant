@@ -55,9 +55,17 @@ func (c *conversationStore) Append(userID int64, user, assistant string, maxTurn
 	c.turns[userID] = turns
 }
 
-// handleNewChat 清空当前用户上下文。
-func (p *Processor) handleNewChat(_ context.Context, principal store.Principal, requestID string) Reply {
+// handleNewChat 清空该用户所有会话上下文（消息与当前文章状态）。
+func (p *Processor) handleNewChat(ctx context.Context, principal store.Principal, requestID string) Reply {
 	p.conversations.Reset(principal.UserID)
+	if sites, err := p.store.ListSitesForUser(ctx, principal.UserID); err == nil {
+		for _, site := range sites {
+			if err := p.contexts.Reset(ctx, principal.ID, site.ID); err != nil {
+				p.logger.Warn("reset conversation failed",
+					"event", "context.reset_failed", "site_id", site.ID, "error", err.Error())
+			}
+		}
+	}
 	return Reply{RequestID: requestID, Segments: splitSegments("已开始新对话，之前的上下文已清除。")}
 }
 

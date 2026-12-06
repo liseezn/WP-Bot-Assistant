@@ -68,6 +68,9 @@ func (p *Processor) handleShuoshuo(
 		Content: content,
 		Source:  "wechat",
 	}, "shuoshuo-"+requestID)
+	if err == nil {
+		p.contexts.SetCurrentPost(ctx, principal.ID, site.ID, post.ID, "shuoshuo")
+	}
 	if err != nil {
 		code := errorCodeOf(err, "SITE_UNREACHABLE")
 		p.logger.Warn("create shuoshuo failed", "event", "wp.request_failed",

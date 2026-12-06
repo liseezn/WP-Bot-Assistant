@@ -36,6 +36,7 @@ func testConfig(t *testing.T, mutate ...func(*config.Config)) config.Config {
 		WPPerPageMax:        50,
 		DedupRetentionHours: 72,
 		RateLimitPerMinute:  30,
+		ContextV2Enabled:    true,
 	}
 	for _, fn := range mutate {
 		fn(&cfg)
@@ -251,6 +252,7 @@ type fixture struct {
 	store      *store.Store
 	cipher     *secret.Cipher
 	user       store.User
+	principal  store.Principal
 	site       store.Site
 	account    store.ChannelAccount
 	externalID string
@@ -287,7 +289,8 @@ func newFixtureWith(
 		t.Fatalf("EnsureChannelAccount() error = %v", err)
 	}
 	externalID := "wx_user_1"
-	if _, err := st.BindPrincipal(ctx, account.ID, externalID, user.ID); err != nil {
+	principal, err := st.BindPrincipal(ctx, account.ID, externalID, user.ID)
+	if err != nil {
 		t.Fatalf("BindPrincipal() error = %v", err)
 	}
 	sealed, err := cipher.Seal([]byte("wpbot\napp-password-123"))
@@ -333,7 +336,7 @@ func newFixtureWith(
 	}
 
 	return &fixture{
-		processor: processor, store: st, cipher: cipher, user: user, site: site,
+		processor: processor, store: st, cipher: cipher, user: user, principal: principal, site: site,
 		account: account, externalID: externalID, fake: fake,
 	}
 }
