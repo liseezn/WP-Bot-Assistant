@@ -103,6 +103,9 @@ func newAdminFixture(t *testing.T, password string) *adminFixture {
 		SiteCheck: func(ctx context.Context, siteID int64) (SiteCheckResult, error) {
 			return SiteCheckResult{Status: store.SiteStatusActive, PluginVersion: "0.5.0"}, nil
 		},
+		Reconcile: func(ctx context.Context, taskID int64) (ReconcileResult, error) {
+			return ReconcileResult{Outcome: "succeeded", Detail: "文章已是发布状态"}, nil
+		},
 		AITest: func(ctx context.Context, prompt string) (string, int64, error) {
 			return "test-model", 42, nil
 		},
@@ -699,6 +702,49 @@ func TestUsersPrincipalsTaskRetryAPI(t *testing.T) {
 	response, payload := f.request(t, http.MethodPost, "/admin/api/tasks/"+strconv.FormatInt(task.ID, 10)+"/retry", map[string]any{}, cookie, csrf)
 	if response.StatusCode != http.StatusOK || payload["ok"] != true {
 		t.Fatalf("retry = %d %v", response.StatusCode, payload)
+	}
+}
+
+func TestTaskReconcileAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	csrf, _ := loginPayload["csrf"].(string)
+
+	site, err := f.store.CreateSite(context.Background(), store.CreateSiteInput{
+		URL: "https://reconcile.example.com", Name: "核对站", RouteSecret: "abcdefghij", CredentialRef: "cred",
+	})
+	if err != nil {
+		t.Fatalf("CreateSite: %v", err)
+	}
+	created, _, err := f.store.CreateTask(context.Background(), store.CreateTaskInput{
+		SiteID: site.ID, UserID: f.userID, Action: "post.publish",
+		PayloadJSON: `{"post_id":42}`, PayloadHash: "hash", IdempotencyKey: "idem-reconcile-api", MaxAttempts: 3,
+	})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if err := f.store.MarkTaskReconciliation(context.Background(), created.ID, "TASK_TIMEOUT"); err != nil {
+		t.Fatalf("MarkTaskReconciliation: %v", err)
+	}
+
+	path := "/admin/api/tasks/" + strconv.FormatInt(created.ID, 10) + "/reconcile"
+	response, payload := f.request(t, http.MethodPost, path, map[string]any{}, cookie, csrf)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("reconcile = %d payload=%v", response.StatusCode, payload)
+	}
+	if payload["outcome"] != "succeeded" {
+		t.Fatalf("payload = %v", payload)
+	}
+
+	retryPath := "/admin/api/tasks/" + strconv.FormatInt(created.ID, 10) + "/retry"
+	response, _ = f.request(t, http.MethodPost, retryPath, map[string]any{}, cookie, csrf)
+	if response.StatusCode != http.StatusConflict {
+		t.Fatalf("retry on needs_reconciliation = %d, want 409", response.StatusCode)
 	}
 }
 

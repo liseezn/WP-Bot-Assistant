@@ -589,6 +589,7 @@
         textAlign: 'right'
       }
     }, "\u64CD\u4F5C"))), /*#__PURE__*/React.createElement("tbody", null, failedTasks.slice(0, 5).map(function (t) {
+      var needsReconcile = t.status === 'needs_reconciliation';
       return /*#__PURE__*/React.createElement("tr", {
         key: t.id
       }, /*#__PURE__*/React.createElement("td", {
@@ -601,7 +602,15 @@
         className: "mono"
       }, t.last_error_code || '-'), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("div", {
         className: "cell-actions"
-      }, /*#__PURE__*/React.createElement("button", {
+      }, needsReconcile ? /*#__PURE__*/React.createElement("button", {
+        className: "btn btn-ghost",
+        onClick: function () {
+          props.reconcileTask(t.id);
+        }
+      }, /*#__PURE__*/React.createElement(Icon, {
+        name: "SearchCheck",
+        size: 13
+      }), " \u6838\u5BF9") : /*#__PURE__*/React.createElement("button", {
         className: "btn btn-ghost",
         onClick: function () {
           props.retryTask(t.id);
@@ -1605,7 +1614,8 @@
         textAlign: 'right'
       }
     }, "\u64CD\u4F5C"))), /*#__PURE__*/React.createElement("tbody", null, filtered.map(function (t) {
-      var retryable = ['failed', 'cancelled', 'needs_reconciliation'].indexOf(t.status) >= 0;
+      var retryable = ['failed', 'cancelled'].indexOf(t.status) >= 0;
+      var reconcilable = t.status === 'needs_reconciliation';
       return /*#__PURE__*/React.createElement("tr", {
         key: t.id
       }, /*#__PURE__*/React.createElement("td", {
@@ -1635,9 +1645,18 @@
       }, /*#__PURE__*/React.createElement(Icon, {
         name: "RotateCw",
         size: 13
-      }), " \u91CD\u8BD5") : /*#__PURE__*/React.createElement("span", {
+      }), " \u91CD\u8BD5") : null, reconcilable ? /*#__PURE__*/React.createElement("button", {
+        className: "btn btn-ghost",
+        onClick: function () {
+          props.reconcileTask(t.id);
+        },
+        title: "\u67E5\u8BE2 WordPress \u771F\u5B9E\u72B6\u6001\uFF0C\u4E0D\u4F1A\u91CD\u65B0\u6267\u884C"
+      }, /*#__PURE__*/React.createElement(Icon, {
+        name: "SearchCheck",
+        size: 13
+      }), " \u6838\u5BF9") : null, !retryable && !reconcilable ? /*#__PURE__*/React.createElement("span", {
         className: "mono"
-      }, "\u2014"))));
+      }, "\u2014") : null)));
     }), filtered.length === 0 ? /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", {
       colSpan: "8"
     }, /*#__PURE__*/React.createElement(Empty, {
@@ -2673,6 +2692,22 @@
         notify('重试失败：' + e.message, 'bad');
       }
     }
+    async function reconcileTask(id) {
+      try {
+        var result = await api('/admin/api/tasks/' + id + '/reconcile', {});
+        var label = {
+          succeeded: '已确认完成',
+          not_occurred: '确认未执行（可重试）',
+          unknown: '仍无法判断'
+        }[result.outcome] || result.outcome;
+        notify('任务 #' + id + ' 核对结果：' + label + (result.detail ? '（' + result.detail + '）' : ''));
+        setRefreshKey(function (k) {
+          return k + 1;
+        });
+      } catch (e) {
+        notify('核对失败：' + e.message, 'bad');
+      }
+    }
     async function logout() {
       try {
         await api('/admin/api/logout', {});
@@ -2708,7 +2743,8 @@
       session: session,
       notify: notify,
       navigate: setPage,
-      retryTask: retryTask
+      retryTask: retryTask,
+      reconcileTask: reconcileTask
     };
     var body = null;
     if (page === 'overview') body = /*#__PURE__*/React.createElement(OverviewPage, props);else if (page === 'ilink') body = /*#__PURE__*/React.createElement(IlinkPage, props);else if (page === 'sites') body = /*#__PURE__*/React.createElement(SitesPage, props);else if (page === 'pairing') body = /*#__PURE__*/React.createElement(PairingPage, props);else if (page === 'binding') body = /*#__PURE__*/React.createElement(BindingPage, props);else if (page === 'tasks') body = /*#__PURE__*/React.createElement(TasksPage, props);else if (page === 'users') body = /*#__PURE__*/React.createElement(UsersPage, props);else if (page === 'principals') body = /*#__PURE__*/React.createElement(PrincipalsPage, props);else if (page === 'audit') body = /*#__PURE__*/React.createElement(AuditPage, props);else if (page === 'diagnostics') body = /*#__PURE__*/React.createElement(DiagnosticsPage, props);else if (page === 'settings') body = /*#__PURE__*/React.createElement(SettingsPage, props);

@@ -91,6 +91,8 @@ type Options struct {
 
 	// SiteCheck 为空时管理台不提供站点健康检查按钮。
 	SiteCheck func(ctx context.Context, siteID int64) (SiteCheckResult, error)
+	// Reconcile 为空时管理台不提供「核对状态」按钮（待核对任务专用）。
+	Reconcile func(ctx context.Context, taskID int64) (ReconcileResult, error)
 	// AITest 为空时管理台不提供 AI 测试按钮。
 	AITest func(ctx context.Context, prompt string) (model string, latencyMS int64, err error)
 	// Timings 返回最近消息处理耗时（可为空）。
@@ -112,6 +114,12 @@ type ilinkSession struct {
 }
 
 // Handler 是 /admin 的处理器集合。
+// ReconcileResult 是待核对任务的核对结论。
+type ReconcileResult struct {
+	Outcome string `json:"outcome"`
+	Detail  string `json:"detail"`
+}
+
 type Handler struct {
 	store   *store.Store
 	auth    *adminauth.Service
@@ -125,6 +133,7 @@ type Handler struct {
 	ilinkControl  IlinkController
 	aiTest        func(ctx context.Context, prompt string) (model string, latencyMS int64, err error)
 	siteCheck     func(ctx context.Context, siteID int64) (SiteCheckResult, error)
+	reconcile     func(ctx context.Context, taskID int64) (ReconcileResult, error)
 	timings       func() []MessageTiming
 	logs          func() []LogEntry
 	ilinkMu       sync.Mutex
@@ -147,7 +156,8 @@ func New(opts Options) (*Handler, error) {
 		logger: opts.Logger, now: opts.Now,
 		ilinkLogin: opts.IlinkLogin, ilinkRef: opts.IlinkCredentialRef,
 		ilinkSDK: opts.IlinkSDK, ilinkControl: opts.IlinkController,
-		aiTest: opts.AITest, siteCheck: opts.SiteCheck, timings: opts.Timings, logs: opts.Logs,
+		aiTest: opts.AITest, siteCheck: opts.SiteCheck, reconcile: opts.Reconcile,
+		timings: opts.Timings, logs: opts.Logs,
 		ilinkSessions: make(map[string]*ilinkSession),
 	}, nil
 }
@@ -182,6 +192,7 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("DELETE /admin/api/sites/{id}", h.handleSiteDelete)
 	mux.HandleFunc("GET /admin/api/tasks", h.handleTasks)
 	mux.HandleFunc("POST /admin/api/tasks/{id}/retry", h.handleTaskRetry)
+	mux.HandleFunc("POST /admin/api/tasks/{id}/reconcile", h.handleTaskReconcile)
 	mux.HandleFunc("GET /admin/api/users", h.handleUsers)
 	mux.HandleFunc("PATCH /admin/api/users/{id}", h.handleUserUpdate)
 	mux.HandleFunc("GET /admin/api/principals", h.handlePrincipals)
@@ -639,6 +650,44 @@ func (h *Handler) handleTaskRetry(w http.ResponseWriter, r *http.Request) {
 		"source_ip": remoteIP(r), "task_id": id,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "task_id": id})
+}
+
+// handleTaskReconcile 对待核对任务查询 WordPress 真实状态（不重新执行）。
+func (h *Handler) handleTaskReconcile(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	if h.reconcile == nil {
+		writeError(w, http.StatusServiceUnavailable, "NOT_ENABLED", "核对功能未启用")
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "任务 ID 不合法")
+		return
+	}
+	result, err := h.reconcile(r.Context(), id)
+	if err != nil {
+		switch {
+		case errors.Is(err, store.ErrTaskNotFound):
+			writeError(w, http.StatusNotFound, "TASK_NOT_FOUND", "任务不存在")
+		case errors.Is(err, store.ErrTaskNotRetryable):
+			writeError(w, http.StatusConflict, "TASK_NOT_RECONCILABLE", "该任务不处于待核对状态")
+		default:
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "核对任务失败")
+		}
+		return
+	}
+	h.auditMetadata(r.Context(), "task.reconciled", nil, map[string]any{
+		"source_ip": remoteIP(r), "task_id": id, "outcome": result.Outcome,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "task_id": id, "outcome": result.Outcome, "detail": result.Detail,
+	})
 }
 
 // handleAudit 返回最近审计记录（只读）。

@@ -40,6 +40,18 @@ QUEUED → RUNNING → SUCCEEDED；可恢复错误进入 RETRY_WAIT 后重新排
 
 数据库幂等不能自动保证远端 WordPress 操作恰好执行一次。Relay 为写操作生成稳定幂等键；插件 API 尽可能记录幂等结果。远端超时且无法判断是否成功时，先查询目标状态或幂等记录，不盲目重发。不支持幂等的操作应标记结果不确定并提示人工核查。
 
+## 待核对（NEEDS_RECONCILIATION）
+
+进入该状态表示「外部操作是否已发生未知」（例如 WordPress 已创建文章但响应丢失）。处理规则：
+
+1. **禁止直接重试**：`POST /admin/api/tasks/{id}/retry` 对 `needs_reconciliation` 返回 409；存储层 `RetryTask` 只接受 `failed`/`cancelled`。
+2. **先核对**：`POST /admin/api/tasks/{id}/reconcile` 查询 WordPress 真实状态，给出三态：
+   - `succeeded`：已确认完成 → 任务标成功；
+   - `not_occurred`：确认没有副作用 → 任务标失败（之后可安全重试）；
+   - `unknown`：无法判断 → 保持待核对，记录原因。
+3. 支持核对的动作：`post.publish`、`post.trash`、`post.update`、`comment.approve/spam/trash`；其余动作返回 `unknown`，需人工确认。
+4. 管理台任务页：待核对行只显示「核对」按钮，不显示「重试」。
+
 ## 重试
 
 只重试网络超时、限流和临时 5xx。认证失败、权限拒绝和参数错误不自动重试。采用指数退避与随机抖动，设置最大次数并遵守 Retry-After。

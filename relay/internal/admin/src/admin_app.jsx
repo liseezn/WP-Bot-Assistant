@@ -341,6 +341,7 @@
                     <thead><tr><th>ID</th><th>站点</th><th>动作</th><th>状态</th><th>错误码</th><th style={{ textAlign: 'right' }}>操作</th></tr></thead>
                     <tbody>
                       {failedTasks.slice(0, 5).map(function (t) {
+                        var needsReconcile = t.status === 'needs_reconciliation';
                         return (
                           <tr key={t.id}>
                             <td className="mono">#{t.id}</td>
@@ -350,9 +351,15 @@
                             <td className="mono">{t.last_error_code || '-'}</td>
                             <td>
                               <div className="cell-actions">
-                                <button className="btn btn-ghost" onClick={function () { props.retryTask(t.id); }}>
-                                  <Icon name="RotateCw" size={13} /> 重试
-                                </button>
+                                {needsReconcile ? (
+                                  <button className="btn btn-ghost" onClick={function () { props.reconcileTask(t.id); }}>
+                                    <Icon name="SearchCheck" size={13} /> 核对
+                                  </button>
+                                ) : (
+                                  <button className="btn btn-ghost" onClick={function () { props.retryTask(t.id); }}>
+                                    <Icon name="RotateCw" size={13} /> 重试
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -928,7 +935,8 @@
               </thead>
               <tbody>
                 {filtered.map(function (t) {
-                  var retryable = ['failed', 'cancelled', 'needs_reconciliation'].indexOf(t.status) >= 0;
+                  var retryable = ['failed', 'cancelled'].indexOf(t.status) >= 0;
+                  var reconcilable = t.status === 'needs_reconciliation';
                   return (
                     <tr key={t.id}>
                       <td className="mono">#{t.id}</td>
@@ -944,7 +952,14 @@
                             <button className="btn btn-ghost" onClick={function () { props.retryTask(t.id); }}>
                               <Icon name="RotateCw" size={13} /> 重试
                             </button>
-                          ) : <span className="mono">—</span>}
+                          ) : null}
+                          {reconcilable ? (
+                            <button className="btn btn-ghost" onClick={function () { props.reconcileTask(t.id); }}
+                              title="查询 WordPress 真实状态，不会重新执行">
+                              <Icon name="SearchCheck" size={13} /> 核对
+                            </button>
+                          ) : null}
+                          {!retryable && !reconcilable ? <span className="mono">—</span> : null}
                         </div>
                       </td>
                     </tr>
@@ -1564,6 +1579,15 @@
       } catch (e) { notify('重试失败：' + e.message, 'bad'); }
     }
 
+    async function reconcileTask(id) {
+      try {
+        var result = await api('/admin/api/tasks/' + id + '/reconcile', {});
+        var label = { succeeded: '已确认完成', not_occurred: '确认未执行（可重试）', unknown: '仍无法判断' }[result.outcome] || result.outcome;
+        notify('任务 #' + id + ' 核对结果：' + label + (result.detail ? '（' + result.detail + '）' : ''));
+        setRefreshKey(function (k) { return k + 1; });
+      } catch (e) { notify('核对失败：' + e.message, 'bad'); }
+    }
+
     async function logout() {
       try { await api('/admin/api/logout', {}); } catch (e) { /* 忽略 */ }
       CSRF = '';
@@ -1590,7 +1614,7 @@
     }
 
     var meta = PAGE_META[page] || PAGE_META.overview;
-    var props = { session: session, notify: notify, navigate: setPage, retryTask: retryTask };
+    var props = { session: session, notify: notify, navigate: setPage, retryTask: retryTask, reconcileTask: reconcileTask };
 
     var body = null;
     if (page === 'overview') body = <OverviewPage {...props} />;

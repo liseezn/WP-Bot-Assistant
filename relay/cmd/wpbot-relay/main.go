@@ -76,7 +76,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "0.0.54"
+	version   = "0.0.55"
 	commit    = ""
 	buildTime = ""
 )
@@ -419,6 +419,10 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		IlinkCredentialRef: ilinkCredentialFile,
 		IlinkSDK:           cfg.IlinkSDK,
 		IlinkController:    supervisor,
+		Reconcile: func(ctx context.Context, taskID int64) (admin.ReconcileResult, error) {
+			result, reconcileErr := relay.ReconcileTask(ctx, st, cipher, *cfg, logger, nil, taskID)
+			return admin.ReconcileResult{Outcome: string(result.Outcome), Detail: result.Detail}, reconcileErr
+		},
 		SiteCheck: func(ctx context.Context, siteID int64) (admin.SiteCheckResult, error) {
 			site, siteErr := st.GetSite(ctx, siteID)
 			if siteErr != nil {
