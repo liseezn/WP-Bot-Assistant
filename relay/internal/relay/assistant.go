@@ -538,7 +538,7 @@ func (p *Processor) executeTool(
 			"site_id", site.ID,
 			"tool_name", def.Name,
 			"error_code", code,
-			"error", err,
+			"error", err.Error(),
 		)
 		p.auditToolEvent(ctx, &principal.UserID, &site.ID, requestID, "tool.failed", store.AuditResultFailure,
 			&code, nil, nil, fmt.Sprintf(`{"tool":%q,"args_sha256":%q}`, def.Name, argsHash))

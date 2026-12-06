@@ -893,6 +893,22 @@ final class Posts_Controller extends Rest_Controller {
 	 */
 	public function update_post( $request ) {
 		$context = Request_Context::from_request( $request );
+		try {
+			return $this->update_post_body( $request, $context );
+		} catch ( \Throwable $e ) {
+			// 任何未预期异常都转成可诊断的 JSON，而不是 WP 的裸 500 页面。
+			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'exception' => $e->getMessage() ) );
+		}
+	}
+
+	/**
+	 * update_post 的主体（异常统一由 update_post 捕获）。
+	 *
+	 * @param \WP_REST_Request $request REST request.
+	 * @param Request_Context   $context Request context.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	private function update_post_body( $request, $context ) {
 
 		$post_id = $this->request_post_id( $request );
 		if ( null === $post_id || $post_id < 1 ) {

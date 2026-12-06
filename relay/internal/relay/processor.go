@@ -429,7 +429,7 @@ func (p *Processor) internalError(requestID, stage string, err error) Reply {
 		"event", "internal.error",
 		"request_id", requestID,
 		"stage", stage,
-		"error", err,
+		"error", err.Error(),
 	)
 	return p.fail(requestID, "INTERNAL_ERROR", friendlyError("INTERNAL_ERROR"))
 }
@@ -474,7 +474,7 @@ func (p *Processor) audit(ctx context.Context, in store.AuditInput) {
 	if err := p.store.AppendAudit(ctx, in); err != nil {
 		p.logger.Error("audit write failed",
 			"event", "audit.write_failed",
-			"error", err,
+			"error", err.Error(),
 			"event_type", in.EventType,
 		)
 	}

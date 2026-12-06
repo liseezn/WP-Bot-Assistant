@@ -26,7 +26,7 @@ func (p *Processor) handleMediaList(ctx context.Context, page int, mediaType str
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 2*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
 	defer cancel()
-	list, err := client.ListMedia(callCtx, page, 10, mediaType)
+	list, err := client.ListMedia(callCtx, page, 5, mediaType)
 	if err != nil {
 		code := errorCodeOf(err, "SITE_UNREACHABLE")
 		return p.fail(requestID, code, friendlyError(code))
