@@ -90,6 +90,15 @@ docker compose exec relay /app/wpbot-relay site grant --site-id 1 --user-id 1 --
 4. 单文件上限：图片 10 MiB、其它 32 MiB；
 5. 文件消息若返回「暂不支持」，说明该类型不在白名单（图片/音频/视频/PDF/ZIP/文本）。
 
+## 7.1 语音上传后无法播放 / 链接被截断
+
+- **语音播放不了**：微信语音多为 SILK/AMR，浏览器不支持。配置 `AUDIO_CONVERT_CMD`（见[配置参考](config-reference.md)）把音频转 MP3 再上传；未配置时回复会注明「原始格式，网页可能无法直接播放」。
+- **链接被截断**：Relay 分段时会在 URL 边界处换段，不再从链接中间切开；若仍出现，请把该条回复发出来。
+
+## 7.2 `rest_no_route`（404）
+
+插件重装后随机路径前缀会变化，Relay 仍用旧前缀 → 404。处理：管理台重新配对站点（配对码），或把插件设置页的 `route_secret` 更新到 Relay。
+
 ## 8. 管理台白屏或功能缺失
 
 | 现象 | 原因 | 处理 |

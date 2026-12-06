@@ -123,16 +123,68 @@ func splitSegments(text string) []string {
 	return segments
 }
 
+// chunkRunes 按 size 切分文本，但尽量不在 URL 中间断开（链接被截断就无法点击）。
 func chunkRunes(text []rune, size int) []string {
+	if size <= 0 {
+		size = maxSegmentRunes
+	}
 	var out []string
-	for start := 0; start < len(text); start += size {
+	for start := 0; start < len(text); {
 		end := start + size
 		if end > len(text) {
 			end = len(text)
 		}
-		out = append(out, string(text[start:end]))
+		cut := end
+		if end < len(text) {
+			if nl := lastIndexRune(text, start, end, '\n'); nl > start {
+				cut = nl + 1
+			} else if sp := lastIndexRune(text, start, end, ' '); sp > start {
+				cut = sp + 1
+			}
+			if urlStart := lastURLStart(text, start, end); urlStart > start && urlStart < cut {
+				cut = urlStart
+			}
+		}
+		if cut <= start {
+			cut = end
+		}
+		out = append(out, string(text[start:cut]))
+		start = cut
 	}
 	return out
+}
+
+// lastURLStart 返回 [start,end) 内、跨过 end 的 URL 起点（没有则 -1）。
+func lastURLStart(text []rune, start, end int) int {
+	best := -1
+	for i := start; i+5 <= end && i+5 <= len(text); i++ {
+		if string(text[i:i+5]) != "https" {
+			continue
+		}
+		if i > 0 && text[i-1] != ' ' && text[i-1] != '\n' && text[i-1] != '（' && text[i-1] != '：' {
+			continue
+		}
+		j := i
+		for j < len(text) && text[j] != ' ' && text[j] != '\n' {
+			j++
+		}
+		if j > end {
+			best = i
+		}
+	}
+	return best
+}
+
+func lastIndexRune(text []rune, start, end int, target rune) int {
+	if end > len(text) {
+		end = len(text)
+	}
+	for i := end - 1; i > start; i-- {
+		if text[i] == target {
+			return i
+		}
+	}
+	return -1
 }
 
 func truncateRunes(text string, max int) string {
