@@ -55,6 +55,83 @@ final class Media_Controller extends Rest_Controller {
 	 */
 	public function register_routes() {
 		$this->register_route( '/media', 'POST', array( $this, 'upload_media' ), array( $this, 'permission_upload_files' ) );
+		$this->register_route( '/media', 'GET', array( $this, 'list_media' ), array( $this, 'permission_upload_files' ) );
+	}
+
+	/**
+	 * Handle GET /media?page=1&per_page=10&type=image|audio|video|file|all.
+	 *
+	 * @param \WP_REST_Request $request REST request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function list_media( $request ) {
+		$context = Request_Context::from_request( $request );
+
+		$page = (int) ( $request->get_param( 'page' ) ? $request->get_param( 'page' ) : 1 );
+		if ( $page < 1 ) {
+			$page = 1;
+		}
+		$per_page = (int) ( $request->get_param( 'per_page' ) ? $request->get_param( 'per_page' ) : 10 );
+		if ( $per_page < 1 || $per_page > 50 ) {
+			return $this->invalid_param( $context, 'per_page', 50 );
+		}
+		$type = (string) ( $request->get_param( 'type' ) ? $request->get_param( 'type' ) : 'all' );
+		$mime_prefixes = array(
+			'image' => 'image/',
+			'audio' => 'audio/',
+			'video' => 'video/',
+		);
+		if ( 'all' !== $type && 'file' !== $type && ! isset( $mime_prefixes[ $type ] ) ) {
+			return $this->invalid_param( $context, 'type' );
+		}
+
+		$args = array(
+			'post_type'      => 'attachment',
+			'post_status'    => array( 'inherit', 'publish' ),
+			'posts_per_page' => $per_page,
+			'paged'          => $page,
+			'orderby'        => 'date',
+			'order'          => 'DESC',
+		);
+		if ( isset( $mime_prefixes[ $type ] ) ) {
+			$args['post_mime_type'] = $mime_prefixes[ $type ];
+		}
+
+		$query = new \WP_Query( $args );
+		$items = array();
+		foreach ( (array) $query->posts as $post ) {
+			if ( ! is_object( $post ) || ! isset( $post->ID ) ) {
+				continue;
+			}
+			$mime = isset( $post->post_mime_type ) ? (string) $post->post_mime_type : '';
+			if ( 'all' !== $type ) {
+				$matched = false;
+				if ( isset( $mime_prefixes[ $type ] ) ) {
+					$matched = 0 === strpos( $mime, $mime_prefixes[ $type ] );
+				} else {
+					// file：排除图片/音频/视频。
+					$matched = 0 !== strpos( $mime, 'image/' ) && 0 !== strpos( $mime, 'audio/' ) && 0 !== strpos( $mime, 'video/' );
+				}
+				if ( ! $matched ) {
+					continue;
+				}
+			}
+			$items[] = array(
+				'id'    => (int) $post->ID,
+				'title' => isset( $post->post_title ) ? (string) $post->post_title : '',
+				'url'   => function_exists( 'wp_get_attachment_url' ) ? (string) \wp_get_attachment_url( (int) $post->ID ) : '',
+				'mime'  => $mime,
+				'date'  => isset( $post->post_date ) ? (string) $post->post_date : '',
+			);
+		}
+
+		return $this->success( $context, array(
+			'items'    => $items,
+			'page'     => $page,
+			'per_page' => $per_page,
+			'total'    => (int) $query->found_posts,
+			'type'     => $type,
+		) );
 	}
 
 	/**

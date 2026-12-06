@@ -46,7 +46,7 @@ final class Posts_Controller extends Rest_Controller {
 	 *
 	 * @var string[]
 	 */
-	private const CREATE_FIELDS = array( 'type', 'title', 'content', 'excerpt', 'slug', 'status', 'content_format', 'categories', 'tags' );
+	private const CREATE_FIELDS = array( 'type', 'title', 'content', 'excerpt', 'slug', 'status', 'content_format', 'categories', 'tags', 'source' );
 
 	/**
 	 * Fields accepted by POST /posts/{id}/publish.
@@ -396,6 +396,10 @@ final class Posts_Controller extends Rest_Controller {
 		}
 		if ( ! empty( $validated['tags'] ) ) {
 			\wp_set_object_terms( $post_id, $validated['tags'], 'post_tag', false );
+		}
+		// 来源标记：微信 Bot 创建的说说在「日期/阅读量」区域显示，而不是塞进正文。
+		if ( isset( $payload['source'] ) && 'wechat' === (string) $payload['source'] && function_exists( 'update_post_meta' ) ) {
+			\update_post_meta( $post_id, '_wpbot_attribution', '来自微信BOT' );
 		}
 
 		$post = \get_post( $post_id );

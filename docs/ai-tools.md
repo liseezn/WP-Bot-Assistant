@@ -1,6 +1,6 @@
 # AI 工具契约
 
-**版本：1.0.0｜文档修订：2026-12-03｜状态：已实现（20 个工具全部接通）**
+**版本：1.0.0｜文档修订：2026-12-03｜状态：已实现（21 个工具全部接通）**
 
 本文定义 Relay 暴露给 AI 的白名单工具、参数 Schema、执行契约与失败映射。AI 只能提出工具调用意图；是否执行、以什么参数执行，由 Relay 服务端决定。端点细节见 [API 参考](api-reference.md)，错误码见 [错误码目录](error-codes.md)。
 
@@ -119,10 +119,11 @@ idempotency_key = base32(sha256(
 | `wp_list_events` | 查看站点最近事件 | R0 | 否 | Reviewer | `read` | 自然幂等 | 本地 | Phase 4 |
 | `get_task_status` | 查询异步任务状态 | R0 | 否 | ReadOnly | — | 自然幂等 | 本地 | Phase 4 |
 | `wp_list_friend_posts` | 博友圈最新文章（See Friends 聚合） | R0 | 否 | ReadOnly | `read` | 自然幂等 | GET /friend-posts | Phase 4 |
+| `wp_list_media` | 媒体库附件列表（图片/音频/视频/文件） | R0 | 否 | Editor | `upload_files` | 自然幂等 | GET /media | Phase 4 |
 
 “Relay 角色下限”只说明某角色**可以**触发该工具；实际是否放行还需 WordPress capability 与站点策略同时满足（[权限模型](permissions.md)）。
 
-**实现状态：**20 个工具全部接通（含 `get_help`、站点列表/切换、站点事件、任务状态、博友圈）。未登记工具不进入系统提示词；模型若强行调用，按未登记工具拒绝（`PERM_TOOL_NOT_ALLOWED`）。
+**实现状态：**21 个工具全部接通（含 `get_help`、站点列表/切换、站点事件、任务状态、博友圈、媒体列表）。未登记工具不进入系统提示词；模型若强行调用，按未登记工具拒绝（`PERM_TOOL_NOT_ALLOWED`）。
 
 **本版实现细节：**
 
@@ -467,23 +468,27 @@ idempotency_key = base32(sha256(
 
 查询内置使用手册（命令、发布/确认、媒体/语音、说说、SEO、绑定、故障）。参数 `topic`（枚举：命令/发布/确认/媒体/语音/SEO/说说/绑定/故障/全部），返回对应章节文本（≤4KB）。
 
-### 4.16 wp_list_friend_posts（R0）
+### 4.16 wp_list_media（R0）
+
+输入 `{ "page": 1, "per_page": 10, "type": "image" }`（`type` 可选 image/audio/video/file/all）。返回附件 `id/title/url/mime/date`，用于「图片列表/附件列表/最近的语音」等问题。
+
+### 4.17 wp_list_friend_posts（R0）
 
 输入 `{ "limit": 10 }`（1–20，默认 10）。返回 See Friends 聚合的友链最新文章（站点、标题、日期、链接），按日期倒序。
 
-### 4.17 get_task_status（R0）
+### 4.18 get_task_status（R0）
 
 输入 `{ "task_id": 7 }`（可选；缺省返回最近 5 条）。返回任务动作、状态（排队中/执行中/已完成/失败/待人工核对）、尝试次数与错误码，用于回答「发布成功了吗」。
 
-### 4.18 wp_list_sites（R0）
+### 4.19 wp_list_sites（R0）
 
 输入 `{}`。返回当前微信身份可操作站点（`#ID 名称 URL 状态`）。
 
-### 4.19 wp_switch_site（R1）
+### 4.20 wp_switch_site（R1）
 
 输入 `{ "site": 2 }`（`site` 为站点 ID）。校验归属后设为默认站点，审计 `site.switched`；不属于该身份时 `PERM_SITE_SCOPE_DENIED`。
 
-### 4.20 wp_list_events（R0）
+### 4.21 wp_list_events（R0）
 
 输入 `{ "site": 2, "limit": 10 }`（`site` 可选，默认当前站点；`limit` 1–20）。返回最近站点事件。
 

@@ -255,6 +255,8 @@ type CreatePostRequest struct {
 	ContentFormat string  `json:"content_format,omitempty"`
 	Categories    []int64 `json:"categories,omitempty"`
 	Tags          []int64 `json:"tags,omitempty"`
+	// Source 是来源标记（"wechat" 时插件把「来自微信BOT」显示在日期/阅读量区域）。
+	Source string `json:"source,omitempty"`
 }
 
 // CreatePost 调用 POST /wp-json/wpbot/v1/posts 创建草稿（docs/api-reference.md 4.5）。

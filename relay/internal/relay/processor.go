@@ -212,6 +212,8 @@ func (p *Processor) process(
 		return p.handleTaskList(ctx, cmd.postID, site, requestID)
 	case cmdFriends:
 		return p.handleFriendPosts(ctx, cmd.page, site, requestID)
+	case cmdMedia:
+		return p.handleMediaList(ctx, cmd.page, "", site, requestID)
 	case cmdUpdatePost:
 		return p.handleUpdatePost(ctx, cmd, site, principal, requestID)
 	case cmdConfirm:

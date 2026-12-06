@@ -133,7 +133,8 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 | POST | `/comments/{id}/spam` | 标记垃圾评论 | `moderate_comments` | 必需 |
 | POST | `/comments/{id}/trash` | 删除（回收）评论 | `moderate_comments` | 必需 |
 | GET | `/events` | 站点事件轮询 | `read` + 事件级 capability | 否 |
-| POST | `/media` | 上传图片附件 | `upload_files` | 必需 |
+| POST | `/media` | 上传媒体附件 | `upload_files` | 必需 |
+| GET | `/media` | 列出媒体库附件 | `upload_files` | 否 |
 | POST | `/posts/{id}/seo` | 写入 Yoast SEO 字段 | `edit_post` | 否 |
 | GET | `/friend-posts` | 博友圈（See Friends 友链 RSS 聚合）最新文章 | `read` | 否 |
 
@@ -599,7 +600,20 @@ Relay 用 `url` 与 `https` 做站点身份校验（防止 Application Password 
 
 **响应 200**：`{ "id": 66, "seo_title": "...", "seo_description": "...", "focus_keyword": "..." }`
 
-### 4.18 GET /friend-posts
+### 4.18 GET /media
+
+列出媒体库附件（分页 + 类型过滤）。
+
+**查询参数**：`page`（默认 1）、`per_page`（1–50，默认 10）、`type`（`image`/`audio`/`video`/`file`/`all`，默认 `all`）。
+
+**响应 200**
+
+```json
+{ "items": [ { "id": 9, "title": "封面图", "url": "https://a/x.png", "mime": "image/png", "date": "2026-12-06 10:00:00" } ],
+  "page": 1, "per_page": 10, "total": 1, "type": "image" }
+```
+
+### 4.19 GET /friend-posts
 
 读取 See Friends 插件聚合的友链最新文章（`_fabb_rss_posts`）。
 

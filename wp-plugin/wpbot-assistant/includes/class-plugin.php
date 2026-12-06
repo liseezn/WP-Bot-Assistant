@@ -76,6 +76,9 @@ final class Plugin {
 		self::$booted = true;
 
 		add_action( 'rest_api_init', array( self::instance(), 'register_routes' ) );
+		// 微信 Bot 创建的说说：把「来自微信BOT」显示在日期旁边（时间/阅读量区域）。
+		add_filter( 'get_the_date', array( self::class, 'filter_attribution_date' ), 10, 3 );
+		add_filter( 'get_the_time', array( self::class, 'filter_attribution_date' ), 10, 3 );
 		Admin_Settings::ensure_route_secret();
 		add_filter( 'rest_post_dispatch', array( Rest\Rest_Controller::class, 'finalize_response' ), 10, 3 );
 		Admin_Settings::boot();
