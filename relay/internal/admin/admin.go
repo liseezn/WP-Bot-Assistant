@@ -192,7 +192,12 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/api/ai/test", h.handleAITest)
 	staticRoot, err := fs.Sub(staticFS, "static")
 	if err == nil {
-		mux.Handle("GET /admin/static/", http.StripPrefix("/admin/static/", http.FileServer(http.FS(staticRoot))))
+		staticHandler := http.StripPrefix("/admin/static/", http.FileServer(http.FS(staticRoot)))
+		mux.HandleFunc("GET /admin/static/", func(w http.ResponseWriter, r *http.Request) {
+			// 静态资源随二进制更新：禁止长缓存，避免升级后仍跑旧前端（白屏/缺新功能）。
+			w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+			staticHandler.ServeHTTP(w, r)
+		})
 	}
 	return mux
 }

@@ -3,7 +3,7 @@ Contributors: liseezn
 Tags: rest-api, application-passwords, automation, bot, drafts
 Requires at least: 6.5
 Requires PHP: 8.1
-Stable tag: 0.8.5
+Stable tag: 0.8.6
 
 Controlled WordPress REST API (wpbot/v1) used by the WP Bot Assistant Relay.
 
@@ -83,6 +83,10 @@ Phase 1 is single-site focused. Multisite sites can activate it per site, but
 network-wide behaviour has not been validated.
 
 == Changelog ==
+
+= 0.8.6 =
+* 新增 GET /media：媒体库附件列表（分页 + 类型过滤）。
+* POST /posts 支持 `source`：微信 Bot 发布的说说把「来自微信BOT」显示在日期/阅读量区域（`get_the_date` 过滤），不再写进正文。
 
 = 0.8.5 =
 * 修复：upload_mimes 过滤器改到上传时注册，避免插件启动阶段挂全局过滤器导致站点 500。

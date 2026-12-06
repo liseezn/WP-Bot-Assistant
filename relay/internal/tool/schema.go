@@ -276,6 +276,17 @@ func decodeObject(raw json.RawMessage) (map[string]any, error) {
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return map[string]any{}, nil
 	}
+	// 模型偶尔把参数序列化成字符串（"{\"title\":\"x\"}"），先解包再解析。
+	if len(trimmed) > 1 && trimmed[0] == '"' {
+		var inner string
+		if err := json.Unmarshal(trimmed, &inner); err == nil {
+			trimmed = bytes.TrimSpace([]byte(inner))
+			if len(trimmed) == 0 {
+				return map[string]any{}, nil
+			}
+		}
+	}
+
 	decoder := json.NewDecoder(bytes.NewReader(trimmed))
 	decoder.UseNumber()
 	var decoded map[string]any

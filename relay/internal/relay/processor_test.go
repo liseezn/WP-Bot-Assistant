@@ -71,6 +71,9 @@ type fakeWP struct {
 	post      wpclient.Post
 	postErr   error
 
+	mediaItems   []wpclient.MediaItem
+	mediaListErr error
+
 	friendPosts    []wpclient.FriendPost
 	friendPostsErr error
 
@@ -190,6 +193,14 @@ func (f *fakeWP) ModerateComment(
 	f.lastModerateAction = action
 	f.lastIdeaKey = idempotencyKey
 	return f.moderate, f.moderateErr
+}
+
+func (f *fakeWP) ListMedia(_ context.Context, page, perPage int, mediaType string) (wpclient.MediaList, error) {
+	f.calls++
+	if f.mediaListErr != nil {
+		return wpclient.MediaList{}, f.mediaListErr
+	}
+	return wpclient.MediaList{Items: f.mediaItems, Page: page, PerPage: perPage, Total: len(f.mediaItems)}, nil
 }
 
 func (f *fakeWP) FriendPosts(_ context.Context, limit int) ([]wpclient.FriendPost, error) {

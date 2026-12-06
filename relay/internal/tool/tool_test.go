@@ -9,8 +9,8 @@ import (
 func TestDefaultRegistryContract(t *testing.T) {
 	registry := Default()
 	all := registry.All()
-	if len(all) != 20 {
-		t.Fatalf("tools = %d, want 20", len(all))
+	if len(all) != 21 {
+		t.Fatalf("tools = %d, want 21", len(all))
 	}
 	wantNames := []string{
 		ToolGetSite, ToolGetCapability, ToolListPosts, ToolGetPost, ToolCreateDraft,
@@ -42,7 +42,7 @@ func TestDefaultRegistryContract(t *testing.T) {
 		t.Fatal("wp_update_post is R1: confirmation depends on target status, not the registry")
 	}
 
-	// 提示词列出的正是可调用工具（当前 20 个全部接通）。
+	// 提示词列出的正是可调用工具（当前 21 个全部接通）。
 	prompt := registry.Prompt()
 	for _, name := range wantNames {
 		if !strings.Contains(prompt, name) {
@@ -201,5 +201,19 @@ func TestParseArgumentsEmptyObjectForms(t *testing.T) {
 		if args.Len() != 0 {
 			t.Fatalf("args = %+v, want empty", args)
 		}
+	}
+}
+
+func TestParseArgumentsAcceptsJSONString(t *testing.T) {
+	def, ok := Default().Get(ToolCreateDraft)
+	if !ok {
+		t.Fatal("wp_create_draft not registered")
+	}
+	args, err := def.ParseArguments([]byte(`"{\"title\":\"标题\",\"content\":\"正文\"}"`))
+	if err != nil {
+		t.Fatalf("ParseArguments string-encoded: %v", err)
+	}
+	if args.String("title") != "标题" {
+		t.Fatalf("title = %q", args.String("title"))
 	}
 }

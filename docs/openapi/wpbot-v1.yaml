@@ -602,6 +602,25 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '501': { $ref: '#/components/responses/BadRequest' }
   /media:
+    get:
+      tags: [媒体]
+      operationId: listMedia
+      summary: 列出媒体库附件
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: per_page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+        - name: type
+          in: query
+          schema: { type: string, enum: [image, audio, video, file, all], default: all }
+      responses:
+        '200': { description: 附件列表 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     post:
       tags: [媒体]
       operationId: uploadMedia

@@ -64,6 +64,7 @@ const (
 	ToolListEvents      = "wp_list_events"
 	ToolGetTask         = "get_task_status"
 	ToolListFriendPosts = "wp_list_friend_posts"
+	ToolListMedia       = "wp_list_media"
 )
 
 // Definition 是一个工具的完整契约。
@@ -423,6 +424,20 @@ func Default() *Registry {
 			Available: true,
 			Schema: Schema{Fields: []Field{
 				{Name: "content", Kind: KindString, Required: true, MinLength: 1, MaxLength: 2000},
+				{Name: "image", Kind: KindString, MaxLength: 1000},
+			}},
+		},
+		Definition{
+			Name:      ToolListMedia,
+			Summary:   "列出媒体库附件（图片/音频/视频/文件）",
+			Risk:      RiskReadOnly,
+			MinRole:   "editor",
+			Endpoint:  "GET /media",
+			Available: true,
+			Schema: Schema{Fields: []Field{
+				{Name: "page", Kind: KindInteger, Minimum: 1, Maximum: 100, Default: int64(1), HasDefault: true},
+				{Name: "per_page", Kind: KindInteger, Minimum: 1, Maximum: 50, Default: int64(10), HasDefault: true},
+				{Name: "type", Kind: KindString, Enum: []string{"image", "audio", "video", "file", "all"}, Default: "all", HasDefault: true},
 			}},
 		},
 	)

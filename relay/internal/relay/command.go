@@ -35,6 +35,7 @@ const (
 	cmdSEO
 	cmdTask
 	cmdFriends
+	cmdMedia
 	cmdComments
 	cmdComment
 	cmdApprove
@@ -106,6 +107,18 @@ func parseCommand(text string) command {
 			count, err := strconv.Atoi(rest)
 			if err == nil && count > 0 {
 				return command{kind: cmdFriends, page: count}
+			}
+		}
+	}
+	for _, prefix := range []string{"媒体", "附件", "media"} {
+		if lower == prefix {
+			return command{kind: cmdMedia, page: 1}
+		}
+		if strings.HasPrefix(lower, prefix+" ") {
+			rest := strings.TrimSpace(normalized[len(prefix)+1:])
+			page, err := strconv.Atoi(rest)
+			if err == nil && page > 0 {
+				return command{kind: cmdMedia, page: page}
 			}
 		}
 	}

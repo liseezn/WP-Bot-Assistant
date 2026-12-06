@@ -69,6 +69,7 @@ func (p *Processor) handleNaturalLanguage(
 		"request_id", requestID,
 		"site_id", site.ID,
 		"text_length", len([]rune(userText)),
+		"quote_length", len([]rune(in.Quote)),
 		"attempt", 1,
 	)
 
@@ -395,6 +396,23 @@ func (p *Processor) executeTool(
 		}
 		body = renderFriendPosts(site.Name, posts)
 
+	case tool.ToolListMedia:
+		page := args.Int("page")
+		perPage := args.Int("per_page")
+		mediaType := args.String("type")
+		if page <= 0 {
+			page = 1
+		}
+		if perPage <= 0 || perPage > 50 {
+			perPage = 10
+		}
+		list, listErr := client.ListMedia(callCtx, int(page), int(perPage), mediaType)
+		if listErr != nil {
+			code = errorCodeOf(listErr, "SITE_UNREACHABLE")
+			break
+		}
+		body = renderMediaList(site.Name, list, int(page))
+
 	case tool.ToolGetTask:
 		taskID := args.Int("task_id")
 		if taskID > 0 {
@@ -479,9 +497,11 @@ func (p *Processor) executeTool(
 
 	case tool.ToolCreateShuoshuo:
 		var post wpclient.Post
+		content := shuoshuoContent(args.String("content"), args.String("image"))
 		post, err = client.CreatePost(callCtx, wpclient.CreatePostRequest{
 			Type:    "shuoshuo",
-			Content: withWeChatBotAttribution(args.String("content")),
+			Content: content,
+			Source:  "wechat",
 			Status:  "draft",
 		}, toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID))
 		if err != nil {

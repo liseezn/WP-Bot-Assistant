@@ -13,7 +13,21 @@ import (
 // wechatBotAttribution 是经微信 Bot 发布的说说所带的来源标记（追加到正文末尾）。
 const wechatBotAttribution = "\n\n来自微信BOT"
 
-// withWeChatBotAttribution 在说说正文末尾追加来源标记（已存在则不重复）。
+// shuoshuoContent 把可选的图片地址拼进说说正文（Argon 说说支持 HTML）。
+func shuoshuoContent(text, image string) string {
+	content := strings.TrimSpace(text)
+	image = strings.TrimSpace(image)
+	if image == "" {
+		return content
+	}
+	figure := `<figure class="wp-block-image"><img src="` + image + `" alt=""/></figure>`
+	if content == "" {
+		return figure
+	}
+	return content + "\n" + figure
+}
+
+// withWeChatBotAttribution 保留给历史调用（新路径改用 source 标记，不再写正文）。
 func withWeChatBotAttribution(content string) string {
 	if strings.Contains(content, "来自微信BOT") {
 		return content
@@ -51,7 +65,8 @@ func (p *Processor) handleShuoshuo(
 	defer cancel()
 	post, err := client.CreatePost(writeCtx, wpclient.CreatePostRequest{
 		Type:    "shuoshuo",
-		Content: withWeChatBotAttribution(content),
+		Content: content,
+		Source:  "wechat",
 	}, "shuoshuo-"+requestID)
 	if err != nil {
 		code := errorCodeOf(err, "SITE_UNREACHABLE")

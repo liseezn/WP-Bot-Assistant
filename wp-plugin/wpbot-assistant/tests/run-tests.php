@@ -1163,7 +1163,7 @@ wpbot_test(
 		WPBot\Assistant\Plugin::instance()->register_routes();
 
 		$state = &wpbot_test_state();
-		wpbot_assert_same( 18, count( $state['routes'] ), 'eighteen routes registered' );
+		wpbot_assert_same( 19, count( $state['routes'] ), 'nineteen routes registered' );
 
 		$paths = array();
 		foreach ( $state['routes'] as $route ) {
@@ -1190,6 +1190,7 @@ wpbot_test(
 			'/comments/(?P<id>\d+)/trash POST',
 			'/events GET',
 			'/media POST',
+			'/media GET',
 			'/friend-posts GET',
 		);
 
@@ -2946,6 +2947,33 @@ wpbot_test(
 			$names[] = get_class( $controller );
 		}
 		wpbot_assert_same( true, in_array( 'WPBot\\Assistant\\Rest\\Friends_Controller', $names, true ), 'friends controller present' );
+	}
+);
+
+wpbot_test(
+	'T70 GET /media lists attachments with type filter',
+	static function () {
+		wpbot_test_set_user( wpbot_test_author_caps() );
+		$state = &wpbot_test_state();
+		$image = wpbot_test_add_post( array( 'post_type' => 'attachment', 'post_status' => 'inherit', 'post_title' => '图片一' ) );
+		$state['posts'][ $image ]->post_mime_type = 'image/png';
+		$state['posts'][ $image ]->post_date      = '2026-12-06 10:00:00';
+		$audio = wpbot_test_add_post( array( 'post_type' => 'attachment', 'post_status' => 'inherit', 'post_title' => '语音一' ) );
+		$state['posts'][ $audio ]->post_mime_type = 'audio/silk';
+		$state['posts'][ $audio ]->post_date      = '2026-12-06 11:00:00';
+
+		$request = wpbot_request( 'GET', wpbot_ns() . 'media', array( 'page' => 1, 'per_page' => 10, 'type' => 'image' ) );
+		$result  = wpbot_dispatch( new Media_Controller(), 'permission_upload_files', 'list_media', $request );
+		list( , $body ) = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( 1, count( $body['items'] ), 'image items' );
+		wpbot_assert_same( 'image/png', $body['items'][0]['mime'], 'image mime' );
+		wpbot_assert_same( '图片一', $body['items'][0]['title'], 'image title' );
+
+		$audio_request = wpbot_request( 'GET', wpbot_ns() . 'media', array( 'page' => 1, 'per_page' => 10, 'type' => 'audio' ) );
+		$audio_result  = wpbot_dispatch( new Media_Controller(), 'permission_upload_files', 'list_media', $audio_request );
+		list( , $audio_body ) = wpbot_assert_success( $audio_result, $audio_request, 200 );
+		wpbot_assert_same( 1, count( $audio_body['items'] ), 'audio items' );
+		wpbot_assert_same( 'audio/silk', $audio_body['items'][0]['mime'], 'audio mime' );
 	}
 );
 
