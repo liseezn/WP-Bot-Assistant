@@ -2,6 +2,10 @@
 
 **版本：1.0.0｜文档修订：2026-11-29｜状态：设计基线**
 
+## 删除已失效站点（强制清理）
+
+站点（WordPress）不可用时，历史任务/确认记录会阻止删除（`SITE_IN_USE`）。管理台「站点 → 删除」会提示「强制删除并清理」，对应 `DELETE /admin/api/sites/{id}?force=1`：在同一事务里删除该站点的 tasks、confirmations，站点本身删除后成员与事件由外键 CASCADE 清理。已完成（`succeeded`）的任务同样会被清理。
+
 ## V1.0 方案
 
 初期使用 SQLite 任务表和单进程 Worker，不引入 Redis 或 Kafka。该方案适合低并发单机部署，不代表支持多实例并发扩展。

@@ -16,8 +16,8 @@
 
 | 工程产物 | 当前状态 |
 |---|---|
-| Go Relay 源码与 `go.mod` | 已创建（config、store 仓储、迁移、wpclient、relay 业务层、AI 编排、工具注册表、Channel Adapter 接口与 Bridge、确认状态机、任务队列与 Worker、评论审核、站点事件轮询、审计、CLI；366 个 Go 顶层测试） |
-| WordPress 插件源码与插件 header | 已创建（15 个端点 + 按用户限流，65 个契约测试；未在真实站点验收） |
+| Go Relay 源码与 `go.mod` | 已创建（config、store 仓储、迁移、wpclient、relay 业务层、AI 编排、工具注册表、Channel Adapter 接口与 Bridge、确认状态机、任务队列与 Worker、评论审核、站点事件轮询、审计、CLI；403 个 Go 顶层测试） |
+| WordPress 插件源码与插件 header | 已创建（19 个端点 + 按用户限流，70 个契约测试；已在真实站点日常使用） |
 | `deploy/` 下 Dockerfile 与 Docker Compose | 已创建（单机 Compose + 健康检查；未在生产环境验收） |
 | `.env.example` | 已创建（纯占位符，未含真实值） |
 | `.gitignore`、`.gitattributes` | 已创建 |
@@ -72,13 +72,13 @@ wp-bot-assistant/
 │   │   ├── wpclient/             # 已创建：wpbot/v1 客户端、错误映射、SSRF 校验与安全拨号
 │   │   ├── channel/              # 已创建：事件契约、Sender、Fake 与 stdio 适配器（真实 iLink 待 Phase 0）
 │   │   ├── ai/                   # 已创建：OpenAI 兼容 Provider 与可编程 Fake
-│   │   ├── tool/                 # 已创建：11 工具注册表与 JSON Schema 子集校验
+│   │   ├── tool/                 # 已创建：21 工具注册表与 JSON Schema 子集校验
 │   │   ├── audit/                # 计划中：审计事件（当前由 store + relay 写入）
 │   │   └── auth/                 # 计划中：身份绑定、站点作用域、角色
 │   ├── migrations/               # 已创建：权威 DDL（0001–0003）+ embed.go
 │   └── testdata/                 # 计划中：合成测试数据
 ├── wp-plugin/
-│   └── wpbot-assistant/          # 已创建（15 个端点 + 按用户限流）
+│   └── wpbot-assistant/          # 已创建（19 个端点 + 按用户限流）
 │       ├── includes/             # 已创建：控制器、错误信封、幂等、请求上下文
 │       ├── tests/                # 已创建：WP 函数桩 + 自写契约测试
 │       ├── readme.txt            # 已创建
@@ -379,7 +379,7 @@ printf '%s\n' '{"event_id":"evt_1","schema_version":"1.0","event_type":"message.
 | 目标 | 命令 | 状态 |
 |---|---|---|
 | 构建 Relay | `cd relay && go build -o bin/wpbot-relay ./cmd/wpbot-relay` | 可运行 |
-| Go 单元测试 | `cd relay && go test ./...` | 可运行（366 个顶层测试） |
+| Go 单元测试 | `cd relay && go test ./...` | 可运行（403 个顶层测试） |
 | Go 格式检查 | `cd relay && test -z "$(gofmt -l .)"` | 可运行（CI 同款） |
 | Go 静态检查 | `cd relay && go vet ./...` | 可运行 |
 | 集成测试 | `cd relay && go test -tags=integration ./...` | 计划中 |

@@ -1,0 +1,118 @@
+# 故障排查手册
+
+**版本：1.0.0｜文档修订：2026-12-06｜状态：已实现（Relay 0.0.47 / 插件 0.8.6）**
+
+按「现象 → 常见原因 → 处理」组织。日志入口：管理台 **日志与诊断**，或 `docker compose logs -f relay`；任务入口：微信发 `任务 [ID]` 或管理台 **任务队列**。
+
+## 1. WordPress 接口返回 500（`internal_server_error`）
+
+**现象**：微信操作失败；日志出现 `wp.request_failed error_code=internal_server_error`；所有 WP 接口（`/site`、`/posts`、`/events`、配对）都失败。
+
+**处理**
+
+1. 看 WordPress `wp-content/debug.log` 最后一条 `PHP Fatal error`，按插件/主题定位；
+2. 临时停用可疑插件（先停用其他插件，再停用 wpbot）验证是不是 WP 侧致命错误；
+3. 若是本插件：确认版本 ≥ 0.8.6（启动阶段不再注册任何新增全局过滤器），必要时重装插件 zip；
+4. 站点已不可用且要重新接入：管理台 **站点 → 删除 → 强制删除并清理**，再走一次配对。
+
+## 2. 站点事件轮询一直失败（`site.events_poll_failed`）
+
+**现象**：日志每 30 分钟一条 `site.events_poll_failed`，带 `error_code` 与 `error`。
+
+**处理**
+
+1. 先确认 `/events` 是否可用：发「事件」看是否返回；
+2. `error_code=internal_server_error` → 按第 1 节处理 WP 致命错误；
+3. `WP_NOT_SUPPORTED` / 404 → 插件版本过旧或路径前缀不一致（管理台重配 `route_secret`）；
+4. 轮询失败不影响收发消息与发布，只影响「待审评论/文章变更」主动通知；
+5. 连续失败会自动退避（1→2→4…分钟，上限 30 分钟），恢复后立即回到正常间隔。
+
+## 3. 删除站点被拒绝（`SITE_IN_USE`）
+
+**现象**：管理台删除站点失败，提示「该站点仍有任务或确认记录」。
+
+**处理**：用「**强制删除并清理**」（`DELETE /admin/api/sites/{id}?force=1`），会清掉该站点的任务（含已完成）、确认记录与事件，然后可重新配对。仅适用于站点已失效、准备重新接入的场景。
+
+## 4. 微信提示「没有关联站点」（`PERM_SITE_SCOPE_DENIED`）
+
+**原因**：当前微信身份不在 `site_memberships` 里（站点重建、误删授权等）。
+
+**处理**（无需重启）：
+
+```bash
+docker compose exec relay /app/wpbot-relay site members --site-id 1
+docker compose exec relay /app/wpbot-relay site grant --site-id 1 --user-id 1 --role owner
+```
+
+## 5. 确认码相关报错
+
+| 错误码 | 含义 | 处理 |
+|---|---|---|
+| `CONFIRM_NOT_FOUND` | 没有待确认操作 | 重新发起操作；确认码一次性，任务执行后即失效 |
+| `CONFIRM_CODE_INVALID` | 确认码不对 | 核对 6 位码；有多个待确认时需带码 |
+| `CONFIRM_EXPIRED` | 超过 TTL（默认 5 分钟） | 重新发起 |
+| `CONFIRM_ALREADY_CONSUMED` | 已执行过 | 不要重复确认 |
+| `CONFIRM_PAYLOAD_MISMATCH` | 参数变了 | 重新发起 |
+
+高频操作可在管理台 **用户** 页开启「自动确认」，此后该类操作直接提交（见 [确认流程](confirmation-flow.md)）。
+
+## 6. AI 回复异常
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 回复里出现 `<||DSML|| ...>` 之类标记 | 模型原生的工具调用格式 | 0.0.42 起已解析并剥离；升级 Relay |
+| `AI_TOOL_CALL_INVALID: arguments must be a JSON object` | 模型把参数输出成字符串 | 0.0.47 起自动解包；升级 Relay |
+| 回复像「说明书」或复述输入 | 模型拿到手册后整段复述 | 0.0.47 起提示只回答要点；仍出现可发「新对话」重开上下文 |
+| `AI_DISABLED` | 未启用 AI 或未配 Provider | 管理台 **运行配置** 填模型并启用 |
+| `AI_INVALID_OUTPUT` | 模型输出既非 JSON 也无法当文本 | 重试；持续出现换模型 |
+| 自然语言总被当成命令执行失败 | 固定命令优先匹配 | 用「帮助」看两字命令；或用更完整的自然语言 |
+
+## 7. 微信语音/图片/文件没有反应
+
+**现象**：发语音或图片后无回复，日志只有 `media message received`。
+
+**处理**
+
+1. 确认插件 ≥ 0.8.4（语音/文件上传媒体库）且站点凭据有效；
+2. 看日志 `media.download_failed`：CDN 下载失败（网络/DNS）时重发；
+3. 语音直接上传不转文字；如需文字，请发文字消息；
+4. 单文件上限：图片 10 MiB、其它 32 MiB；
+5. 文件消息若返回「暂不支持」，说明该类型不在白名单（图片/音频/视频/PDF/ZIP/文本）。
+
+## 8. 管理台白屏或功能缺失
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 登录后白屏 | 旧前端渲染崩溃 | 升级 Relay（0.0.38 起有 ErrorBoundary，出错显示错误而非白屏） |
+| 看不到「自动确认」开关 | 浏览器缓存旧 JS | 静态资源已 `no-cache`；强制刷新一次 |
+| 页面提示渲染出错 | 前端异常 | 把页面上的错误文本发出来，或看浏览器控制台 |
+
+## 9. 发布任务失败
+
+| 错误码 | 含义 | 处理 |
+|---|---|---|
+| `WP_NOT_SUPPORTED` | 文章类型不可见/不可写 | 插件 ≥ 0.8.1；确认类型 `show_in_rest` 或 `public` |
+| `WP_UPSTREAM_ERROR` | WP 钩子抛异常（带 `exception`） | 看日志 `error` 字段；多为主题钩子对空标题/CPT 处理不当 |
+| `WP_INVALID_STATUS_TRANSITION` | 目标状态非法 | 先看文章当前状态 |
+| `CONFIRM_*` | 见第 5 节 | — |
+| `TASK_NOT_FOUND` | 任务 ID 不存在 | 发「任务」看最近任务 |
+
+## 10. 引用回复没有生效
+
+**现象**：长按引用后回复，AI 没用到引用内容。
+
+**排查**
+
+1. 日志 `ai request started` 的 `quote_length` 是否 >0；
+2. `quote_length=0` 表示通道没有下发 `ref_msg`，请把该条上报给维护者；
+3. 引用内容仅用于 AI 上下文，固定命令仍只解析正文。
+
+## 11. 备份与恢复
+
+```bash
+# 备份
+docker compose exec relay /app/wpbot-relay backup --to /backup/wpbot-$(date +%F).db
+# 恢复：停服务 → 替换 wpbot.db → 启动（详见部署指南）
+```
+
+恢复前确认文件完整（SQLite 可用 `PRAGMA integrity_check`），并在测试环境演练。

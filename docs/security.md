@@ -53,7 +53,7 @@ iLink 凭据、WordPress Application Password 和模型 API Key 不得提交到 
 
 | 范围 | 检查点 | 结论 |
 |---|---|---|
-| 插件认证 | 15 个端点均有 `permission_callback`；Application Password 由 WP 核心校验；REST 不使用 Cookie 会话 | 通过 |
+| 插件认证 | 19 个端点均有 `permission_callback`；Application Password 由 WP 核心校验；REST 不使用 Cookie 会话 | 通过 |
 | 插件授权 | 端点级能力 + 对象级 `edit_post`/`delete_post`/`publish` 复核；不可见对象返回 404；`author` 参数越权被拒 | 通过 |
 | 插件输入 | 未知字段拒绝、body 大小限制、控制字符/长度/枚举校验、`wp_kses_post` 过滤正文 | 通过 |
 | 插件 SQL | 仅 idempotency 表使用 `$wpdb`，全部 `prepare`/`$wpdb->insert`；表名来自固定前缀 | 通过 |
