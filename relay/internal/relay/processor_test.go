@@ -71,6 +71,10 @@ type fakeWP struct {
 	post      wpclient.Post
 	postErr   error
 
+	lastAttachID  int64
+	lastAttachReq wpclient.AttachImageRequest
+	attachErr     error
+
 	mediaItems   []wpclient.MediaItem
 	mediaListErr error
 
@@ -193,6 +197,13 @@ func (f *fakeWP) ModerateComment(
 	f.lastModerateAction = action
 	f.lastIdeaKey = idempotencyKey
 	return f.moderate, f.moderateErr
+}
+
+func (f *fakeWP) AttachImage(_ context.Context, id int64, req wpclient.AttachImageRequest, _ string) (wpclient.Post, error) {
+	f.calls++
+	f.lastAttachID = id
+	f.lastAttachReq = req
+	return wpclient.Post{PostSummary: wpclient.PostSummary{ID: id, Title: "插图", Status: "draft"}}, f.attachErr
 }
 
 func (f *fakeWP) ListMedia(_ context.Context, page, perPage int, mediaType string) (wpclient.MediaList, error) {

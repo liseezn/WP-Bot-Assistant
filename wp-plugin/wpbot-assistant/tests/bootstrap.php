@@ -2472,6 +2472,30 @@ function wp_update_attachment_metadata( $id, $meta ) {
 }
 
 /**
+ * @param string $url URL.
+ * @return string
+ */
+function esc_url( $url ) {
+	return preg_replace( '/[^\x20-\x7E]/', '', (string) $url );
+}
+
+/**
+ * @param string $value Value.
+ * @return string
+ */
+function esc_attr( $value ) {
+	return htmlspecialchars( (string) $value, ENT_QUOTES, 'UTF-8' );
+}
+
+/**
+ * @param string $value Value.
+ * @return string
+ */
+function esc_html( $value ) {
+	return htmlspecialchars( (string) $value, ENT_QUOTES, 'UTF-8' );
+}
+
+/**
  * @param int $id Attachment id.
  * @return string
  */

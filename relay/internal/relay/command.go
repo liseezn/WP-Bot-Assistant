@@ -36,6 +36,7 @@ const (
 	cmdTask
 	cmdFriends
 	cmdMedia
+	cmdAttachImage
 	cmdComments
 	cmdComment
 	cmdApprove
@@ -119,6 +120,18 @@ func parseCommand(text string) command {
 			page, err := strconv.Atoi(rest)
 			if err == nil && page > 0 {
 				return command{kind: cmdMedia, page: page}
+			}
+		}
+	}
+	for _, prefix := range []string{"插图", "插图片", "attach"} {
+		if strings.HasPrefix(lower, prefix+" ") {
+			rest := strings.TrimSpace(normalized[len(prefix)+1:])
+			fields := strings.Fields(rest)
+			if len(fields) >= 2 {
+				postID, convErr := strconv.ParseInt(fields[0], 10, 64)
+				if convErr == nil && postID > 0 {
+					return command{kind: cmdAttachImage, postID: postID, content: strings.Join(fields[1:], " ")}
+				}
 			}
 		}
 	}

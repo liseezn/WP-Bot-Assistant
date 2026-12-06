@@ -1163,7 +1163,7 @@ wpbot_test(
 		WPBot\Assistant\Plugin::instance()->register_routes();
 
 		$state = &wpbot_test_state();
-		wpbot_assert_same( 19, count( $state['routes'] ), 'nineteen routes registered' );
+		wpbot_assert_same( 20, count( $state['routes'] ), 'twenty routes registered' );
 
 		$paths = array();
 		foreach ( $state['routes'] as $route ) {
@@ -1183,6 +1183,7 @@ wpbot_test(
 			'/posts/(?P<id>\d+)/publish POST',
 			'/posts/(?P<id>\d+)/trash POST',
 			'/posts/(?P<id>\d+)/seo POST',
+			'/posts/(?P<id>\d+)/image POST',
 			'/comments GET',
 			'/comments/(?P<id>\d+) GET',
 			'/comments/(?P<id>\d+)/approve POST',
@@ -2974,6 +2975,34 @@ wpbot_test(
 		list( , $audio_body ) = wpbot_assert_success( $audio_result, $audio_request, 200 );
 		wpbot_assert_same( 1, count( $audio_body['items'] ), 'audio items' );
 		wpbot_assert_same( 'audio/silk', $audio_body['items'][0]['mime'], 'audio mime' );
+	}
+);
+
+wpbot_test(
+	'T71 POST /posts/{id}/image appends figure by media id or url',
+	static function () {
+		wpbot_test_set_user( wpbot_test_author_caps() );
+		$post_id = wpbot_test_add_post( array( 'post_title' => '带图文章', 'post_content' => '<p>正文</p>' ) );
+		$GLOBALS['wpbot_attachments'][ 1080 ] = array( 'file' => 'photo.png' );
+
+		$request = wpbot_request( 'POST', wpbot_ns() . 'posts/' . $post_id . '/image', array(), array(),
+			array( 'media_id' => 1080, 'alt' => '封面' ) );
+		$request->set_url_params( array( 'id' => (string) $post_id ) );
+		$result = wpbot_dispatch( new Posts_Controller(), 'permission_edit_post', 'attach_image', $request );
+		list( , $body ) = wpbot_assert_success( $result, $request, 200 );
+		wpbot_assert_same( $post_id, $body['id'], 'post id' );
+
+		$state   = &wpbot_test_state();
+		$content = $state['posts'][ $post_id ]->post_content;
+		wpbot_assert_same( true, false !== strpos( $content, 'https://example.com/wp-content/uploads/2026/12/photo.png' ), 'media url in content' );
+		wpbot_assert_same( true, false !== strpos( $content, '封面' ), 'alt in content' );
+
+		$url_request = wpbot_request( 'POST', wpbot_ns() . 'posts/' . $post_id . '/image', array(), array(),
+			array( 'url' => 'https://cdn.example.com/x.jpg' ) );
+		$url_request->set_url_params( array( 'id' => (string) $post_id ) );
+		$url_result = wpbot_dispatch( new Posts_Controller(), 'permission_edit_post', 'attach_image', $url_request );
+		wpbot_assert_success( $url_result, $url_request, 200 );
+		wpbot_assert_same( true, false !== strpos( $state['posts'][ $post_id ]->post_content, 'https://cdn.example.com/x.jpg' ), 'url in content' );
 	}
 );
 
