@@ -65,6 +65,7 @@ const (
 	ToolGetTask         = "get_task_status"
 	ToolListFriendPosts = "wp_list_friend_posts"
 	ToolListMedia       = "wp_list_media"
+	ToolAttachImage     = "wp_attach_image"
 )
 
 // Definition 是一个工具的完整契约。
@@ -425,6 +426,21 @@ func Default() *Registry {
 			Schema: Schema{Fields: []Field{
 				{Name: "content", Kind: KindString, Required: true, MinLength: 1, MaxLength: 2000},
 				{Name: "image", Kind: KindString, MaxLength: 1000},
+			}},
+		},
+		Definition{
+			Name:      ToolAttachImage,
+			Summary:   "把图片插入文章正文（媒体 ID 或图片 URL）",
+			Risk:      RiskLowWrite,
+			MinRole:   "editor",
+			Endpoint:  "POST /posts/{id}/image",
+			Available: true,
+			Schema: Schema{Fields: []Field{
+				{Name: "post_id", Kind: KindInteger, Required: true, Minimum: 1},
+				{Name: "media_id", Kind: KindInteger, Minimum: 1},
+				{Name: "url", Kind: KindString, MaxLength: 1000},
+				{Name: "alt", Kind: KindString, MaxLength: 200},
+				{Name: "caption", Kind: KindString, MaxLength: 200},
 			}},
 		},
 		Definition{

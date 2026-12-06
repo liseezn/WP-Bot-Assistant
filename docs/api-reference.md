@@ -1,6 +1,6 @@
 # WordPress 插件 REST API 参考
 
-**版本：1.3.0｜文档修订：2026-12-06｜状态：已实现（插件 0.8.6，19 个端点）**
+**版本：1.4.0｜文档修订：2026-12-06｜状态：已实现（插件 0.8.7，20 个端点）**
 
 本文是 `wpbot/v1` 的详细契约，与 [OpenAPI 规范](openapi/wpbot-v1.yaml) 一一对应。概览与设计原则见 [WordPress 插件 API 约定](wordpress-api.md)；错误码见 [错误码目录](error-codes.md)。
 
@@ -136,6 +136,7 @@ Authorization: Basic base64(<wp_user>:<application_password>)
 | POST | `/media` | 上传媒体附件 | `upload_files` | 必需 |
 | GET | `/media` | 列出媒体库附件 | `upload_files` | 否 |
 | POST | `/posts/{id}/seo` | 写入 Yoast SEO 字段 | `edit_post` | 否 |
+| POST | `/posts/{id}/image` | 把图片（媒体 ID 或 URL）插入正文 | `edit_post` | 否 |
 | GET | `/friend-posts` | 博友圈（See Friends 友链 RSS 聚合）最新文章 | `read` | 否 |
 
 `delete_post` 是 WP 中区分 post type 的能力（文章为 `delete_post`，页面为 `delete_page`）；插件按目标 post type 解析实际能力名。
@@ -613,7 +614,21 @@ Relay 用 `url` 与 `https` 做站点身份校验（防止 Application Password 
   "page": 1, "per_page": 10, "total": 1, "type": "image" }
 ```
 
-### 4.19 GET /friend-posts
+### 4.19 POST /posts/{id}/image
+
+把图片插入文章正文末尾（`<figure class="wp-block-image"><img …>`）。
+
+**请求体**（`media_id` 与 `url` 二选一）
+
+```json
+{ "media_id": 1080, "alt": "封面", "caption": "可选说明" }
+```
+
+- `media_id` 通过 `wp_get_attachment_url` 解析为 URL；`url` 必须是 http/https。
+- 媒体不存在返回 `404 WP_OBJECT_NOT_FOUND`；参数非法返回 `400 WP_INVALID_PARAM`。
+- 响应 200：文章摘要（`id`/`status`/`link` 等）。
+
+### 4.20 GET /friend-posts
 
 读取 See Friends 插件聚合的友链最新文章（`_fabb_rss_posts`）。
 

@@ -396,6 +396,22 @@ func (p *Processor) executeTool(
 		}
 		body = renderFriendPosts(site.Name, posts)
 
+	case tool.ToolAttachImage:
+		req := wpclient.AttachImageRequest{
+			MediaID: args.Int("media_id"),
+			URL:     args.String("url"),
+			Alt:     args.String("alt"),
+			Caption: args.String("caption"),
+		}
+		var attached wpclient.Post
+		attached, err = client.AttachImage(callCtx, args.Int("post_id"), req,
+			toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID))
+		if err != nil {
+			code = errorCodeOf(err, "SITE_UNREACHABLE")
+			break
+		}
+		body = fmt.Sprintf("图片已插入（文章 #%d，状态 %s）。", attached.ID, attached.Status)
+
 	case tool.ToolListMedia:
 		page := args.Int("page")
 		perPage := args.Int("per_page")

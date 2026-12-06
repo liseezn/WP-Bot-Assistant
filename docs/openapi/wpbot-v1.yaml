@@ -556,6 +556,35 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /posts/{id}/image:
+    post:
+      tags: [文章]
+      operationId: attachPostImage
+      summary: 插入图片（媒体 ID 或 URL）
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                media_id: { type: integer, minimum: 1 }
+                url: { type: string, maxLength: 1000 }
+                alt: { type: string, maxLength: 200 }
+                caption: { type: string, maxLength: 200 }
+      responses:
+        '200': { description: 已插入 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /posts/{id}/seo:
     post:
       tags: [文章]

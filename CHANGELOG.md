@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.49 — 2026-12-06
+
+### Added — 插图（媒体 ID / URL）
+
+- 插件 `POST /posts/{id}/image`：按 `media_id` 或 `url` 把 `<figure><img></figure>` 追加到正文；媒体不存在返回 `WP_OBJECT_NOT_FOUND`。
+- Relay：命令 `插图 <文章ID> <媒体ID|URL>`、AI 工具 `wp_attach_image`（22 个工具）。
+- `wp_update_post` 失败日志补全 `error` 原文（此前被日志面板丢弃）。
+- 测试：Go 405（+2）、插件 71（+1）。
+
+
+
 ## 0.0.48 — 2026-12-06
 
 ### Docs — 文档全面同步

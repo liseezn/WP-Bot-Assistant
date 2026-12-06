@@ -56,6 +56,13 @@ final class Posts_Controller extends Rest_Controller {
 	private const PUBLISH_FIELDS = array( 'status', 'date_gmt' );
 
 	/**
+	 * 允许的插图字段。
+	 *
+	 * @var string[]
+	 */
+	private const IMAGE_FIELDS = array( 'media_id', 'url', 'alt', 'caption' );
+
+	/**
 	 * 允许写入的 SEO 字段。
 	 *
 	 * @var string[]
@@ -117,6 +124,7 @@ final class Posts_Controller extends Rest_Controller {
 		$this->register_route( '/posts/(?P<id>\d+)/publish', 'POST', array( $this, 'publish_post' ), array( $this, 'permission_publish_posts' ) );
 		$this->register_route( '/posts/(?P<id>\d+)/trash', 'POST', array( $this, 'trash_post' ), array( $this, 'permission_trash_post' ) );
 		$this->register_route( '/posts/(?P<id>\d+)/seo', 'POST', array( $this, 'set_seo' ), array( $this, 'permission_edit_post' ) );
+		$this->register_route( '/posts/(?P<id>\d+)/image', 'POST', array( $this, 'attach_image' ), array( $this, 'permission_edit_post' ) );
 	}
 
 	/**
@@ -616,6 +624,95 @@ final class Posts_Controller extends Rest_Controller {
 		Idempotency::store( $user_id, Idempotency::SCOPE_POSTS_PUBLISH, $idempotency_key, $request_hash, 200, $encoded );
 
 		return $this->success( $context, $body, 200 );
+	}
+
+	/**
+	 * Handle POST /posts/{id}/image：把图片（媒体 ID 或 URL）插入文章正文末尾。
+	 *
+	 * @param \WP_REST_Request $request REST request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function attach_image( $request ) {
+		$context = Request_Context::from_request( $request );
+
+		$post_id = $this->request_post_id( $request );
+		if ( null === $post_id || $post_id < 1 ) {
+			return $this->invalid_param( $context, 'id' );
+		}
+		$size_error = $context->assert_body_size();
+		if ( null !== $size_error ) {
+			return $size_error;
+		}
+		$payload = $context->json_object();
+		if ( $payload instanceof \WP_Error ) {
+			return $payload;
+		}
+		$unknown = $context->reject_unknown_fields( $payload, self::IMAGE_FIELDS );
+		if ( null !== $unknown ) {
+			return $unknown;
+		}
+		$post = $this->resolve_visible_post( $context, $request );
+		if ( $post instanceof \WP_Error ) {
+			return $post;
+		}
+
+		$media_id = isset( $payload['media_id'] ) ? (int) $payload['media_id'] : 0;
+		$url      = isset( $payload['url'] ) ? (string) $payload['url'] : '';
+		if ( $media_id > 0 ) {
+			$resolved = function_exists( 'wp_get_attachment_url' ) ? (string) \wp_get_attachment_url( $media_id ) : '';
+			if ( '' === $resolved ) {
+				return Error::make( 'WP_OBJECT_NOT_FOUND', $context->request_id(), array( 'media_id' => $media_id ) );
+			}
+			$url = $resolved;
+		}
+		$url = $this->safe_image_url( $context, $url );
+		if ( $url instanceof \WP_Error ) {
+			return $url;
+		}
+
+		$alt     = isset( $payload['alt'] ) ? self::strip_control_characters( (string) $payload['alt'] ) : '';
+		$caption = isset( $payload['caption'] ) ? self::strip_control_characters( (string) $payload['caption'] ) : '';
+		$figure  = '<figure class="wp-block-image"><img src="' . esc_url( $url ) . '" alt="' . esc_attr( $alt ) . '"/>';
+		if ( '' !== $caption ) {
+			$figure .= '<figcaption>' . esc_html( $caption ) . '</figcaption>';
+		}
+		$figure .= '</figure>';
+
+		$content = isset( $post->post_content ) ? (string) $post->post_content : '';
+		$content = '' === trim( $content ) ? $figure : $content . "\n" . $figure;
+
+		$result = $this->guard_wp_call( $context, function () use ( $post_id, $content ) {
+			return \wp_update_post( array( 'ID' => $post_id, 'post_content' => $content ), true );
+		} );
+		if ( $result instanceof \WP_Error ) {
+			return $result;
+		}
+		if ( \is_wp_error( $result ) || (int) $result < 1 ) {
+			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+		$updated = \get_post( $post_id );
+		if ( ! is_object( $updated ) || ! isset( $updated->ID ) ) {
+			return Error::make( 'WP_UPSTREAM_ERROR', $context->request_id(), array( 'post_id' => $post_id ) );
+		}
+		return $this->success( $context, $this->post_summary( $updated ) );
+	}
+
+	/**
+	 * 校验图片 URL（仅 http/https）。
+	 *
+	 * @param Request_Context $context Request context.
+	 * @param string          $url     Raw url.
+	 * @return string|\WP_Error
+	 */
+	private function safe_image_url( $context, $url ) {
+		$url = trim( $url );
+		if ( '' === $url ) {
+			return $this->invalid_param( $context, 'url' );
+		}
+		if ( ! preg_match( '#^https?://[^\s]+$#i', $url ) ) {
+			return $this->invalid_param( $context, 'url' );
+		}
+		return $url;
 	}
 
 	/**

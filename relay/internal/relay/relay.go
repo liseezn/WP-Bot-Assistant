@@ -75,6 +75,7 @@ type WPClient interface {
 	SetSEO(ctx context.Context, id int64, p wpclient.SEORequest, idempotencyKey string) (wpclient.SEO, error)
 	FriendPosts(ctx context.Context, limit int) ([]wpclient.FriendPost, error)
 	ListMedia(ctx context.Context, page, perPage int, mediaType string) (wpclient.MediaList, error)
+	AttachImage(ctx context.Context, id int64, req wpclient.AttachImageRequest, idempotencyKey string) (wpclient.Post, error)
 }
 
 // ClientFactory 根据站点、凭据与随机路径前缀创建客户端；生产实现会做 SSRF 校验与安全拨号。

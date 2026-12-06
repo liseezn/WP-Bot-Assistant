@@ -214,6 +214,8 @@ func (p *Processor) process(
 		return p.handleFriendPosts(ctx, cmd.page, site, requestID)
 	case cmdMedia:
 		return p.handleMediaList(ctx, cmd.page, "", site, requestID)
+	case cmdAttachImage:
+		return p.handleAttachImage(ctx, cmd, site, principal, requestID)
 	case cmdUpdatePost:
 		return p.handleUpdatePost(ctx, cmd, site, principal, requestID)
 	case cmdConfirm:

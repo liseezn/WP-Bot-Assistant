@@ -43,7 +43,7 @@ func (p *Processor) handleUpdateTool(
 			"site_id", site.ID,
 			"tool_name", def.Name,
 			"error_code", code,
-			"error", err,
+			"error", err.Error(),
 		)
 		p.auditToolEvent(ctx, &principal.UserID, &site.ID, requestID, "tool.failed", store.AuditResultFailure,
 			&code, nil, nil, fmt.Sprintf(`{"tool":%q,"stage":"read_target"}`, def.Name))
@@ -85,7 +85,7 @@ func (p *Processor) handleUpdateTool(
 			"site_id", site.ID,
 			"tool_name", def.Name,
 			"error_code", code,
-			"error", err,
+			"error", err.Error(),
 		)
 		p.auditToolEvent(ctx, &principal.UserID, &site.ID, requestID, "tool.failed", store.AuditResultFailure,
 			&code, nil, nil, fmt.Sprintf(`{"tool":%q,"args_sha256":%q,"post_id":%d}`,
