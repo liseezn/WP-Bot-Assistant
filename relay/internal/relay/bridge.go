@@ -73,7 +73,7 @@ func (b *Bridge) Run(ctx context.Context) error {
 		b.logger.Error("channel adapter stopped",
 			"event", "channel.adapter_stopped",
 			"adapter", b.adapter.Name(),
-			"error", err,
+			"error", err.Error(),
 		)
 		if errors.Is(err, channel.ErrSessionExpired) {
 			return ErrSessionExpired
@@ -244,6 +244,10 @@ func (b *Bridge) sendSegments(ctx context.Context, envelope channel.Envelope, re
 	}
 	segments := make([]channel.Segment, 0, len(texts))
 	for _, text := range texts {
+		// 通道契约：单段 ≤500 字符；这里做最后一道兜底，避免整条回复被拒。
+		if len([]rune(text)) > channel.MaxSegmentRunes {
+			text = truncateRunes(text, channel.MaxSegmentRunes-10) + "\n（已截断）"
+		}
 		segments = append(segments, channel.Segment{Text: text})
 	}
 	hasContext := conversationRef(envelope) != ""
@@ -267,7 +271,7 @@ func (b *Bridge) sendSegments(ctx context.Context, envelope channel.Envelope, re
 		b.logger.Error("channel send interrupted",
 			"event", "channel.send_failed",
 			"request_id", requestID,
-			"error", err,
+			"error", err.Error(),
 		)
 		return
 	}
