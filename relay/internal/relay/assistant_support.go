@@ -59,6 +59,10 @@ func parseAssistantOutput(content string) (assistantOutput, error) {
 	if dsml := extractDSMLToolCall(trimmed); dsml != nil {
 		return *dsml, nil
 	}
+	// 兼容 <tool_call>{"name":...}</tool_call> / <function_call> 这类 XML 包装。
+	if xmlCall := extractXMLToolCall(trimmed); xmlCall != nil {
+		return *xmlCall, nil
+	}
 	candidates := []string{trimmed}
 	if obj := extractFirstJSONObject(trimmed); obj != "" && obj != trimmed {
 		candidates = append(candidates, obj)
@@ -75,7 +79,7 @@ func parseAssistantOutput(content string) (assistantOutput, error) {
 	}
 	// 不是 JSON（模型直接用自然语言回答）：整段作为回复，而不是判为非法。
 	if !looksLikeJSON(trimmed) {
-		return assistantOutput{Reply: sanitizeReplyText(trimmed)}, nil
+		return assistantOutput{Reply: sanitizeReplyText(stripToolCallMarkup(trimmed))}, nil
 	}
 	return assistantOutput{}, errors.New("relay: assistant output is not valid")
 }
@@ -103,8 +107,9 @@ func decodeAssistantOutput(raw string) (assistantOutput, error) {
 }
 
 var (
-	dsmlInvokePattern = regexp.MustCompile(`invoke\s+name="([^"]+)"`)
-	dsmlArgsPattern   = regexp.MustCompile(`name="arguments"[^>]*>([\s\S]*?)<`)
+	xmlToolCallPattern = regexp.MustCompile(`(?is)<(?:tool_calls?|function_calls?)>\s*(\{.*?\})\s*</(?:tool_calls?|function_calls?)>`)
+	dsmlInvokePattern  = regexp.MustCompile(`invoke\s+name="([^"]+)"`)
+	dsmlArgsPattern    = regexp.MustCompile(`name="arguments"[^>]*>([\s\S]*?)<`)
 )
 
 // extractDSMLToolCall 解析模型原生的工具调用标记（DeepSeek DSML）；
@@ -133,6 +138,37 @@ func extractDSMLToolCall(content string) *assistantOutput {
 		Reply:    sanitizeReplyText(stripDSML(content)),
 		ToolCall: &assistantToolCall{Name: name, Arguments: json.RawMessage(args)},
 	}
+}
+
+// extractXMLToolCall 解析 <tool_call>{...}</tool_call> 形式的工具调用。
+func extractXMLToolCall(content string) *assistantOutput {
+	match := xmlToolCallPattern.FindStringSubmatch(content)
+	if match == nil {
+		return nil
+	}
+	var call struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if err := json.Unmarshal([]byte(match[1]), &call); err != nil || call.Name == "" {
+		return nil
+	}
+	args := string(call.Arguments)
+	if strings.TrimSpace(args) == "" || args == "null" {
+		args = "{}"
+	}
+	reply := stripToolCallMarkup(strings.Replace(content, match[0], "", 1))
+	return &assistantOutput{
+		Reply:    sanitizeReplyText(reply),
+		ToolCall: &assistantToolCall{Name: call.Name, Arguments: json.RawMessage(args)},
+	}
+}
+
+// stripToolCallMarkup 去掉残留的 <tool_call>/<function_call> 标记，避免泄露给用户。
+func stripToolCallMarkup(content string) string {
+	cleaned := xmlToolCallPattern.ReplaceAllString(content, "")
+	cleaned = regexp.MustCompile(`(?is)</?(?:tool_calls?|function_calls?)>`).ReplaceAllString(cleaned, "")
+	return strings.TrimSpace(cleaned)
 }
 
 // stripDSML 去掉模型原生工具调用标记，只保留普通文本行。

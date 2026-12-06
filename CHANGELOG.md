@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.53 — 2026-12-06
+
+### Fixed — `<tool_call>` 泄露 + 引用标记兜底
+
+- 解析 `<tool_call>{"name":…,"arguments":…}</tool_call>`（以及 `<function_call>`）为真正的工具调用，并从回复中剥离标记，不再把 XML 发给用户。
+- 引用兜底：上游适配器把引用拼进正文时（`[引用：…]`、`[引用]…[/引用]`、`> 引用：…`、`[Replying to: …]`），Relay 会拆出引用作为 AI 上下文，正文用于命令解析。
+- 无引用时把 `item_types` 写入 `inbound_messages.payload`，用于确认上游是否下发了 `ref_msg`。
+- 测试：Go 410（+3）。
+
+
+
 ## 0.0.52 — 2026-12-06
 
 ### Fixed — 链接截断 + 语音播放 + 路径前缀 404

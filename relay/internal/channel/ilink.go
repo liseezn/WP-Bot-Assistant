@@ -359,6 +359,15 @@ func (a *IlinkAdapter) envelopeFromMessage(msg *ilink.Message) (Envelope, bool) 
 	}, true
 }
 
+// itemTypeSummary 汇总消息里各 item 的类型，便于排查引用字段是否被上游丢弃。
+func itemTypeSummary(msg *ilink.Message) string {
+	parts := make([]string, 0, len(msg.Items))
+	for _, item := range msg.Items {
+		parts = append(parts, strconv.Itoa(int(item.Type)))
+	}
+	return strings.Join(parts, ",")
+}
+
 // firstQuoteTitle 返回引用回复里被引用消息的摘要（普通消息返回空串）。
 func firstQuoteTitle(msg *ilink.Message) string {
 	for _, item := range msg.Items {
@@ -384,6 +393,9 @@ func ilinkEventFromMessage(msg *ilink.Message) (string, map[string]any, bool) {
 		payload := map[string]any{"text": text}
 		if quote := firstQuoteTitle(msg); quote != "" {
 			payload["quote"] = quote
+		} else if types := itemTypeSummary(msg); types != "" {
+			// 诊断用：没有引用时记录上游下发了哪些 item 类型。
+			payload["item_types"] = types
 		}
 		return EventMessageText, payload, true
 	}

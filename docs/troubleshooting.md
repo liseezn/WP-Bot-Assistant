@@ -124,8 +124,9 @@ docker compose exec relay /app/wpbot-relay site grant --site-id 1 --user-id 1 --
 **排查**
 
 1. 日志 `ai request started` 的 `quote_length` 是否 >0；
-2. `quote_length=0` 表示通道没有下发 `ref_msg`，请把该条上报给维护者；
-3. 引用内容仅用于 AI 上下文，固定命令仍只解析正文。
+2. `quote_length=0` 表示通道没有下发 `ref_msg`；此时 Relay 会尝试解析正文里的引用标记（`[引用：…]`、`[引用]…[/引用]`、`> 引用：…`、`[Replying to: …]`）；
+3. 若两者都没有，说明上游适配器把 `ref_msg` 丢了：`inbound_messages.payload` 里的 `item_types` 可确认上游下发了哪些 item；需要在渠道适配器侧把 `ref_msg.partialText` 拼进正文或放进 `quote` 字段；
+4. 平台只给引用摘要（`partialText`），拿不到完整原文是上游约束；引用内容仅用于 AI 上下文，固定命令仍只解析正文。
 
 ## 11. 备份与恢复
 
