@@ -57,6 +57,7 @@ func TestLoadMinimalValidSet(t *testing.T) {
 		ConfirmationTTLSeconds:   300,
 		TaskMaxAttempts:          5,
 		TaskBackoffBaseMS:        2000,
+		ContextV2Enabled:         true,
 		SiteEventPollSeconds:     60,
 		IlinkSessionFile:         defaultIlinkSessionFile,
 		IlinkReconnectBackoffMS:  defaultIlinkReconnectBackoffMS,

@@ -1,0 +1,84 @@
+package relay
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+)
+
+func TestContextServiceIsolationPerSite(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	otherSite, err := f.store.CreateSite(ctx, store.CreateSiteInput{
+		URL: "https://other.example.com", Name: "另一站", RouteSecret: "abcdefghij", CredentialRef: "cred-other",
+	})
+	if err != nil {
+		t.Fatalf("CreateSite: %v", err)
+	}
+
+	f.processor.contexts.SetCurrentPost(ctx, f.principal.ID, f.site.ID, 66, "post")
+	postID, postType := f.processor.contexts.CurrentPost(ctx, f.principal.ID, f.site.ID)
+	if postID != 66 || postType != "post" {
+		t.Fatalf("site A current post = %d/%q", postID, postType)
+	}
+	otherID, _ := f.processor.contexts.CurrentPost(ctx, f.principal.ID, otherSite.ID)
+	if otherID != 0 {
+		t.Fatalf("site B must not inherit current post, got %d", otherID)
+	}
+}
+
+func TestContextHistoryIsIsolatedPerSite(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.processor.contexts.Append(ctx, f.principal.ID, f.site.ID, "站点A的问题", "站点A的回答", "req-1", 5)
+	history := f.processor.contexts.History(ctx, f.principal.ID, f.site.ID, 5)
+	if len(history) != 2 {
+		t.Fatalf("history = %+v", history)
+	}
+	otherSite, err := f.store.CreateSite(ctx, store.CreateSiteInput{
+		URL: "https://other2.example.com", Name: "另一个站", RouteSecret: "abcdefghij", CredentialRef: "cred-other2",
+	})
+	if err != nil {
+		t.Fatalf("CreateSite: %v", err)
+	}
+	otherHistory := f.processor.contexts.History(ctx, f.principal.ID, otherSite.ID, 5)
+	if len(otherHistory) != 0 {
+		t.Fatalf("other site history = %+v", otherHistory)
+	}
+}
+
+func TestNewChatClearsCurrentPost(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.processor.contexts.SetCurrentPost(ctx, f.principal.ID, f.site.ID, 88, "post")
+
+	reply := f.processor.Handle(ctx, f.inbound("n1", "新对话"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	postID, _ := f.processor.contexts.CurrentPost(ctx, f.principal.ID, f.site.ID)
+	if postID != 0 {
+		t.Fatalf("current post after new chat = %d, want 0", postID)
+	}
+}
+
+func TestCurrentPostInjectedIntoPrompt(t *testing.T) {
+	f, provider := newAIFixture(t, nil)
+	ctx := context.Background()
+	f.processor.contexts.SetCurrentPost(ctx, f.principal.ID, f.site.ID, 77, "post")
+	provider.Responses = []string{`{"reply":"收到"}`}
+	reply := f.processor.Handle(ctx, f.inbound("c1", "再改改"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	calls := provider.Calls()
+	if len(calls) == 0 {
+		t.Fatal("no ai request recorded")
+	}
+	last := calls[len(calls)-1]
+	if !strings.Contains(last.User, "当前文章：#77") {
+		t.Fatalf("prompt = %q", last.User)
+	}
+}

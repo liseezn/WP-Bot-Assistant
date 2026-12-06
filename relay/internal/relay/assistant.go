@@ -77,7 +77,11 @@ func (p *Processor) handleNaturalLanguage(
 	if engine == nil {
 		return p.fail(requestID, "AI_DISABLED", friendlyError("AI_DISABLED"))
 	}
-	history := p.conversations.History(principal.UserID)
+	history := p.contexts.History(ctx, principal.ID, site.ID, p.rt().AIContextTurns)
+	if postID, postType := p.contexts.CurrentPost(ctx, principal.ID, site.ID); postID > 0 {
+		// 服务端注入「当前文章」：让「这篇文章/再加张图」等指代有确定对象。
+		userText = "（当前文章：#" + strconv.FormatInt(postID, 10) + "，类型：" + postType + "）\n" + userText
+	}
 	response, err := engine.provider.Complete(callCtx, ai.Request{
 		System:          assistantSystemPrompt(site.Name, engine.tools.Prompt()),
 		User:            userText,
@@ -123,7 +127,7 @@ func (p *Processor) handleNaturalLanguage(
 	} else {
 		reply = p.runToolCall(ctx, in, site, principal, requestID, output)
 	}
-	p.conversations.Append(principal.UserID, userText, replyPlainText(reply), p.rt().AIContextTurns)
+	p.contexts.Append(ctx, principal.ID, site.ID, userText, replyPlainText(reply), requestID, p.rt().AIContextTurns)
 	return reply
 }
 
@@ -382,6 +386,7 @@ func (p *Processor) executeTool(
 			code = errorCodeOf(err, "SITE_UNREACHABLE")
 			break
 		}
+		p.contexts.SetCurrentPost(ctx, principal.ID, site.ID, post.ID, post.Type)
 		body = renderCreatedDraft(site.Name, post)
 
 	case tool.ToolListFriendPosts:
@@ -410,6 +415,7 @@ func (p *Processor) executeTool(
 			code = errorCodeOf(err, "SITE_UNREACHABLE")
 			break
 		}
+		p.contexts.SetCurrentPost(ctx, principal.ID, site.ID, attached.ID, "post")
 		body = fmt.Sprintf("图片已插入（文章 #%d，状态 %s）。", attached.ID, attached.Status)
 
 	case tool.ToolListMedia:

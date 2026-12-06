@@ -66,5 +66,6 @@ func (p *Processor) handleUpdatePost(
 	}
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "post.updated", &[]string{targetTypePost}[0], nil,
 		fmt.Sprintf(`{"post_id":%d}`, updated.ID))
+	p.contexts.SetCurrentPost(ctx, principal.ID, site.ID, updated.ID, updated.Type)
 	return Reply{RequestID: requestID, Segments: splitSegments(renderUpdatedPost(site.Name, updated, "正文"))}
 }
