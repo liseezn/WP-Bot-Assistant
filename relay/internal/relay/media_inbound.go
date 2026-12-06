@@ -79,7 +79,7 @@ func (p *Processor) HandleMedia(ctx context.Context, in Inbound, kind string, pa
 	data, err := channel.DownloadInboundMedia(ctx, media)
 	if err != nil {
 		p.logger.Warn("inbound media download failed", "event", "media.download_failed",
-			"request_id", requestID, "error", err)
+			"request_id", requestID, "error", err.Error())
 		return p.fail(requestID, "SITE_UNREACHABLE", "下载媒体失败，请重发。")
 	}
 	switch kind {
@@ -255,7 +255,7 @@ func (p *Processor) handleInboundVoice(ctx context.Context, data []byte, site st
 	}
 	text, err := p.sttClient.Transcribe(ctx, data, "wechat-"+requestID+".m4a")
 	if err != nil {
-		p.logger.Warn("voice transcribe failed", "event", "voice.transcribe_failed", "request_id", requestID, "error", err)
+		p.logger.Warn("voice transcribe failed", "event", "voice.transcribe_failed", "request_id", requestID, "error", err.Error())
 		return p.fail(requestID, "AI_UPSTREAM_ERROR", "语音转写失败，请重发或改用文字。")
 	}
 	title, content, err := p.polishTranscript(ctx, text)

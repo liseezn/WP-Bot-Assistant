@@ -224,7 +224,7 @@ func (p *Processor) siteClient(ctx context.Context, site store.Site, requestID s
 	if err != nil {
 		p.logger.Error("site credential unavailable",
 			"event", "site.credential_unavailable",
-			"request_id", requestID, "site_id", site.ID, "error", err)
+			"request_id", requestID, "site_id", site.ID, "error", err.Error())
 		p.auditAssistantFailure(ctx, &principal.UserID, &site.ID, requestID,
 			"site.credential_unavailable", "SITE_CREDENTIALS_INVALID", `{"stage":"credential"}`)
 		return nil, "SITE_CREDENTIALS_INVALID"
@@ -234,7 +234,7 @@ func (p *Processor) siteClient(ctx context.Context, site store.Site, requestID s
 		code := errorCodeOf(err, "SITE_SSRF_BLOCKED")
 		p.logger.Warn("site client rejected",
 			"event", "site.client_rejected", "request_id", requestID, "site_id", site.ID,
-			"error_code", code, "error", err)
+			"error_code", code, "error", err.Error())
 		p.auditAssistantFailure(ctx, &principal.UserID, &site.ID, requestID,
 			"site.client_rejected", code, `{"stage":"client_init"}`)
 		return nil, code

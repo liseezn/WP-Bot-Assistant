@@ -129,10 +129,11 @@ func (p *EventPoller) runPoll(ctx context.Context) {
 		if p.failures == 1 || p.failures%10 == 0 {
 			p.logger.Warn("site events poll failed",
 				"event", "site.events_poll_failed", "failures", p.failures,
-				"next_interval_seconds", int(p.nextInterval().Seconds()), "error", err)
+				"next_interval_seconds", int(p.nextInterval().Seconds()),
+				"error_code", wpclient.CodeOf(err), "error", err.Error())
 		} else {
 			p.logger.Debug("site events poll failed",
-				"event", "site.events_poll_failed", "failures", p.failures, "error", err)
+				"event", "site.events_poll_failed", "failures", p.failures, "error", err.Error())
 		}
 		return
 	}
@@ -159,7 +160,8 @@ func (p *EventPoller) PollOnce(ctx context.Context) (int, error) {
 				firstErr = fmt.Errorf("site %d: %w", site.ID, err)
 			}
 			p.logger.Warn("site events poll failed",
-				"event", "site.events_poll_failed", "site_id", site.ID, "error", err)
+				"event", "site.events_poll_failed", "site_id", site.ID,
+				"error_code", wpclient.CodeOf(err), "error", err.Error())
 			continue
 		}
 		total += stored

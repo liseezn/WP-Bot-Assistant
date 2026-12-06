@@ -60,11 +60,11 @@ func (p *Processor) Handle(ctx context.Context, in Inbound) Reply {
 	if reply.ErrorCode == "" {
 		if err := p.store.MarkInboundProcessed(ctx, inboundID); err != nil {
 			p.logger.Error("mark inbound processed failed",
-				"event", "db.write_failed", "request_id", requestID, "error", err)
+				"event", "db.write_failed", "request_id", requestID, "error", err.Error())
 		}
 	} else if err := p.store.MarkInboundFailed(ctx, inboundID, reply.ErrorCode); err != nil {
 		p.logger.Error("mark inbound failed",
-			"event", "db.write_failed", "request_id", requestID, "error", err)
+			"event", "db.write_failed", "request_id", requestID, "error", err.Error())
 	}
 
 	outcome := "success"
@@ -227,7 +227,7 @@ func (p *Processor) process(
 	if err != nil {
 		p.logger.Error("site credential unavailable",
 			"event", "site.credential_unavailable",
-			"request_id", requestID, "site_id", site.ID, "error", err)
+			"request_id", requestID, "site_id", site.ID, "error", err.Error())
 		p.auditFailure(ctx, &principal.UserID, &site.ID, requestID, "SITE_CREDENTIALS_INVALID",
 			`{"reason":"credential"}`)
 		return p.fail(requestID, "SITE_CREDENTIALS_INVALID", friendlyError("SITE_CREDENTIALS_INVALID"))
@@ -238,7 +238,7 @@ func (p *Processor) process(
 		code := errorCodeOf(err, "SITE_SSRF_BLOCKED")
 		p.logger.Warn("site client rejected",
 			"event", "site.client_rejected", "request_id", requestID, "site_id", site.ID,
-			"error_code", code, "error", err)
+			"error_code", code, "error", err.Error())
 		p.auditFailure(ctx, &principal.UserID, &site.ID, requestID, code, `{"stage":"client_init"}`)
 		return p.fail(requestID, code, friendlyError(code))
 	}

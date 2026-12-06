@@ -74,6 +74,9 @@ final class Media_Controller extends Rest_Controller {
 	 * @return \WP_REST_Response|\WP_Error
 	 */
 	public function upload_media( $request ) {
+		// 上传时才放宽 MIME 白名单：避免在插件启动阶段挂全局过滤器。
+		add_filter( 'upload_mimes', array( \WPBot\Assistant\Plugin::class, 'allow_extra_upload_mimes' ) );
+
 		$context = Request_Context::from_request( $request );
 
 		$size_error = $context->assert_body_size( WPBOT_MAX_MEDIA_BYTES );

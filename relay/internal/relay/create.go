@@ -28,7 +28,7 @@ func (p *Processor) handleCreatePost(
 	username, appPassword, err := p.credentials(site)
 	if err != nil {
 		p.logger.Error("site credential unavailable", "event", "site.credential_unavailable",
-			"request_id", requestID, "site_id", site.ID, "error", err)
+			"request_id", requestID, "site_id", site.ID, "error", err.Error())
 		return p.fail(requestID, "SITE_CREDENTIALS_INVALID", friendlyError("SITE_CREDENTIALS_INVALID"))
 	}
 	client, err := p.factory(site.URL, username, appPassword, site.RouteSecret)
@@ -47,7 +47,7 @@ func (p *Processor) handleCreatePost(
 	if err != nil {
 		code := errorCodeOf(err, "SITE_UNREACHABLE")
 		p.logger.Warn("create post failed", "event", "wp.request_failed",
-			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err)
+			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err.Error())
 		if isSecurityDenial(code) {
 			p.auditFailure(ctx, &principal.UserID, &site.ID, requestID, code, `{"stage":"create_post"}`)
 		}

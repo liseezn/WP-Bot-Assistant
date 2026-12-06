@@ -324,6 +324,6 @@ func (e *Executor) auditSuccess(ctx context.Context, t store.Task, metadata stri
 	}
 	if err := e.store.AppendAudit(ctx, in); err != nil {
 		e.logger.Error("audit write failed",
-			"event", "audit.write_failed", "task_id", t.ID, "error", err)
+			"event", "audit.write_failed", "task_id", t.ID, "error", err.Error())
 	}
 }
