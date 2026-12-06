@@ -568,6 +568,7 @@
     var [status, setStatus] = useState('all');
     var [editing, setEditing] = useState(null);
     var [removing, setRemoving] = useState(null);
+    var [forceHint, setForceHint] = useState(false);
     var [saving, setSaving] = useState(false);
 
     var list = (res.data && res.data.sites) || [];
@@ -611,15 +612,22 @@
       setSaving(false);
     }
 
-    async function confirmRemove() {
+    async function confirmRemove(force) {
       if (!removing) return;
       setSaving(true);
       try {
-        await api('/admin/api/sites/' + removing.id, {}, 'DELETE');
+        await api('/admin/api/sites/' + removing.id + (force ? '?force=1' : ''), {}, 'DELETE');
         props.notify('站点 ' + removing.id + ' 已删除');
         setRemoving(null);
+        setForceHint(false);
         res.reload();
-      } catch (e) { props.notify('删除失败：' + e.message, 'bad'); }
+      } catch (e) {
+        if (!force && String(e.message).indexOf('任务或确认记录') >= 0) {
+          setForceHint(true);
+        } else {
+          props.notify('删除失败：' + e.message, 'bad');
+        }
+      }
       setSaving(false);
     }
 
@@ -716,19 +724,27 @@
         ) : null}
 
         {removing ? (
-          <Modal title="删除站点" icon="Trash2" onClose={function () { setRemoving(null); }}
+          <Modal title={forceHint ? '强制删除站点' : '删除站点'} icon="Trash2"
+            onClose={function () { setRemoving(null); setForceHint(false); }}
             footer={
               <React.Fragment>
-                <button className="btn" onClick={function () { setRemoving(null); }}>取消</button>
-                <button className="btn btn-danger" onClick={confirmRemove} disabled={saving}>
-                  <Icon name="Trash2" size={13} /> 确认删除
+                <button className="btn" onClick={function () { setRemoving(null); setForceHint(false); }}>取消</button>
+                <button className="btn btn-danger" onClick={function () { confirmRemove(forceHint); }} disabled={saving}>
+                  <Icon name="Trash2" size={13} /> {forceHint ? '强制删除并清理' : '确认删除'}
                 </button>
               </React.Fragment>
             }>
-            <div className="banner banner-warn">
-              <Icon name="AlertTriangle" size={14} />
-              <span>将删除站点 <b>{removing.name}</b>（#{removing.id}）及其关联凭据，此操作不可撤销。</span>
-            </div>
+            {forceHint ? (
+              <div className="banner banner-bad">
+                <Icon name="AlertTriangle" size={14} />
+                <span>站点 <b>{removing.name}</b>（#{removing.id}）仍有任务或确认记录。强制删除会<b>一并清理该站点的任务、确认记录与事件</b>，不可撤销。适用于站点已失效、准备重新接入的场景。</span>
+              </div>
+            ) : (
+              <div className="banner banner-warn">
+                <Icon name="AlertTriangle" size={14} />
+                <span>将删除站点 <b>{removing.name}</b>（#{removing.id}）及其关联凭据，此操作不可撤销。</span>
+              </div>
+            )}
           </Modal>
         ) : null}
       </div>

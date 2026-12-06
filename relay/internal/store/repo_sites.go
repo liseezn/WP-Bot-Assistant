@@ -327,6 +327,40 @@ func (s *Store) UpdateSiteMeta(ctx context.Context, siteID int64, name, note str
 //
 // site_memberships 级联删除；sessions/site_events/user_preferences/pairing_codes 的
 // site_id 置空。审计记录里保留 site_id 快照，不受影响。
+// DeleteSiteForce 删除站点并级联清理其任务、确认记录（成员与事件由外键 CASCADE 清理）。
+//
+// 用于站点已失效（例如 WordPress 返回 500）且用户希望重新接入的场景；
+// 与 DeleteSite 的差别是允许存在历史任务/确认记录。
+func (s *Store) DeleteSiteForce(ctx context.Context, siteID int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: delete site force: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM tasks WHERE site_id = ?`, siteID); err != nil {
+		return fmt.Errorf("store: delete site force tasks: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM confirmations WHERE site_id = ?`, siteID); err != nil {
+		return fmt.Errorf("store: delete site force confirmations: %w", err)
+	}
+	result, err := tx.ExecContext(ctx, `DELETE FROM sites WHERE id = ?`, siteID)
+	if err != nil {
+		return fmt.Errorf("store: delete site force: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: delete site force: %w", err)
+	}
+	if affected == 0 {
+		return ErrSiteNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: delete site force commit: %w", err)
+	}
+	return nil
+}
+
 func (s *Store) DeleteSite(ctx context.Context, siteID int64) error {
 	var tasks, confirmations int
 	if err := s.db.QueryRowContext(ctx,

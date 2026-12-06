@@ -228,6 +228,17 @@ func (e Envelope) Validate() error {
 }
 
 // Text 返回 message.text 事件的正文。
+// Quote 返回引用回复里被引用消息的摘要；非引用消息返回空串。
+func (e Envelope) Quote() string {
+	var payload struct {
+		Quote string `json:"quote"`
+	}
+	if err := json.Unmarshal(e.Payload, &payload); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(payload.Quote)
+}
+
 func (e Envelope) Text() (string, error) {
 	if e.EventType != EventMessageText {
 		return "", invalid("event is not a text message")

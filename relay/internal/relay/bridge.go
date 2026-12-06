@@ -164,6 +164,7 @@ func (b *Bridge) handleText(ctx context.Context, envelope channel.Envelope) {
 		ExternalUserID:    *envelope.ExternalUserID,
 		ExternalMessageID: *envelope.ExternalMessageID,
 		Text:              text,
+		Quote:             envelope.Quote(),
 	})
 	b.sendReply(ctx, envelope, reply)
 }

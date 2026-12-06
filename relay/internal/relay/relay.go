@@ -39,6 +39,8 @@ type Inbound struct {
 	ExternalUserID    string
 	ExternalMessageID string
 	Text              string
+	// Quote 是微信“引用回复”里被引用消息的摘要（普通消息为空）。
+	Quote string
 }
 
 // Reply 是给用户的确定性回复。

@@ -61,6 +61,9 @@ func (p *Processor) handleNaturalLanguage(
 	defer cancel()
 
 	userText := sanitizePromptText(strings.TrimSpace(in.Text), assistantMaxUserRunes)
+	if quote := sanitizePromptText(strings.TrimSpace(in.Quote), assistantMaxReplyRunes); quote != "" {
+		userText = "（引用消息：" + quote + "）\n" + userText
+	}
 	p.logger.Info("ai request started",
 		"event", "ai.request_started",
 		"request_id", requestID,
