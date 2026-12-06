@@ -1,6 +1,6 @@
 # WordPress 插件 REST API 参考
 
-**版本：1.0.0｜文档修订：2026-11-29｜状态：已实现（插件 0.5.0；未在真实站点验收）**
+**版本：1.3.0｜文档修订：2026-12-06｜状态：已实现（插件 0.8.6，19 个端点）**
 
 本文是 `wpbot/v1` 的详细契约，与 [OpenAPI 规范](openapi/wpbot-v1.yaml) 一一对应。概览与设计原则见 [WordPress 插件 API 约定](wordpress-api.md)；错误码见 [错误码目录](error-codes.md)。
 

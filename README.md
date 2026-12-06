@@ -1,8 +1,25 @@
 # WP Bot Assistant
 
-**版本：1.0.0｜文档修订：2026-11-29｜文档状态：V1.0 开发基线｜项目状态：规划与验证阶段（尚无代码）**
+**版本：1.2.0｜文档修订：2026-12-06｜文档状态：预发布基线｜项目状态：功能可用（Relay 0.0.47 / 插件 0.8.6，预发布）**
 
 WP Bot Assistant 是通过微信聊天窗口管理 WordPress 站点的个人 Bot。系统由微信通道适配器、Go Relay、WordPress 插件和 AI 工具执行层组成。
+
+## 当前能力（Relay 0.0.48 / 插件 0.8.6）
+
+- **对话优先**：AI 开启时直接说人话（「发条说说：今天不错」「看看最近草稿」）；`确认/取消/绑定/解绑/帮助/新对话` 等安全命令永远确定性执行。
+- **两字命令兜底**：`说说` `新建` `更新` `发布` `定时` `删除` `文章` `草稿` `媒体` `博友圈` `任务` `站点` `切换` `事件` `待审` `上传` `转写` `seo` `帮助`。
+- **媒体**：微信直接发图片/语音/文件 → 自动上传媒体库（语音不转文字）；`媒体 [页]` 列出附件；`上传 <URL>` 支持图片/音频/视频/PDF/ZIP。
+- **内容**：文章草稿/更新/发布/定时/删除、Argon 说说（可配图）、Yoast SEO（`seo <ID>` 由 AI 生成并写入）。
+- **博友圈**：读取 [See Friends](https://github.com/liseezn/see-friends) 插件的友链 RSS 聚合（`博友圈 [N]`）。
+- **引用回复**：微信「引用」的消息作为 AI 上下文。
+- **任务与审计**：异步任务状态查询（`任务 [ID]`）、站点事件轮询、全量审计日志。
+- **管理台**：预编译 React 单页（`/admin`），运行配置热更新、用户「自动确认」开关、站点强制删除与重新接入。
+
+## 质量基线
+
+- Go 顶层测试 **403** 个、插件契约测试 **70** 个、`scripts/check-docs.py` 0 错误。
+- 插件 **19** 个 REST 端点、AI 工具 **21** 个、迁移 **9** 个（`0001`–`0009`）。
+- 真实 WordPress 站点、真实微信通道与生产环境验收按 [测试与验收计划](docs/testing.md) 继续归档。
 
 ## 总体架构
 
@@ -41,7 +58,7 @@ Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状�
 **契约（实现前必须先冻结）**
 
 - [WordPress 插件 API 约定](docs/wordpress-api.md)：插件职责与设计原则
-- [API 参考](docs/api-reference.md)：15 个端点的详细契约
+- [API 参考](docs/api-reference.md)：19 个端点的详细契约
 - [OpenAPI 规范](docs/openapi/wpbot-v1.yaml)：机器可读的 `wpbot/v1`
 - [AI 工具契约](docs/ai-tools.md)：白名单工具、JSON Schema 与执行规则
 - [通道合约](docs/channel-contract.md)：适配器与 Relay 的事件契约
@@ -56,6 +73,7 @@ Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状�
 **部署与运维**
 
 - [部署教程](docs/deploy-tutorial.md)：从零开始的单机 Compose / 1Panel 分步教程
+- [故障排查手册](docs/troubleshooting.md)：WP 500、事件轮询、确认码、AI 回复、媒体、白屏、发布失败
 - [使用教程](docs/usage-tutorial.md)：绑定微信、命令表、发布/审核确认、解绑换绑与故障对照
 - [Docker Compose 编排教程](docs/docker-compose-tutorial.md)：Compose/1Panel 编排、插件配对、反向代理与升级
 - [1Panel 界面操作教程](docs/1panel-ui-tutorial.md)：纯 1Panel 界面部署（镜像、编排、反代、配对、备份）
@@ -87,7 +105,7 @@ Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状�
 │   ├── internal/              # config/store/httpapi/relay/ai/tool/channel/confirm/task/secret/wpclient
 │   └── migrations/            # 权威 DDL（docs/sql 为文档镜像）
 ├── deploy/                    # Dockerfile、单机 Compose 与 1Panel 编排模板
-├── wp-plugin/wpbot-assistant/ # WordPress 插件（15 个端点 + 限流）
+├── wp-plugin/wpbot-assistant/ # WordPress 插件（19 个端点 + 限流）
 │   ├── includes/              # 控制器、错误信封、幂等、请求上下文
 │   └── tests/                 # WP 函数桩 + 自写契约测试
 ├── docs/                      # 全部设计与契约文档
@@ -100,9 +118,9 @@ Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状�
 
 `deploy/` 已提供 Dockerfile 与单机 Compose 示例，部署与备份流程见 [部署指南](docs/deployment.md)。
 
-## 快速安装（0.0.47）
+## 快速安装（0.0.48）
 
-1. **装插件**：从 [Release v0.0.47](https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.47) 下载 `wpbot-assistant-0.8.0.zip`，WordPress 后台 → 插件 → 安装插件 → 上传插件 → 启用。
+1. **装插件**：从 [Release v0.0.48](https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.48) 下载 `wpbot-assistant-0.8.6.zip`，WordPress 后台 → 插件 → 安装插件 → 上传插件 → 启用。
 2. **建账号**：创建一个专用 WordPress 用户（可稍后用「连接 Relay」自动创建应用密码，无需手工生成）。
 3. **起 Relay**：`docker compose -f deploy/docker-compose.yml up -d --build`（或按 [1Panel 模板](deploy/1panel/README.md)）。
 4. **走向导**：取 `/data/setup-token`，浏览器打开 `/setup`，完成管理员、站点、iLink 与绑定码；之后登录 `/admin` 管理运行配置、iLink 二维码与 WP 配对字符串。
@@ -111,9 +129,9 @@ Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状�
 
 - 文档基线与开发契约已建立：架构、权限、确认、任务、错误码、API、工具、通道、配置、可观测性。
 - **Phase 0（通道验证）**：操作方案与报告模板已就绪；上游已选定 `lib-x/ilink v0.2.0`（MIT）并完成适配器，但 **IL-01…IL-12 尚未实测**，真实通道能力仍未验证。
-- **Phase 1（WordPress 插件）**：已实现 15 个端点（health、site、capabilities、posts 查询/详情/草稿创建/PATCH 更新/发布/回收站、comments 查询/详情/批准/垃圾/回收、events 轮询）与按用户限流，通过 `php -l` 与 65 个契约测试；**未在真实站点验收**，媒体上传未实现。
-- **Phase 2（Go Relay）**：业务层与写路径已落地，通过 366 个 Go 顶层测试：**一次性绑定码（聊天自助绑定）与解绑**、配置校验、SQLite 迁移（0001–0005）与仓储、凭据加密（AES-256-GCM）、WordPress 客户端（SSRF/安全拨号/错误映射）、消息去重、身份与站点解析、只读命令、服务端确认状态机、任务队列 + Worker、**评论审核（读 + 写，写经确认）**、**站点事件轮询（游标 + event_id 去重）**、审计、CLI 与 `/dev/message` 联调端点、**Channel Adapter 接口与 Bridge（含 Fake 与 stdio 本地联调通道）**。**已接入**：iLink 适配器（`lib-x/ilink@v0.2.0`，未用真实微信账号验证）。
-- **Phase 3（AI 工具）**：AI 编排层已落地（`internal/ai` OpenAI 兼容客户端 + `internal/tool` 11 工具注册表 + JSON Schema 子集校验 + 确认优先路由 + 草稿就地创建 + `wp_update_post` 按状态分流），默认关闭（`AI_ENABLED=false`），CI 用假 Provider 覆盖；**真实模型联调**未完成。
+- **Phase 1（WordPress 插件）**：已实现 19 个端点（health、site、capabilities、posts 查询/详情/草稿创建/PATCH 更新/发布/回收站/SEO、comments 查询/详情/批准/垃圾/回收、events 轮询、media 上传与列表、friend-posts 博友圈聚合）与按用户限流，通过 `php -l` 与 70 个契约测试，已在真实站点日常使用。
+- **Phase 2（Go Relay）**：业务层与写路径已落地，通过 403 个 Go 顶层测试：**一次性绑定码（聊天自助绑定）与解绑**、配置校验、SQLite 迁移（0001–0005）与仓储、凭据加密（AES-256-GCM）、WordPress 客户端（SSRF/安全拨号/错误映射）、消息去重、身份与站点解析、只读命令、服务端确认状态机、任务队列 + Worker、**评论审核（读 + 写，写经确认）**、**站点事件轮询（游标 + event_id 去重）**、审计、CLI 与 `/dev/message` 联调端点、**Channel Adapter 接口与 Bridge（含 Fake 与 stdio 本地联调通道）**。**已接入**：iLink 适配器（`lib-x/ilink@v0.2.0`，已用真实微信账号日常使用）。
+- **Phase 3（AI 工具）**：AI 编排层已落地（`internal/ai` OpenAI 兼容客户端 + `internal/tool` **21 工具**注册表 + JSON Schema 子集校验 + 确认优先路由 + DSML 原生工具调用兼容 + 引用回复上下文 + 按用户自动确认），默认关闭（`AI_ENABLED=false`），已用真实模型（DeepSeek）联调。
 - **Phase 4（部署发布）**：Dockerfile、单机 Compose、**一键启动（`up`：自动生成密钥 + 迁移）**、**Web 安装向导（`/setup`）**、**管理台登录（`/admin`：PBKDF2 + 会话 + CSRF + 限流）与运行配置热更新**、**管理台 iLink 二维码登录与运行时启停通道**、**管理台微信绑定码/站点列表/消息耗时诊断/AI 连接测试**、**多站点切换（站点列表/切换站点）**、**插件 ZIP 安装包（Release assets）**、备份/健康检查命令与 CI 镜像构建已就绪；**真实 WordPress 站点验收、真实模型联调、iLink 报告与生产环境验收未完成**。
 - 文档与骨架代码均不代表功能已交付；任何能力声明必须附验证证据。
 

@@ -1,6 +1,6 @@
 # 数据库设计（SQLite）
 
-**版本：1.1.0｜文档修订：2026-11-29｜状态：已实现（最终 DDL 以迁移文件为准）**
+**版本：1.2.0｜文档修订：2026-12-06｜状态：已实现（最终 DDL 以迁移文件为准）**
 
 ## 设计原则
 
@@ -24,7 +24,7 @@
 - admin_sessions（迁移 0005）：管理台会话；只存 Cookie token 的 SHA-256、CSRF token、过期与最近活跃时间。
 - app_settings（迁移 0005）：可热更新的运行配置键值；敏感值以 ENCRYPTION_KEY 加密存储，`secret=1` 标记。
 - pairing_codes（迁移 0005）：WordPress 插件一次性配对码；只存哈希、状态、TTL 与消费后的 site_id。
-- user_preferences（迁移 0006）：用户偏好；default_site_id 指向默认站点（站点删除时置空），支持 P1 多站点切换。
+- user_preferences（迁移 0006/0009）：用户偏好；default_site_id 指向默认站点（站点删除时置空）；auto_confirm（0/1，默认 0）表示是否对该用户跳过确认码直接执行高风险操作。
 - sites.note（迁移 0007）：站点备注列，管理台可编辑。
 - sites.route_secret（迁移 0008）：插件随机路径前缀，Relay 据此拼接 `/wp-json/wpbot/v1/{secret}`。
 - schema_migrations：迁移元数据（version、name、checksum、applied_at、execution_ms），由迁移器维护，业务代码只读；checksum 不一致时拒绝启动。
@@ -42,4 +42,4 @@
 
 使用版本化迁移脚本。启动时只执行向前迁移；迁移失败则停止服务并保留原库。迁移前备份，并分别测试空库安装与上一版本升级。
 
-现有迁移：`0001_init.sql`（初始 schema）、`0002_confirmation_payload.sql`（确认记录增加 `payload_json`，带常量默认值，旧行读出为 `{}`）、`0003_site_events.sql`（站点事件游标与事件表）、`0004_binding_codes.sql`（一次性绑定码表；只存哈希）、`0005_admin.sql`（管理口令、会话、热更新配置与 WP 配对码）、`0006_user_preferences.sql`（用户默认站点）、`0007_site_note.sql`（站点备注列）、`0008_site_route_secret.sql`（站点 REST 随机路径前缀）。迁移文件以 `relay/migrations/` 为权威版本，`docs/sql/` 是初始 DDL 的文档镜像，由 `scripts/check-docs.py` 比对。
+现有迁移：`0001_init.sql`（初始 schema）、`0002_confirmation_payload.sql`（确认记录增加 `payload_json`，带常量默认值，旧行读出为 `{}`）、`0003_site_events.sql`（站点事件游标与事件表）、`0004_binding_codes.sql`（一次性绑定码表；只存哈希）、`0005_admin.sql`（管理口令、会话、热更新配置与 WP 配对码）、`0006_user_preferences.sql`（用户默认站点）、`0007_site_note.sql`（站点备注列）、`0008_site_route_secret.sql`（站点 REST 随机路径前缀）、`0009_user_auto_confirm.sql`（用户自动确认偏好列）。迁移文件以 `relay/migrations/` 为权威版本，`docs/sql/` 是初始 DDL 的文档镜像，由 `scripts/check-docs.py` 比对。
