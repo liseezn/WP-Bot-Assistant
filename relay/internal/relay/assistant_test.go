@@ -471,3 +471,31 @@ func TestAssistantQuoteIncludedInPrompt(t *testing.T) {
 		t.Fatalf("prompt user = %q", captured.User)
 	}
 }
+
+func TestParseAssistantXMLToolCall(t *testing.T) {
+	content := `<tool_call>{"name": "wp_list_posts", "arguments": {"per_page": 10, "status": "draft"}}</tool_call>`
+	out, err := parseAssistantOutput(content)
+	if err != nil {
+		t.Fatalf("parseAssistantOutput error = %v", err)
+	}
+	if out.ToolCall == nil || out.ToolCall.Name != "wp_list_posts" {
+		t.Fatalf("tool call = %+v", out.ToolCall)
+	}
+	if strings.Contains(out.Reply, "tool_call") || strings.Contains(out.Reply, "wp_list_posts") {
+		t.Fatalf("reply leaked markup: %q", out.Reply)
+	}
+}
+
+func TestParseAssistantStripsXMLMarkupFromText(t *testing.T) {
+	content := "好的，我看看。<tool_call></tool_call>"
+	out, err := parseAssistantOutput(content)
+	if err != nil {
+		t.Fatalf("parseAssistantOutput error = %v", err)
+	}
+	if out.ToolCall != nil {
+		t.Fatalf("unexpected tool call: %+v", out.ToolCall)
+	}
+	if strings.Contains(out.Reply, "tool_call") {
+		t.Fatalf("reply leaked markup: %q", out.Reply)
+	}
+}

@@ -160,11 +160,18 @@ func (b *Bridge) handleText(ctx context.Context, envelope channel.Envelope) {
 		return
 	}
 
+	quote := envelope.Quote()
+	if quote == "" {
+		// 兜底：部分适配器把引用内容拼进正文（[引用：...] / > 引用：...）。
+		if extracted, rest := extractQuoteFromText(text); extracted != "" {
+			quote, text = extracted, rest
+		}
+	}
 	reply := b.processor.Handle(ctx, Inbound{
 		ExternalUserID:    *envelope.ExternalUserID,
 		ExternalMessageID: *envelope.ExternalMessageID,
 		Text:              text,
-		Quote:             envelope.Quote(),
+		Quote:             quote,
 	})
 	b.sendReply(ctx, envelope, reply)
 }
