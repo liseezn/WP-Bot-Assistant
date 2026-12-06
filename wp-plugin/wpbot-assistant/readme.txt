@@ -3,7 +3,7 @@ Contributors: liseezn
 Tags: rest-api, application-passwords, automation, bot, drafts
 Requires at least: 6.5
 Requires PHP: 8.1
-Stable tag: 0.8.8
+Stable tag: 0.8.9
 
 Controlled WordPress REST API (wpbot/v1) used by the WP Bot Assistant Relay.
 
@@ -83,6 +83,10 @@ Phase 1 is single-site focused. Multisite sites can activate it per site, but
 network-wide behaviour has not been validated.
 
 == Changelog ==
+
+= 0.8.9 =
+* 修复致命错误：补回缺失的 `filter_attribution_date` 与 `allow_extra_upload_mimes` 方法（此前注册到 `get_the_date`/`get_the_time`/`upload_mimes` 的回调不存在，导致前台与后台 500、媒体上传失败）。
+* 静态钩子集中声明（`Plugin::static_hooks()`），契约测试逐个校验回调可调用。
 
 = 0.8.8 =
 * 更新接口整段 try/catch：任何未预期异常返回带 `exception` 的 WP_UPSTREAM_ERROR，不再裸 500。

@@ -15,6 +15,17 @@
 3. 若是本插件：确认版本 ≥ 0.8.6（启动阶段不再注册任何新增全局过滤器），必要时重装插件 zip；
 4. 站点已不可用且要重新接入：管理台 **站点 → 删除 → 强制删除并清理**，再走一次配对。
 
+## 1.1 站点/后台 500：钩子回调不存在（PHP Fatal）
+
+**现象**：激活插件后前台首页、归档页、后台文章列表 500；`debug.log` 出现 `Uncaught TypeError: call_user_func_array(): Argument #1 ($callback) must be a valid callback, class WPBot\Assistant\Plugin does not have a method "xxx"`。
+
+**原因**：插件向 WordPress 钩子注册了不存在的方法。
+
+**处理**
+
+1. 升级到插件 **≥ 0.8.9**（补回 `filter_attribution_date` / `allow_extra_upload_mimes`，并把静态钩子集中到 `Plugin::static_hooks()` 由契约测试逐个校验）；
+2. 若曾在旧版本下编辑过文章，内容不受影响，重新保存即可。
+
 ## 2. 站点事件轮询一直失败（`site.events_poll_failed`）
 
 **现象**：日志每 30 分钟一条 `site.events_poll_failed`，带 `error_code` 与 `error`。

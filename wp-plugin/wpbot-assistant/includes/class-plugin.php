@@ -76,9 +76,10 @@ final class Plugin {
 		self::$booted = true;
 
 		add_action( 'rest_api_init', array( self::instance(), 'register_routes' ) );
-		// 微信 Bot 创建的说说：把「来自微信BOT」显示在日期旁边（时间/阅读量区域）。
-		add_filter( 'get_the_date', array( self::class, 'filter_attribution_date' ), 10, 3 );
-		add_filter( 'get_the_time', array( self::class, 'filter_attribution_date' ), 10, 3 );
+		// 静态钩子集中声明，boot() 逐一注册；契约测试会校验每个回调可调用。
+		foreach ( self::static_hooks() as $hook ) {
+			add_filter( $hook[0], $hook[1], $hook[2], $hook[3] );
+		}
 		Admin_Settings::ensure_route_secret();
 		add_filter( 'rest_post_dispatch', array( Rest\Rest_Controller::class, 'finalize_response' ), 10, 3 );
 		Admin_Settings::boot();
@@ -104,6 +105,61 @@ final class Plugin {
 	 */
 	public function controllers() {
 		return $this->controllers;
+	}
+
+	/**
+	 * 插件注册的静态钩子（hook、callback、priority、accepted_args）。
+	 *
+	 * @return array<int,array{0:string,1:array,2:int,3:int}>
+	 */
+	public static function static_hooks() {
+		return array(
+			array( 'get_the_date', array( self::class, 'filter_attribution_date' ), 10, 3 ),
+			array( 'get_the_time', array( self::class, 'filter_attribution_date' ), 10, 3 ),
+		);
+	}
+
+	/**
+	 * 扩展 WordPress 允许上传的 MIME（微信语音等）。
+	 *
+	 * @param array<string,string> $mimes Allowed mime map.
+	 * @return array<string,string>
+	 */
+	public static function allow_extra_upload_mimes( $mimes ) {
+		if ( ! is_array( $mimes ) ) {
+			$mimes = array();
+		}
+		$extra = array(
+			'silk' => 'audio/silk',
+			'amr'  => 'audio/amr',
+			'm4a'  => 'audio/mp4',
+			'opus' => 'audio/ogg',
+		);
+		foreach ( $extra as $ext => $mime ) {
+			if ( ! isset( $mimes[ $ext ] ) ) {
+				$mimes[ $ext ] = $mime;
+			}
+		}
+		return $mimes;
+	}
+
+	/**
+	 * 给微信 Bot 创建的说说日期追加来源标记（显示在日期/阅读量区域）。
+	 *
+	 * @param string $the_date Formatted date.
+	 * @param string $format   Date format.
+	 * @param object $post     Post object.
+	 * @return string
+	 */
+	public static function filter_attribution_date( $the_date, $format = '', $post = null ) {
+		if ( ! is_object( $post ) || ! isset( $post->ID ) || ! function_exists( 'get_post_meta' ) ) {
+			return $the_date;
+		}
+		$attribution = \get_post_meta( (int) $post->ID, '_wpbot_attribution', true );
+		if ( '' === $attribution ) {
+			return $the_date;
+		}
+		return trim( $the_date . ' · ' . $attribution );
 	}
 
 	/**
