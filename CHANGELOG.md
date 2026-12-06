@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.51 — 2026-12-06
+
+### Fixed — 插件致命错误（钩子回调不存在）
+
+- 插件 0.8.9 补回缺失的 `Plugin::filter_attribution_date()` 与 `Plugin::allow_extra_upload_mimes()`：此前向 `get_the_date`/`get_the_time`/`upload_mimes` 注册了不存在的方法，导致前台 500、后台文章列表致命错误、媒体上传失败、`wp_update_post` 500。
+- 静态钩子集中到 `Plugin::static_hooks()`，契约测试（T72）逐个校验回调可调用，防止同类问题复发。
+- 测试：Go 405、插件 72（+1）。
+
+
+
 ## 0.0.50 — 2026-12-06
 
 ### Fixed — 更新 500 可诊断 + 长回复不再丢失

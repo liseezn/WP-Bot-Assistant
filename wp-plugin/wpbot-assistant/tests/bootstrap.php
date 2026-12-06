@@ -2506,6 +2506,23 @@ function wp_get_attachment_url( $id ) {
 }
 
 /**
+ * @param int    $id      Post id.
+ * @param string $key     Meta key.
+ * @param bool   $single  Whether to return a single value.
+ * @return mixed
+ */
+function get_post_meta( $id, $key = '', $single = false ) {
+	$meta = isset( $GLOBALS['wpbot_post_meta'][ $id ] ) ? $GLOBALS['wpbot_post_meta'][ $id ] : array();
+	if ( '' === $key ) {
+		return $meta;
+	}
+	if ( ! array_key_exists( $key, $meta ) ) {
+		return $single ? '' : array();
+	}
+	return $meta[ $key ];
+}
+
+/**
  * @param int    $id    Post id.
  * @param string $key   Meta key.
  * @param mixed  $value Meta value.

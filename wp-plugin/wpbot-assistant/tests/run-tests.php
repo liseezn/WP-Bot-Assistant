@@ -3006,6 +3006,31 @@ wpbot_test(
 	}
 );
 
+wpbot_test(
+	'T72 every registered hook callback is callable',
+	static function () {
+		\WPBot\Assistant\Plugin::boot();
+
+		wpbot_assert_same( true, method_exists( 'WPBot\\Assistant\\Plugin', 'filter_attribution_date' ), 'filter_attribution_date exists' );
+		wpbot_assert_same( true, method_exists( 'WPBot\\Assistant\\Plugin', 'allow_extra_upload_mimes' ), 'allow_extra_upload_mimes exists' );
+
+		$bad = array();
+		foreach ( \WPBot\Assistant\Plugin::static_hooks() as $hook ) {
+			if ( ! is_callable( $hook[1] ) ) {
+				$owner = is_array( $hook[1] ) ? (string) $hook[1][0] : gettype( $hook[1] );
+				$bad[] = $hook[0] . ' => ' . $owner;
+			}
+		}
+		wpbot_assert_same( array(), $bad, 'static hooks with invalid callbacks' );
+
+		// get_the_date 过滤器必须真的能执行（曾因方法缺失导致前台 500）。
+		$post = (object) array( 'ID' => 1 );
+		$GLOBALS['wpbot_post_meta'][1]['_wpbot_attribution'] = '来自微信BOT';
+		wpbot_assert_same( '2026-12-06 · 来自微信BOT',
+			\WPBot\Assistant\Plugin::filter_attribution_date( '2026-12-06', 'Y-m-d', $post ), 'attribution date' );
+	}
+);
+
 /* -------------------------------------------------------------------------
  * Runner
  * ---------------------------------------------------------------------- */
