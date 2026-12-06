@@ -499,3 +499,35 @@ func TestParseAssistantStripsXMLMarkupFromText(t *testing.T) {
 		t.Fatalf("reply leaked markup: %q", out.Reply)
 	}
 }
+
+func TestAttachImageOnPublishedPostRequiresConfirmation(t *testing.T) {
+	f, provider := newAIFixture(t, nil)
+	f.fake.post = wpclient.Post{PostSummary: wpclient.PostSummary{ID: 42, Status: "publish", Title: "已发布"}}
+	provider.Responses = []string{`{"reply":"","tool_call":{"name":"wp_attach_image","arguments":{"post_id":42,"media_id":1080}}}`}
+	reply := f.processor.Handle(context.Background(), f.inbound("a1", "给文章 42 插一张图"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if pendingConfirmations(t, f) != 1 {
+		t.Fatalf("pending confirmations = %d, want 1", pendingConfirmations(t, f))
+	}
+	if f.fake.lastAttachID != 0 {
+		t.Fatalf("attach executed directly (id=%d), want confirmation", f.fake.lastAttachID)
+	}
+}
+
+func TestAttachImageOnDraftExecutesDirectly(t *testing.T) {
+	f, provider := newAIFixture(t, nil)
+	f.fake.post = wpclient.Post{PostSummary: wpclient.PostSummary{ID: 42, Status: "draft", Title: "草稿"}}
+	provider.Responses = []string{`{"reply":"","tool_call":{"name":"wp_attach_image","arguments":{"post_id":42,"media_id":1080}}}`}
+	reply := f.processor.Handle(context.Background(), f.inbound("a2", "给文章 42 插一张图"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if f.fake.lastAttachID != 42 || f.fake.lastAttachReq.MediaID != 1080 {
+		t.Fatalf("attach = %d %+v", f.fake.lastAttachID, f.fake.lastAttachReq)
+	}
+	if pendingConfirmations(t, f) != 0 {
+		t.Fatalf("pending confirmations = %d, want 0", pendingConfirmations(t, f))
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -62,6 +63,18 @@ func (p *Processor) handleSEO(
 	fields, parseErr := parseSEOFields(response.Content)
 	if parseErr != nil {
 		return p.fail(requestID, "AI_INVALID_OUTPUT", friendlyError("AI_INVALID_OUTPUT"))
+	}
+
+	if needsConfirmationFor(actionPostSetSEO, post.Status) {
+		payload := fmt.Sprintf(`{"post_id":%d,"seo_title":%s,"seo_description":%s,"focus_keyword":%s}`,
+			post.ID, jsonString(fields.seoTitle), jsonString(fields.seoDescription), jsonString(fields.focusKeyword))
+		return p.proposeAction(ctx, actionPostSetSEO, targetTypePost,
+			strconv.FormatInt(post.ID, 10), payload,
+			fmt.Sprintf("将要修改已发布文章的 SEO\n站点：%s\n文章：%s（ID %d）\n标题：%s\n描述：%s\n关键词：%s",
+				siteLine(site.Name), truncateRunes(post.Title, 80), post.ID,
+				truncateRunes(fields.seoTitle, 60), truncateRunes(fields.seoDescription, 80),
+				truncateRunes(fields.focusKeyword, 40)),
+			site, principal, requestID)
 	}
 
 	writeCtx, cancelWrite := context.WithTimeout(ctx, 2*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)

@@ -51,3 +51,35 @@ func TestHandleSEO(t *testing.T) {
 		t.Fatal("seo.updated audit missing")
 	}
 }
+
+func TestSEOCommandOnPublishedRequiresConfirmation(t *testing.T) {
+	f, provider := newAIFixture(t, nil)
+	f.fake.post = wpclient.Post{PostSummary: wpclient.PostSummary{ID: 66, Title: "已发布", Status: "publish"}, Content: "<p>x</p>"}
+	provider.Responses = []string{`{"seo_title":"标题","seo_description":"描述","focus_keyword":"关键词"}`}
+	reply := f.processor.Handle(context.Background(), f.inbound("s1", "seo 66"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if pendingConfirmations(t, f) != 1 {
+		t.Fatalf("pending = %d, want 1", pendingConfirmations(t, f))
+	}
+	if f.fake.lastSEOID != 0 {
+		t.Fatalf("seo executed directly on published post")
+	}
+}
+
+func TestSEOCommandOnDraftExecutesDirectly(t *testing.T) {
+	f, provider := newAIFixture(t, nil)
+	f.fake.post = wpclient.Post{PostSummary: wpclient.PostSummary{ID: 66, Title: "草稿", Status: "draft"}, Content: "<p>x</p>"}
+	provider.Responses = []string{`{"seo_title":"标题","seo_description":"描述","focus_keyword":"关键词"}`}
+	reply := f.processor.Handle(context.Background(), f.inbound("s2", "seo 66"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if f.fake.lastSEOID != 66 {
+		t.Fatalf("seo = %d, want 66", f.fake.lastSEOID)
+	}
+	if pendingConfirmations(t, f) != 0 {
+		t.Fatalf("pending = %d, want 0", pendingConfirmations(t, f))
+	}
+}

@@ -15,14 +15,16 @@ import (
 
 // 写路径的动作名与目标类型（与 docs/ai-tools.md、tasks.action 同一词表）。
 const (
-	actionPostPublish    = "post.publish"
-	actionPostTrash      = "post.trash"
-	actionPostUpdate     = "post.update"
-	actionCommentApprove = "comment.approve"
-	actionCommentSpam    = "comment.spam"
-	actionCommentTrash   = "comment.trash"
-	actionMediaUpload    = "media.upload"
-	actionPostCreate     = "post.create"
+	actionPostPublish     = "post.publish"
+	actionPostTrash       = "post.trash"
+	actionPostUpdate      = "post.update"
+	actionCommentApprove  = "comment.approve"
+	actionCommentSpam     = "comment.spam"
+	actionCommentTrash    = "comment.trash"
+	actionMediaUpload     = "media.upload"
+	actionPostCreate      = "post.create"
+	actionPostAttachImage = "post.attach_image"
+	actionPostSetSEO      = "post.set_seo"
 
 	targetTypePost    = "post"
 	targetTypeComment = "comment"

@@ -100,10 +100,57 @@ func (e *Executor) Execute(ctx context.Context, t store.Task) (string, error) {
 		return e.uploadMedia(ctx, client, t)
 	case actionPostCreate:
 		return e.createDraft(ctx, client, t)
+	case actionPostAttachImage:
+		return e.attachImage(ctx, client, t)
+	case actionPostSetSEO:
+		return e.setSEO(ctx, client, t)
 	default:
 		return "", task.PermanentError(task.CodeToolNotAllowed,
 			fmt.Errorf("unsupported task action %q", t.Action))
 	}
+}
+
+type attachImagePayload struct {
+	PostID  int64  `json:"post_id"`
+	MediaID int64  `json:"media_id"`
+	URL     string `json:"url"`
+	Alt     string `json:"alt"`
+	Caption string `json:"caption"`
+}
+
+func (e *Executor) attachImage(ctx context.Context, client WPClient, t store.Task) (string, error) {
+	var payload attachImagePayload
+	if err := json.Unmarshal([]byte(t.PayloadJSON), &payload); err != nil {
+		return "", task.PermanentError("INPUT_INVALID_TYPE", err)
+	}
+	post, err := client.AttachImage(ctx, payload.PostID, wpclient.AttachImageRequest{
+		MediaID: payload.MediaID, URL: payload.URL, Alt: payload.Alt, Caption: payload.Caption,
+	}, t.IdempotencyKey)
+	if err != nil {
+		return "", classifyExecutionError(err)
+	}
+	return fmt.Sprintf(`{"post_id":%d,"status":%q}`, post.ID, post.Status), nil
+}
+
+type setSEOPayload struct {
+	PostID       int64  `json:"post_id"`
+	Title        string `json:"seo_title"`
+	Description  string `json:"seo_description"`
+	FocusKeyword string `json:"focus_keyword"`
+}
+
+func (e *Executor) setSEO(ctx context.Context, client WPClient, t store.Task) (string, error) {
+	var payload setSEOPayload
+	if err := json.Unmarshal([]byte(t.PayloadJSON), &payload); err != nil {
+		return "", task.PermanentError("INPUT_INVALID_TYPE", err)
+	}
+	seo, err := client.SetSEO(ctx, payload.PostID, wpclient.SEORequest{
+		Title: payload.Title, Description: payload.Description, FocusKeyword: payload.FocusKeyword,
+	}, t.IdempotencyKey)
+	if err != nil {
+		return "", classifyExecutionError(err)
+	}
+	return fmt.Sprintf(`{"post_id":%d,"seo_title":%q}`, seo.ID, seo.Title), nil
 }
 
 type mediaUploadPayload struct {
