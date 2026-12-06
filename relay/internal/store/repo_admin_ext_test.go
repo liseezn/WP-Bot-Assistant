@@ -110,3 +110,33 @@ func TestMembershipsForSite(t *testing.T) {
 		t.Fatalf("memberships = %+v err=%v", memberships, err)
 	}
 }
+
+func TestDeleteSiteForce(t *testing.T) {
+	st := openMigratedStore(t)
+	ctx := context.Background()
+	user, _ := st.CreateUser(ctx, "删站用户")
+	site, err := st.CreateSite(ctx, CreateSiteInput{
+		URL: "https://dead.example.com", Name: "坏站", RouteSecret: "abcdefghij", CredentialRef: "cred",
+	})
+	if err != nil {
+		t.Fatalf("CreateSite: %v", err)
+	}
+	if err := st.UpsertMembership(ctx, site.ID, user.ID, RoleOwner); err != nil {
+		t.Fatalf("UpsertMembership: %v", err)
+	}
+	if _, _, err := st.CreateTask(ctx, CreateTaskInput{
+		SiteID: site.ID, UserID: user.ID, Action: "post.publish",
+		PayloadJSON: `{}`, PayloadHash: "hash", IdempotencyKey: "idem-force-1", MaxAttempts: 3,
+	}); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if err := st.DeleteSite(ctx, site.ID); !errors.Is(err, ErrSiteInUse) {
+		t.Fatalf("DeleteSite = %v, want ErrSiteInUse", err)
+	}
+	if err := st.DeleteSiteForce(ctx, site.ID); err != nil {
+		t.Fatalf("DeleteSiteForce: %v", err)
+	}
+	if _, err := st.GetSite(ctx, site.ID); !errors.Is(err, ErrSiteNotFound) {
+		t.Fatalf("GetSite after force delete = %v", err)
+	}
+}

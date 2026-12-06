@@ -702,6 +702,43 @@ func TestUsersPrincipalsTaskRetryAPI(t *testing.T) {
 	}
 }
 
+func TestSiteForceDeleteAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	csrf, _ := loginPayload["csrf"].(string)
+
+	site, err := f.store.CreateSite(context.Background(), store.CreateSiteInput{
+		URL: "https://dead.example.com", Name: "坏站", RouteSecret: "abcdefghij", CredentialRef: "cred",
+	})
+	if err != nil {
+		t.Fatalf("CreateSite: %v", err)
+	}
+	if _, _, err := f.store.CreateTask(context.Background(), store.CreateTaskInput{
+		SiteID: site.ID, UserID: f.userID, Action: "post.publish",
+		PayloadJSON: `{}`, PayloadHash: "hash", IdempotencyKey: "idem-force-api", MaxAttempts: 3,
+	}); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+
+	path := "/admin/api/sites/" + strconv.FormatInt(site.ID, 10)
+	response, _ = f.request(t, http.MethodDelete, path, nil, cookie, csrf)
+	if response.StatusCode != http.StatusConflict {
+		t.Fatalf("plain delete = %d, want 409", response.StatusCode)
+	}
+	response, _ = f.request(t, http.MethodDelete, path+"?force=1", nil, cookie, csrf)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("force delete = %d", response.StatusCode)
+	}
+	if _, err := f.store.GetSite(context.Background(), site.ID); err == nil {
+		t.Fatal("site still exists after force delete")
+	}
+}
+
 func TestUserAutoConfirmAPI(t *testing.T) {
 	f := newAdminFixture(t, "test-password-123")
 	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",

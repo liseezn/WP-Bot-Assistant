@@ -359,12 +359,33 @@ func (a *IlinkAdapter) envelopeFromMessage(msg *ilink.Message) (Envelope, bool) 
 	}, true
 }
 
+// firstQuoteTitle 返回引用回复里被引用消息的摘要（普通消息返回空串）。
+func firstQuoteTitle(msg *ilink.Message) string {
+	for _, item := range msg.Items {
+		if item.RefMsg == nil {
+			continue
+		}
+		title := strings.TrimSpace(item.RefMsg.Title)
+		if title == "" && item.RefMsg.Item != nil && item.RefMsg.Item.Text != nil {
+			title = strings.TrimSpace(item.RefMsg.Item.Text.Text)
+		}
+		if title != "" {
+			return truncateRef(title, 500)
+		}
+	}
+	return ""
+}
+
 // ilinkEventFromMessage 按首个可识别的内容项决定事件类型与最小负载。
 //
 // 负载只放契约允许的摘要信息：媒体只传引用（截断），不内联二进制与凭据。
 func ilinkEventFromMessage(msg *ilink.Message) (string, map[string]any, bool) {
 	if text := strings.TrimSpace(msg.Text()); text != "" {
-		return EventMessageText, map[string]any{"text": text}, true
+		payload := map[string]any{"text": text}
+		if quote := firstQuoteTitle(msg); quote != "" {
+			payload["quote"] = quote
+		}
+		return EventMessageText, payload, true
 	}
 	for _, item := range msg.Items {
 		switch item.Type {

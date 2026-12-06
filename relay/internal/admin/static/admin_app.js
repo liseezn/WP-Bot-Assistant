@@ -970,6 +970,7 @@
     var [status, setStatus] = useState('all');
     var [editing, setEditing] = useState(null);
     var [removing, setRemoving] = useState(null);
+    var [forceHint, setForceHint] = useState(false);
     var [saving, setSaving] = useState(false);
     var list = res.data && res.data.sites || [];
     var filtered = useMemo(function () {
@@ -1016,16 +1017,21 @@
       }
       setSaving(false);
     }
-    async function confirmRemove() {
+    async function confirmRemove(force) {
       if (!removing) return;
       setSaving(true);
       try {
-        await api('/admin/api/sites/' + removing.id, {}, 'DELETE');
+        await api('/admin/api/sites/' + removing.id + (force ? '?force=1' : ''), {}, 'DELETE');
         props.notify('站点 ' + removing.id + ' 已删除');
         setRemoving(null);
+        setForceHint(false);
         res.reload();
       } catch (e) {
-        props.notify('删除失败：' + e.message, 'bad');
+        if (!force && String(e.message).indexOf('任务或确认记录') >= 0) {
+          setForceHint(true);
+        } else {
+          props.notify('删除失败：' + e.message, 'bad');
+        }
       }
       setSaving(false);
     }
@@ -1244,25 +1250,34 @@
         }));
       }
     }))) : null, removing ? /*#__PURE__*/React.createElement(Modal, {
-      title: "\u5220\u9664\u7AD9\u70B9",
+      title: forceHint ? '强制删除站点' : '删除站点',
       icon: "Trash2",
       onClose: function () {
         setRemoving(null);
+        setForceHint(false);
       },
       footer: /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
         className: "btn",
         onClick: function () {
           setRemoving(null);
+          setForceHint(false);
         }
       }, "\u53D6\u6D88"), /*#__PURE__*/React.createElement("button", {
         className: "btn btn-danger",
-        onClick: confirmRemove,
+        onClick: function () {
+          confirmRemove(forceHint);
+        },
         disabled: saving
       }, /*#__PURE__*/React.createElement(Icon, {
         name: "Trash2",
         size: 13
-      }), " \u786E\u8BA4\u5220\u9664"))
-    }, /*#__PURE__*/React.createElement("div", {
+      }), " ", forceHint ? '强制删除并清理' : '确认删除'))
+    }, forceHint ? /*#__PURE__*/React.createElement("div", {
+      className: "banner banner-bad"
+    }, /*#__PURE__*/React.createElement(Icon, {
+      name: "AlertTriangle",
+      size: 14
+    }), /*#__PURE__*/React.createElement("span", null, "\u7AD9\u70B9 ", /*#__PURE__*/React.createElement("b", null, removing.name), "\uFF08#", removing.id, "\uFF09\u4ECD\u6709\u4EFB\u52A1\u6216\u786E\u8BA4\u8BB0\u5F55\u3002\u5F3A\u5236\u5220\u9664\u4F1A", /*#__PURE__*/React.createElement("b", null, "\u4E00\u5E76\u6E05\u7406\u8BE5\u7AD9\u70B9\u7684\u4EFB\u52A1\u3001\u786E\u8BA4\u8BB0\u5F55\u4E0E\u4E8B\u4EF6"), "\uFF0C\u4E0D\u53EF\u64A4\u9500\u3002\u9002\u7528\u4E8E\u7AD9\u70B9\u5DF2\u5931\u6548\u3001\u51C6\u5907\u91CD\u65B0\u63A5\u5165\u7684\u573A\u666F\u3002")) : /*#__PURE__*/React.createElement("div", {
       className: "banner banner-warn"
     }, /*#__PURE__*/React.createElement(Icon, {
       name: "AlertTriangle",

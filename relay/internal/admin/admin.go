@@ -449,7 +449,12 @@ func (h *Handler) handleSiteDelete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "站点 ID 不合法")
 		return
 	}
-	if err := h.store.DeleteSite(r.Context(), id); err != nil {
+	force := r.URL.Query().Get("force") == "1" || r.URL.Query().Get("force") == "true"
+	deleteSite := h.store.DeleteSite
+	if force {
+		deleteSite = h.store.DeleteSiteForce
+	}
+	if err := deleteSite(r.Context(), id); err != nil {
 		switch {
 		case errors.Is(err, store.ErrSiteNotFound):
 			writeError(w, http.StatusNotFound, "WP_OBJECT_NOT_FOUND", "站点不存在")

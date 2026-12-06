@@ -454,3 +454,20 @@ func extractConfirmationCode(t *testing.T, text string) string {
 	}
 	return code
 }
+
+func TestAssistantQuoteIncludedInPrompt(t *testing.T) {
+	var captured ai.Request
+	f, _ := newAIFixture(t, &ai.Fake{Fn: func(_ context.Context, req ai.Request) (ai.Response, error) {
+		captured = req
+		return ai.Response{Content: `{"reply":"看到引用了"}`, Model: "fake"}, nil
+	}})
+	in := f.inbound("quote-1", "帮我看看这个")
+	in.Quote = "被引用的原文"
+	reply := f.processor.Handle(context.Background(), in)
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if !strings.Contains(captured.User, "被引用的原文") {
+		t.Fatalf("prompt user = %q", captured.User)
+	}
+}
