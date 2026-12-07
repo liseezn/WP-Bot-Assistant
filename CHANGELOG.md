@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.77 — 2026-12-07
+
+### Docs — 产品与安全文档补齐（重构 §15）
+
+- 新增 [产品设计](docs/product/PRODUCT-DESIGN.md)：定位、四类场景、交互原则、回复模板、非目标。
+- 新增 [用户流程](docs/product/USER-FLOWS.md)：首次使用、写改发管、出错与核对。
+- 新增 [安全整改清单](docs/security/SECURITY-REMEDIATION.md)：已落地控制与证据、待办、非目标。
+- 文档索引与重构路线同步引用；docs-check 50 篇 0 错误。
+
+
+
 ## 0.0.76 — 2026-12-07
 
 ### Added — 工具动态加载（重构阶段六起步）

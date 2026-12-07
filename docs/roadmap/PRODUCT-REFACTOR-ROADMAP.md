@@ -21,6 +21,7 @@
 - 迁移 0010 `context_v2`：`relay/migrations/0010_context_v2.sql`，`docs/sql/` 镜像一致。
 - 隔离与持久化：`internal/store/repo_context_test.go`、`internal/relay/context_test.go`。
 - 待核对门禁与核对流程：`internal/store/repo_reconcile_test.go`、`internal/relay/reconcile_test.go`、`internal/admin/admin_test.go`（`TestTaskReconcileAPI`）。
+- 产品与安全文档：[产品设计](../product/PRODUCT-DESIGN.md)、[用户流程](../product/USER-FLOWS.md)、[安全整改清单](../security/SECURITY-REMEDIATION.md)。
 - 多步骤任务步骤模型：`internal/store/repo_task_steps_test.go`、`docs/architecture/TASK-ORCHESTRATOR.md`。
 - 当前任务指代：`internal/relay/context_test.go`（确认后记录、`任务` 回退展示、`新对话` 清空、提示词注入）。
 - 统一门禁：`internal/relay/action_test.go`（命令/工具/任务执行器撤销授权后均拒绝）、`docs/architecture/UNIFIED-ACTION-LAYER.md`。
