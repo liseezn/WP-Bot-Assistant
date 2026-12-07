@@ -368,6 +368,16 @@ func itemTypeSummary(msg *ilink.Message) string {
 	return strings.Join(parts, ",")
 }
 
+// hasRefItem 判断消息里是否有 ref_msg（引用）结构。
+func hasRefItem(msg *ilink.Message) bool {
+	for _, item := range msg.Items {
+		if item.RefMsg != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // firstQuoteTitle 返回引用回复里被引用消息的摘要（普通消息返回空串）。
 func firstQuoteTitle(msg *ilink.Message) string {
 	for _, item := range msg.Items {
@@ -397,7 +407,15 @@ func ilinkEventFromMessage(msg *ilink.Message) (string, map[string]any, bool) {
 			// 诊断用：没有引用时记录上游下发了哪些 item 类型。
 			payload["item_types"] = types
 		}
+		// 上游若下发了 ref_msg 但内容为空，也让排障能看出来。
+		if hasRefItem(msg) {
+			payload["has_ref"] = true
+		}
 		return EventMessageText, payload, true
+	}
+	if quote := firstQuoteTitle(msg); quote != "" {
+		// 只有引用、没有正文（部分客户端把回复文本也放进 ref_msg）：按引用内容处理。
+		return EventMessageText, map[string]any{"text": quote, "quote": quote, "from_ref": true}, true
 	}
 	for _, item := range msg.Items {
 		switch item.Type {
@@ -437,7 +455,11 @@ func ilinkEventFromMessage(msg *ilink.Message) (string, map[string]any, bool) {
 			return EventMessageUnknown, map[string]any{"reason": "video_unverified"}, true
 		}
 	}
-	return EventMessageUnknown, map[string]any{"reason": "no_supported_item"}, true
+	return EventMessageUnknown, map[string]any{
+		"reason":     "no_supported_item",
+		"item_types": itemTypeSummary(msg),
+		"has_ref":    hasRefItem(msg),
+	}, true
 }
 
 // ilinkMediaRef 优先使用完整 URL，其次加密查询参数；两者都只作为不透明引用。

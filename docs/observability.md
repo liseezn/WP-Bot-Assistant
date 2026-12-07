@@ -223,6 +223,7 @@
 | task.reconciliation_required | 远端结果不可判定，进入 NEEDS_RECONCILIATION | error | task_id、error_code、outcome | 是 |
 | wp.request_failed | WordPress API 返回非 2xx 或网络错误 | warn | site_id、task_id、error_code、duration_ms | 写操作 |
 | audit.write_failed | 审计写入失败 | error | request_id、error_code、audit_event_id 缺失 | 否 |
+| channel.message_unsupported | 收到无法识别的上游消息（常见于引用卡片），带 reason/item_types/has_ref | warn | channel_account_id、reason、item_types、has_ref | 是 |
 | plan.created | 多步骤计划通过校验并落成任务与步骤 | info | task_id、steps | 是 |
 | user.content_preferences_changed | 管理台修改用户内容偏好 | info | user_id、default_post_status、default_language | 是 |
 | db.migration_applied | 启动时迁移成功 | info | message 内含 schema_version、duration_ms | 否 |
