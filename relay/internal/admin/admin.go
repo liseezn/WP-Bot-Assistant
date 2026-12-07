@@ -501,7 +501,20 @@ func (h *Handler) handleTasks(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(tasks))
 	for _, task := range tasks {
+		steps, _ := h.store.ListTaskSteps(r.Context(), task.ID)
+		stepOut := make([]map[string]any, 0, len(steps))
+		failedStep := ""
+		for _, step := range steps {
+			if step.Status == store.TaskStepFailed && failedStep == "" {
+				failedStep = step.StepType
+			}
+			stepOut = append(stepOut, map[string]any{
+				"step_no": step.StepNo, "type": step.StepType, "status": step.Status,
+				"error_code": step.ErrorCode,
+			})
+		}
 		out = append(out, map[string]any{
+			"steps": stepOut, "failed_step": failedStep,
 			"id": task.ID, "site_id": task.SiteID, "user_id": task.UserID,
 			"action": task.Action, "status": task.Status,
 			"attempt_count": task.AttemptCount, "max_attempts": task.MaxAttempts,
