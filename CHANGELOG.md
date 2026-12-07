@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.59 — 2026-12-07
+
+### Added — 创建（含说说）收敛到统一 Service（重构阶段二 · PR-4 续）
+
+- `post.create` 收敛：命令 `新建` / `说说` 与 AI 工具 `wp_create_draft` / `wp_create_shuoshuo` 都走 `performWriteAction`（同一校验/风险/执行/审计）。
+- 说说创建保留原有行为：`type=shuoshuo` 自动拼图（`image` 参数）、`source=wechat`、回复带「发布/查看」指引；审计沿用 `shuoshuo.created`。
+- 移除工具执行器里重复的创建实现。
+- 测试：Go 432 保持通过（创建/草稿相关用例全部通过）。
+
+
+
 ## 0.0.58 — 2026-12-07
 
 ### Added — 插图/SEO 收敛到统一 Service（重构阶段二 · PR-4 续）

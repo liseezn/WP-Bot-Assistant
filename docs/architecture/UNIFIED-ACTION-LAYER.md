@@ -1,6 +1,6 @@
 # 统一业务执行层（Unified Action Layer）
 
-**版本：1.1.0｜文档修订：2026-12-07｜状态：插图/SEO 已收敛到统一 Service（Relay 0.0.58），其余动作待迁移**
+**版本：1.2.0｜文档修订：2026-12-07｜状态：创建/插图/SEO 已收敛到统一 Service（Relay 0.0.59），其余动作待迁移**
 
 ## 1. 目标
 
@@ -32,14 +32,14 @@
 |---|---|---|
 | `post.attach_image` | 已收敛 | 命令 `插图` 与工具 `wp_attach_image` 共用 `performWriteAction` |
 | `post.set_seo` | 已收敛 | 命令 `seo <ID>` 与工具 `wp_set_seo` 共用 `performWriteAction` |
-| `post.create` | 待迁移 | 仍由 `handleCreatePost` / `ToolCreateDraft` / `ToolCreateShuoshuo` 实现 |
+| `post.create`（含说说） | 已收敛 | 命令 `新建` / `说说` 与工具 `wp_create_draft` / `wp_create_shuoshuo` 共用 `performWriteAction`；`type=shuoshuo` 自动拼图与来源标记 |
 | `post.update` | 待迁移 | 仍由 `handleUpdatePost` / `handleUpdateTool` 实现 |
 | `post.publish` / `post.trash` | 待迁移 | 仍由 `handlePropose` / `proposeToolAction` 实现 |
 | 评论与媒体 | 待迁移 | `handleCommentPropose` / `handleMediaPropose` |
 
 `performWriteAction` 的统一流程：站点权限门禁 → 参数校验 → 读取目标 → 风险判断（L2/L3 走确认）→ 执行（带幂等键）→ 审计（保留动作专属事件，如 `post.image_attached`、`seo.updated`）→ 记录当前文章。
 
-下一步：把 `post.create` / `post.update` 迁入同一 `actionSpec`，再迁移发布/回收与评论、媒体。
+下一步：把 `post.update` 迁入同一 `actionSpec`（已发布内容需先读状态），再迁移发布/回收与评论、媒体。
 
 ## 4. 测试证据
 

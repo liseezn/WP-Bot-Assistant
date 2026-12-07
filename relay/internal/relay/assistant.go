@@ -216,7 +216,26 @@ func (p *Processor) runToolCall(
 		return p.fail(requestID, code, friendlyError(code))
 	}
 
-	// 统一动作层：插图/SEO 走与命令完全相同的 Service（校验/风险/执行/审计）。
+	// 统一动作层：创建/插图/SEO 走与命令完全相同的 Service（校验/风险/执行/审计）。
+	if def.Name == tool.ToolCreateDraft || def.Name == tool.ToolCreateShuoshuo {
+		createArgs := actionArgs{
+			Type:          "post",
+			Title:         args.String("title"),
+			Content:       args.String("content"),
+			Excerpt:       args.String("excerpt"),
+			Slug:          args.String("slug"),
+			ContentFormat: args.String("content_format"),
+			Categories:    args.Ints("categories"),
+			Tags:          args.Ints("tags"),
+		}
+		if def.Name == tool.ToolCreateShuoshuo {
+			createArgs = actionArgs{Type: "shuoshuo", Content: args.String("content"), Image: args.String("image")}
+		}
+		return p.performWriteAction(ctx, actionPostCreate, createArgs,
+			actionCall{Action: actionPostCreate, Tool: def.Name, Caller: "ai"},
+			toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID),
+			site, principal, requestID)
+	}
 	if def.Name == tool.ToolAttachImage || def.Name == tool.ToolSetSEO {
 		actionType := actionNameForTool(def.Name)
 		return p.performWriteAction(ctx, actionType, actionArgsFromTool(def.Name, args),
@@ -386,26 +405,6 @@ func (p *Processor) executeTool(
 		}
 		body = renderComment(site.Name, comment)
 
-	case tool.ToolCreateDraft:
-		var post wpclient.Post
-		post, err = client.CreatePost(callCtx, wpclient.CreatePostRequest{
-			Type:          args.String("type"),
-			Title:         args.String("title"),
-			Content:       args.String("content"),
-			Excerpt:       args.String("excerpt"),
-			Slug:          args.String("slug"),
-			Status:        "draft",
-			ContentFormat: args.String("content_format"),
-			Categories:    args.Ints("categories"),
-			Tags:          args.Ints("tags"),
-		}, toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID))
-		if err != nil {
-			code = errorCodeOf(err, "SITE_UNREACHABLE")
-			break
-		}
-		p.contexts.SetCurrentPost(ctx, principal.ID, site.ID, post.ID, post.Type)
-		body = renderCreatedDraft(site.Name, post)
-
 	case tool.ToolListFriendPosts:
 		limit := args.Int("limit")
 		if limit <= 0 || limit > 20 {
@@ -520,21 +519,6 @@ func (p *Processor) executeTool(
 			break
 		}
 		body = renderSiteEvents(site.Name, events)
-
-	case tool.ToolCreateShuoshuo:
-		var post wpclient.Post
-		content := shuoshuoContent(args.String("content"), args.String("image"))
-		post, err = client.CreatePost(callCtx, wpclient.CreatePostRequest{
-			Type:    "shuoshuo",
-			Content: content,
-			Source:  "wechat",
-			Status:  "draft",
-		}, toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID))
-		if err != nil {
-			code = errorCodeOf(err, "SITE_UNREACHABLE")
-			break
-		}
-		body = renderCreatedDraft(site.Name, post)
 
 	default:
 		code = "PERM_TOOL_NOT_ALLOWED"
