@@ -522,6 +522,21 @@ idempotency_key = base32(sha256(
 
 **输出**：`{ "id": 66, "seo_title": "...", "seo_description": "...", "focus_keyword": "..." }`。
 
+## 4.23 多步骤计划（plan 输出）
+
+模型可以不调用工具，而是输出 `plan`：
+
+```json
+{"reply":"我分几步来做","plan":{"steps":[
+  {"type":"create_post","input":{"title":"标题","content":"正文"}},
+  {"type":"upload_media","input":{"url":"https://…/a.png"}},
+  {"type":"set_seo","input":{"post_id":1,"seo_title":"…"}}
+]}}
+```
+
+- 步骤类型白名单：`create_post` / `update_post` / `attach_image` / `upload_media` / `set_seo` / `verify_post`；单任务最多 8 步。
+- 服务端校验后创建 `plan.run` 任务与步骤，Worker 顺序执行、逐步落状态；失败即停止并在「任务 <ID>」里显示失败步骤。
+
 ## 5. 上下文与输出裁剪
 
 | 场景 | 规则 |

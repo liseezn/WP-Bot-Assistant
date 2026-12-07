@@ -1,0 +1,129 @@
+package relay
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
+)
+
+func TestValidatePlan(t *testing.T) {
+	if err := validatePlan(&assistantPlan{}); err == nil {
+		t.Fatal("empty plan must fail")
+	}
+	tooMany := &assistantPlan{}
+	for i := 0; i < 9; i++ {
+		tooMany.Steps = append(tooMany.Steps, assistantPlanStep{Type: "create_post", Input: json.RawMessage(`{}`)})
+	}
+	if err := validatePlan(tooMany); err == nil {
+		t.Fatal("9 steps must fail")
+	}
+	if err := validatePlan(&assistantPlan{Steps: []assistantPlanStep{{Type: "rm_rf", Input: json.RawMessage(`{}`)}}}); err == nil {
+		t.Fatal("unsupported type must fail")
+	}
+	if err := validatePlan(&assistantPlan{Steps: []assistantPlanStep{{Type: "create_post", Input: json.RawMessage(`"x"`)}}}); err == nil {
+		t.Fatal("non-object input must fail")
+	}
+	ok := &assistantPlan{Steps: []assistantPlanStep{
+		{Type: "upload_media", Input: json.RawMessage(`{"url":"https://x/a.png"}`)},
+		{Type: "create_post", Input: json.RawMessage(`{"title":"t","content":"c"}`)},
+		{Type: "set_seo", Input: json.RawMessage(`{"post_id":1}`)},
+	}}
+	if err := validatePlan(ok); err != nil {
+		t.Fatalf("valid plan: %v", err)
+	}
+}
+
+func TestAssistantPlanCreatesTaskWithSteps(t *testing.T) {
+	f, provider := newAIFixture(t, nil)
+	provider.Responses = []string{`{"reply":"我分几步来做","plan":{"steps":[` +
+		`{"type":"create_post","input":{"title":"标题","content":"正文"}},` +
+		`{"type":"set_seo","input":{"post_id":1,"seo_title":"SEO"}}]}}`}
+	reply := f.processor.Handle(context.Background(), f.inbound("plan-1", "帮我建文章并设置 SEO"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	text := replyPlainText(reply)
+	if !strings.Contains(text, "已受理多步骤任务") || !strings.Contains(text, "create_post") {
+		t.Fatalf("reply = %q", text)
+	}
+	tasks, err := f.store.ListTasks(context.Background(), store.TaskFilter{SiteID: f.site.ID, Limit: 5})
+	if err != nil || len(tasks) != 1 || tasks[0].Action != actionPlanRun {
+		t.Fatalf("tasks = %+v err=%v", tasks, err)
+	}
+	steps, err := f.store.ListTaskSteps(context.Background(), tasks[0].ID)
+	if err != nil || len(steps) != 2 || steps[0].StepType != "create_post" {
+		t.Fatalf("steps = %+v err=%v", steps, err)
+	}
+}
+
+func TestExecutorRunsPlanSteps(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	plan := assistantPlan{Steps: []assistantPlanStep{
+		{Type: "create_post", Input: json.RawMessage(`{"title":"标题","content":"正文"}`)},
+		{Type: "set_seo", Input: json.RawMessage(`{"post_id":7,"seo_title":"SEO"}`)},
+	}}
+	payload, _ := json.Marshal(plan)
+	created, _, err := f.store.CreateTask(ctx, store.CreateTaskInput{
+		SiteID: f.site.ID, UserID: f.user.ID, Action: actionPlanRun,
+		PayloadJSON: string(payload), PayloadHash: "hash", IdempotencyKey: "idem-plan-exec", MaxAttempts: 3,
+	})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if err := f.store.CreateTaskSteps(ctx, created.ID, []store.TaskStepInput{
+		{StepType: "create_post", InputJSON: `{"title":"标题","content":"正文"}`},
+		{StepType: "set_seo", InputJSON: `{"post_id":7,"seo_title":"SEO"}`},
+	}); err != nil {
+		t.Fatalf("CreateTaskSteps: %v", err)
+	}
+	executor := NewExecutor(f.store, f.cipher, f.processor.cfg, f.processor.logger,
+		func(url, user, pass, secret string) (WPClient, error) { return f.fake, nil })
+	if _, err := executor.Execute(ctx, created); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	steps, _ := f.store.ListTaskSteps(ctx, created.ID)
+	for _, step := range steps {
+		if step.Status != store.TaskStepSucceeded {
+			t.Fatalf("step %d status = %q", step.StepNo, step.Status)
+		}
+	}
+	if f.fake.lastSEOID != 7 {
+		t.Fatalf("seo id = %d", f.fake.lastSEOID)
+	}
+}
+
+func TestExecutorMarksFailedPlanStep(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	plan := assistantPlan{Steps: []assistantPlanStep{
+		{Type: "set_seo", Input: json.RawMessage(`{"post_id":7,"seo_title":"SEO"}`)},
+	}}
+	payload, _ := json.Marshal(plan)
+	created, _, err := f.store.CreateTask(ctx, store.CreateTaskInput{
+		SiteID: f.site.ID, UserID: f.user.ID, Action: actionPlanRun,
+		PayloadJSON: string(payload), PayloadHash: "hash", IdempotencyKey: "idem-plan-fail", MaxAttempts: 3,
+	})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if err := f.store.CreateTaskSteps(ctx, created.ID, []store.TaskStepInput{
+		{StepType: "set_seo", InputJSON: `{"post_id":7}`},
+	}); err != nil {
+		t.Fatalf("CreateTaskSteps: %v", err)
+	}
+	f.fake.seoErr = &wpclient.Error{Code: "WP_UPSTREAM_ERROR", Message: "boom"}
+	executor := NewExecutor(f.store, f.cipher, f.processor.cfg, f.processor.logger,
+		func(url, user, pass, secret string) (WPClient, error) { return f.fake, nil })
+	if _, err := executor.Execute(ctx, created); err == nil {
+		t.Fatal("Execute should fail")
+	}
+	steps, _ := f.store.ListTaskSteps(ctx, created.ID)
+	if steps[0].Status != store.TaskStepFailed || steps[0].ErrorCode != "WP_UPSTREAM_ERROR" {
+		t.Fatalf("step = %+v", steps[0])
+	}
+}
