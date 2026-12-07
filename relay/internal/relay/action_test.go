@@ -273,3 +273,30 @@ func TestCancelTaskCommandUsesCurrentTask(t *testing.T) {
 		t.Fatalf("status = %q", updated.Status)
 	}
 }
+
+func TestTaskDetailShowsSteps(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	created, _, err := f.store.CreateTask(ctx, store.CreateTaskInput{
+		SiteID: f.site.ID, UserID: f.user.ID, Action: actionPostPublish,
+		PayloadJSON: `{"post_id":1}`, PayloadHash: "hash", IdempotencyKey: "idem-steps-detail", MaxAttempts: 3,
+	})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if err := f.store.CreateTaskSteps(ctx, created.ID, []store.TaskStepInput{
+		{StepType: "generate_content"},
+		{StepType: "create_post"},
+		{StepType: "set_seo"},
+	}); err != nil {
+		t.Fatalf("CreateTaskSteps: %v", err)
+	}
+	reply := f.processor.Handle(ctx, f.inbound("steps-1", "任务 "+strconv.FormatInt(created.ID, 10)))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	text := replyPlainText(reply)
+	if !strings.Contains(text, "步骤（3）") || !strings.Contains(text, "create_post") {
+		t.Fatalf("reply = %q", text)
+	}
+}
