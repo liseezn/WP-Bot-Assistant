@@ -17,11 +17,11 @@ func (p *Processor) handleTaskList(ctx context.Context, taskID int64, site store
 		if err != nil {
 			return p.fail(requestID, "TASK_NOT_FOUND", "没有找到该任务。")
 		}
-		return Reply{RequestID: requestID, Segments: splitSegments(renderTask(site.Name, task))}
+		return Reply{RequestID: requestID, Segments: splitSegments(p.renderTaskDetail(ctx, site.Name, task))}
 	}
 	if current := p.contexts.CurrentTask(ctx, principal.ID, site.ID); current > 0 {
 		if task, err := p.store.GetTask(ctx, current); err == nil {
-			return Reply{RequestID: requestID, Segments: splitSegments(renderTask(site.Name, task))}
+			return Reply{RequestID: requestID, Segments: splitSegments(p.renderTaskDetail(ctx, site.Name, task))}
 		}
 	}
 	tasks, err := p.store.ListTasks(ctx, store.TaskFilter{SiteID: site.ID, Limit: 5})
@@ -107,4 +107,45 @@ func (p *Processor) handleCancelTask(ctx context.Context, taskID int64, site sto
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "task.cancelled", nil, nil,
 		fmt.Sprintf(`{"task_id":%d}`, taskID))
 	return Reply{RequestID: requestID, Segments: splitSegments(fmt.Sprintf("任务 #%d 已取消。", taskID))}
+}
+
+// renderTaskDetail 渲染任务详情；存在多步骤时追加步骤进度。
+func (p *Processor) renderTaskDetail(ctx context.Context, siteName string, task store.Task) string {
+	text := renderTask(siteName, task)
+	steps, err := p.store.ListTaskSteps(ctx, task.ID)
+	if err != nil || len(steps) == 0 {
+		return text
+	}
+	return text + "\n" + renderTaskSteps(steps)
+}
+
+// renderTaskSteps 渲染步骤进度（最多 8 行）。
+func renderTaskSteps(steps []store.TaskStep) string {
+	lines := []string{fmt.Sprintf("步骤（%d）：", len(steps))}
+	for _, step := range steps {
+		line := fmt.Sprintf("%d. %s %s", step.StepNo, step.StepType, taskStepStatusLabel(step.Status))
+		if step.ErrorCode != "" {
+			line += "（" + step.ErrorCode + "）"
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// taskStepStatusLabel 把步骤状态转为中文。
+func taskStepStatusLabel(status string) string {
+	switch status {
+	case store.TaskStepPending:
+		return "待执行"
+	case store.TaskStepRunning:
+		return "执行中"
+	case store.TaskStepSucceeded:
+		return "已完成"
+	case store.TaskStepFailed:
+		return "失败"
+	case store.TaskStepSkipped:
+		return "已跳过"
+	default:
+		return status
+	}
 }

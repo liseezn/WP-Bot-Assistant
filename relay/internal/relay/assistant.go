@@ -519,7 +519,7 @@ func (p *Processor) executeTool(
 				err = taskErr
 				break
 			}
-			body = renderTask(site.Name, task)
+			body = p.renderTaskDetail(callCtx, site.Name, task)
 			break
 		}
 		tasks, taskErr := p.store.ListTasks(callCtx, store.TaskFilter{SiteID: site.ID, Limit: 5})
