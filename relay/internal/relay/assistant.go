@@ -82,6 +82,9 @@ func (p *Processor) handleNaturalLanguage(
 		// 服务端注入「当前文章」：让「这篇文章/再加张图」等指代有确定对象。
 		userText = "（当前文章：#" + strconv.FormatInt(postID, 10) + "，类型：" + postType + "）\n" + userText
 	}
+	if taskID := p.contexts.CurrentTask(ctx, principal.ID, site.ID); taskID > 0 {
+		userText = "（当前任务：#" + strconv.FormatInt(taskID, 10) + "）\n" + userText
+	}
 	response, err := engine.provider.Complete(callCtx, ai.Request{
 		System:          assistantSystemPrompt(site.Name, engine.tools.Prompt()),
 		User:            userText,

@@ -1,6 +1,6 @@
 # Task Context V2（会话与上下文架构）
 
-**版本：1.0.0｜文档修订：2026-12-06｜状态：已实现（Relay 0.0.54，迁移 0010）**
+**版本：1.1.0｜文档修订：2026-12-07｜状态：已实现（Relay 0.0.62，迁移 0010）**
 
 ## 1. 目标
 
@@ -41,7 +41,8 @@ conversation_state(session_id PK, current_post_id, current_post_type, current_ta
 - `Append(ctx, principalID, siteID, user, assistant, requestID, maxTurns)`。
 - `Reset(ctx, principalID, siteID)`：清空消息与状态（「新对话」会清空该用户所有站点会话）。
 - `SetCurrentPost / CurrentPost`：当前文章（用于「这篇文章」等指代）。
-- 后续阶段追加：`current_task_id`、`pending_clarification`、`last_result`。
+- `SetCurrentTask / CurrentTask`：当前任务（确认消费或自动确认后记录；`任务` 不带 ID 时优先展示它）。
+- 后续阶段追加：`pending_clarification`、`last_result` 的结构化使用。
 
 ## 5. 降级与开关
 
@@ -52,6 +53,8 @@ conversation_state(session_id PK, current_post_id, current_post_type, current_ta
 
 - 历史消息作为 `History` 传给模型。
 - 存在「当前文章」时，服务端在用户消息前注入 `（当前文章：#ID，类型：type）`，让模型解析「这篇文章/再加张图」。
+- 存在「当前任务」时注入 `（当前任务：#ID）`，让「刚才那个任务好了吗」有确定对象。
+- `新对话` 清空消息与当前文章/任务。
 - 模型仍不能决定用户/站点/权限；这些由服务端注入与校验。
 
 ## 7. 测试证据

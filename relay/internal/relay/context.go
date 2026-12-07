@@ -108,6 +108,33 @@ func (c *contextService) SetCurrentPost(ctx context.Context, principalID, siteID
 	_ = c.store.SetConversationState(ctx, state)
 }
 
+// SetCurrentTask 记录当前任务（用于「刚才那个任务好了吗」等指代）。
+func (c *contextService) SetCurrentTask(ctx context.Context, principalID, siteID, taskID int64) {
+	session, ok := c.session(ctx, principalID, siteID)
+	if !ok {
+		return
+	}
+	state, err := c.store.GetConversationState(ctx, session.ID)
+	if err != nil {
+		return
+	}
+	state.CurrentTaskID = taskID
+	_ = c.store.SetConversationState(ctx, state)
+}
+
+// CurrentTask 返回当前任务 ID（没有则 0）。
+func (c *contextService) CurrentTask(ctx context.Context, principalID, siteID int64) int64 {
+	session, ok := c.session(ctx, principalID, siteID)
+	if !ok {
+		return 0
+	}
+	state, err := c.store.GetConversationState(ctx, session.ID)
+	if err != nil {
+		return 0
+	}
+	return state.CurrentTaskID
+}
+
 // CurrentPost 返回当前文章 ID 与类型（没有则 0/""）。
 func (c *contextService) CurrentPost(ctx context.Context, principalID, siteID int64) (int64, string) {
 	session, ok := c.session(ctx, principalID, siteID)

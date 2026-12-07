@@ -9,13 +9,18 @@ import (
 )
 
 // handleTaskList 渲染任务状态：带 ID 时查单个，否则列出最近 5 条。
-func (p *Processor) handleTaskList(ctx context.Context, taskID int64, site store.Site, requestID string) Reply {
+func (p *Processor) handleTaskList(ctx context.Context, taskID int64, site store.Site, principal store.Principal, requestID string) Reply {
 	if taskID > 0 {
 		task, err := p.store.GetTask(ctx, taskID)
 		if err != nil {
 			return p.fail(requestID, "TASK_NOT_FOUND", "没有找到该任务。")
 		}
 		return Reply{RequestID: requestID, Segments: splitSegments(renderTask(site.Name, task))}
+	}
+	if current := p.contexts.CurrentTask(ctx, principal.ID, site.ID); current > 0 {
+		if task, err := p.store.GetTask(ctx, current); err == nil {
+			return Reply{RequestID: requestID, Segments: splitSegments(renderTask(site.Name, task))}
+		}
 	}
 	tasks, err := p.store.ListTasks(ctx, store.TaskFilter{SiteID: site.ID, Limit: 5})
 	if err != nil {
