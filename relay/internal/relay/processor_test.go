@@ -37,6 +37,7 @@ func testConfig(t *testing.T, mutate ...func(*config.Config)) config.Config {
 		DedupRetentionHours: 72,
 		RateLimitPerMinute:  30,
 		ContextV2Enabled:    true,
+		ToolPromptDynamic:   true,
 	}
 	for _, fn := range mutate {
 		fn(&cfg)

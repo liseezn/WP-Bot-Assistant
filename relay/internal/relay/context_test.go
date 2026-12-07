@@ -189,3 +189,19 @@ func TestBarePublishWithoutCandidatesGuidesCreate(t *testing.T) {
 		t.Fatalf("reply = %q", replyPlainText(reply))
 	}
 }
+
+func TestDynamicToolPromptInjected(t *testing.T) {
+	f, provider := newAIFixture(t, nil)
+	provider.Responses = []string{`{"reply":"好"}`}
+	if reply := f.processor.Handle(context.Background(), f.inbound("dyn-1", "帮我发布这篇文章")); reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	calls := provider.Calls()
+	last := calls[len(calls)-1]
+	if !strings.Contains(last.System, "wp_publish_post") {
+		t.Fatalf("system prompt missing publish tool")
+	}
+	if strings.Contains(last.System, "wp_set_seo") {
+		t.Fatalf("system prompt should not include unrelated tools")
+	}
+}

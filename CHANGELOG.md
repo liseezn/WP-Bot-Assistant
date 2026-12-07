@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.76 — 2026-12-07
+
+### Added — 工具动态加载（重构阶段六起步）
+
+- 提示词按用户消息挑选工具：基础工具（get_help / wp_list_sites / wp_switch_site / get_task_status）+ 意图匹配，最多 8 个；无意图命中时回退完整清单。
+- 开关 `TOOL_PROMPT_DYNAMIC_ENABLED`（默认 true）；服务端权限与 action 门禁不受影响。
+- 测试：Go 460（+1）。
+
+
+
 ## 0.0.75 — 2026-12-07
 
 ### Added — 向导「自检测试」步骤（重构阶段五）

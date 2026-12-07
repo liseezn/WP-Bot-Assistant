@@ -106,16 +106,17 @@ const (
 
 // 环境变量名（与 docs/config-reference.md 及根目录 .env.example 保持一致）。
 const (
-	envAppEnv           = "APP_ENV"
-	envLogLevel         = "LOG_LEVEL"
-	envLogFormat        = "LOG_FORMAT"
-	envHTTPListenAddr   = "HTTP_LISTEN_ADDR"
-	envDatabasePath     = "DATABASE_PATH"
-	envDBBusyTimeout    = "DB_BUSY_TIMEOUT_MS"
-	envDBWALEnabled     = "DB_WAL_ENABLED"
-	envMetricsEnabled   = "METRICS_ENABLED"
-	envAudioConvertCmd  = "AUDIO_CONVERT_CMD"
-	envContextV2Enabled = "CONTEXT_V2_ENABLED"
+	envAppEnv            = "APP_ENV"
+	envLogLevel          = "LOG_LEVEL"
+	envLogFormat         = "LOG_FORMAT"
+	envHTTPListenAddr    = "HTTP_LISTEN_ADDR"
+	envDatabasePath      = "DATABASE_PATH"
+	envDBBusyTimeout     = "DB_BUSY_TIMEOUT_MS"
+	envDBWALEnabled      = "DB_WAL_ENABLED"
+	envMetricsEnabled    = "METRICS_ENABLED"
+	envAudioConvertCmd   = "AUDIO_CONVERT_CMD"
+	envContextV2Enabled  = "CONTEXT_V2_ENABLED"
+	envToolPromptDynamic = "TOOL_PROMPT_DYNAMIC_ENABLED"
 
 	envEncryptionKey      = "ENCRYPTION_KEY"
 	envEncryptionKeyFile  = "ENCRYPTION_KEY_FILE"
@@ -168,6 +169,9 @@ type Config struct {
 	// ContextV2Enabled 控制是否使用持久化会话上下文（Task Context V2）。
 	// 默认开启；存储异常时自动回落到内存上下文。
 	ContextV2Enabled bool
+	// ToolPromptDynamic 控制是否按用户消息动态挑选工具进提示词（阶段六）。
+	// 默认开启；关闭时回退到完整工具清单。
+	ToolPromptDynamic bool
 
 	// EncryptionKey 是 base64(std) 编码的 32 字节 AES-256 密钥；与 EncryptionKeyFile 二选一。
 	EncryptionKey     string
@@ -292,6 +296,7 @@ func Load(getenv func(string) string) (*Config, error) {
 	cfg.MetricsEnabled = parseBoolSetting(envMetricsEnabled, getenv(envMetricsEnabled), false, &found)
 	cfg.AudioConvertCmd = strings.TrimSpace(getenv(envAudioConvertCmd))
 	cfg.ContextV2Enabled = parseBoolSetting(envContextV2Enabled, getenv(envContextV2Enabled), true, &found)
+	cfg.ToolPromptDynamic = parseBoolSetting(envToolPromptDynamic, getenv(envToolPromptDynamic), true, &found)
 	cfg.EncryptionKey = getenv(envEncryptionKey)
 	cfg.EncryptionKeyFile = getenv(envEncryptionKeyFile)
 	cfg.WPHTTPTimeoutMS = parseIntSetting(envWPHTTPTimeout, getenv(envWPHTTPTimeout), defaultWPHTTPTimeoutMS, &found)
