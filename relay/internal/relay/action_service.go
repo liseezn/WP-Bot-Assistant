@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -42,6 +43,12 @@ type actionArgs struct {
 	Precheck     string
 	// PreloadedPost 允许调用方复用已读取的文章，避免重复 GET。
 	PreloadedPost *wpclient.Post
+
+	// 更新参数。
+	Update              *wpclient.UpdatePostRequest
+	ExpectedModifiedGMT string
+	FieldLabel          string
+	ReplyPrefix         string
 }
 
 // actionSpec 描述一个写动作的校验、确认摘要与执行方式。
@@ -137,6 +144,50 @@ var writeActionSpecs = map[string]actionSpec{
 			return wpclient.Post{PostSummary: wpclient.PostSummary{ID: seo.ID, Title: seo.Title, Status: "seo"}},
 				fmt.Sprintf("SEO 已写入（ID %d）\n标题：%s\n描述：%s\n关键词：%s",
 					seo.ID, truncateRunes(seo.Title, 80), truncateRunes(seo.Description, 120), truncateRunes(seo.FocusKeyword, 40)), nil
+		},
+	},
+	actionPostUpdate: {
+		AuditEvent: func(actionArgs) string { return "post.updated" },
+		Validate: func(args actionArgs) string {
+			if args.PostID <= 0 || args.Update == nil {
+				return "INPUT_MISSING_FIELD"
+			}
+			return ""
+		},
+		Precheck: func(post wpclient.Post, _ actionArgs) string {
+			if post.Status == "trash" {
+				return "文章在回收站中，不能直接更新；请先恢复文章。"
+			}
+			return ""
+		},
+		Payload: func(post wpclient.Post, args actionArgs) string {
+			payload := updateTaskPayload{PostID: post.ID, ExpectedModifiedGMT: args.ExpectedModifiedGMT}
+			if args.Update != nil {
+				payload.Update = *args.Update
+			}
+			encoded, err := json.Marshal(payload)
+			if err != nil {
+				return "{}"
+			}
+			return string(encoded)
+		},
+		Summary: func(site store.Site, post wpclient.Post, args actionArgs) string {
+			label := args.FieldLabel
+			if label == "" {
+				label = "无"
+			}
+			return fmt.Sprintf("将要更新已发布文章\n站点：%s\n文章：%s（ID %d，当前状态：%s）\n变更字段：%s",
+				siteLine(site.Name), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status), label)
+		},
+		Execute: func(ctx context.Context, client WPClient, site store.Site, post wpclient.Post, args actionArgs, idem string) (wpclient.Post, string, error) {
+			if args.Update == nil {
+				return wpclient.Post{}, "", fmt.Errorf("relay: update payload missing")
+			}
+			updated, err := client.UpdatePost(ctx, post.ID, *args.Update, args.ExpectedModifiedGMT, idem)
+			if err != nil {
+				return wpclient.Post{}, "", err
+			}
+			return updated, renderUpdatedPost(site.Name, updated, args.FieldLabel), nil
 		},
 	},
 	actionPostPublish: {
@@ -326,11 +377,19 @@ func (p *Processor) performWriteAction(
 		precheck = spec.Precheck(post, args)
 	}
 	if precheck != "" {
-		return Reply{RequestID: requestID, Segments: splitSegments(precheck)}
+		text := precheck
+		if args.ReplyPrefix != "" {
+			text = assistantReplyText(args.ReplyPrefix, precheck)
+		}
+		return Reply{RequestID: requestID, Segments: splitSegments(text)}
 	}
 	if riskOf(actionType, post.Status).RequiresConfirmation() {
-		return p.proposeAction(ctx, actionType, targetTypePost, strconv.FormatInt(post.ID, 10),
+		reply := p.proposeAction(ctx, actionType, targetTypePost, strconv.FormatInt(post.ID, 10),
 			spec.Payload(post, args), spec.Summary(site, post, args), site, principal, requestID)
+		if args.ReplyPrefix != "" && len(reply.Segments) > 0 {
+			reply.Segments = splitSegments(assistantReplyText(args.ReplyPrefix, replyPlainText(reply)))
+		}
+		return reply
 	}
 
 	writeCtx, cancelWrite := context.WithTimeout(ctx, 3*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
@@ -352,6 +411,14 @@ func (p *Processor) performWriteAction(
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, auditEvent,
 		&[]string{targetTypePost}[0], nil,
 		fmt.Sprintf(`{"action":%q,"post_id":%d}`, actionType, updated.ID))
+	if call.Caller == "ai" && auditEvent != "tool.executed" {
+		p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "tool.executed",
+			&[]string{targetTypePost}[0], nil,
+			fmt.Sprintf(`{"action":%q,"tool":%q,"post_id":%d}`, actionType, call.Tool, updated.ID))
+	}
+	if args.ReplyPrefix != "" {
+		body = assistantReplyText(args.ReplyPrefix, body)
+	}
 	return Reply{RequestID: requestID, Segments: splitSegments(body)}
 }
 
