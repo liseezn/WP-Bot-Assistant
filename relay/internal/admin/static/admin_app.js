@@ -1670,6 +1670,34 @@
     var res = useResource(GET.users, []);
     var list = res.data && res.data.users || [];
     var [busyId, setBusyId] = useState(null);
+    var [prefsUser, setPrefsUser] = useState(null);
+    var [prefsForm, setPrefsForm] = useState({
+      default_post_status: 'draft',
+      default_language: 'zh-CN',
+      writing_style: ''
+    });
+    var [prefsSaving, setPrefsSaving] = useState(false);
+    function openPrefs(u) {
+      setPrefsUser(u);
+      setPrefsForm({
+        default_post_status: u.default_post_status || 'draft',
+        default_language: u.default_language || 'zh-CN',
+        writing_style: u.writing_style || ''
+      });
+    }
+    async function savePrefs() {
+      if (!prefsUser) return;
+      setPrefsSaving(true);
+      try {
+        await api('/admin/api/users/' + prefsUser.id, prefsForm, 'PATCH');
+        props.notify('已保存「' + prefsUser.display_name + '」的内容偏好');
+        setPrefsUser(null);
+        res.reload();
+      } catch (e) {
+        props.notify('保存失败：' + e.message, 'bad');
+      }
+      setPrefsSaving(false);
+    }
     async function toggleAuto(u) {
       setBusyId(u.id);
       try {
@@ -1725,9 +1753,9 @@
       }
     }, "\u521B\u5EFA\u65F6\u95F4"), /*#__PURE__*/React.createElement("th", {
       style: {
-        width: 150
+        width: 220
       }
-    }, "\u81EA\u52A8\u786E\u8BA4"))), /*#__PURE__*/React.createElement("tbody", null, list.map(function (u) {
+    }, "\u81EA\u52A8\u786E\u8BA4 / \u504F\u597D"))), /*#__PURE__*/React.createElement("tbody", null, list.map(function (u) {
       return /*#__PURE__*/React.createElement("tr", {
         key: u.id
       }, /*#__PURE__*/React.createElement("td", {
@@ -1740,15 +1768,85 @@
         status: u.status
       })), /*#__PURE__*/React.createElement("td", {
         className: "mono"
-      }, u.created_at), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("button", {
+      }, u.created_at), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("div", {
+        className: "cell-actions"
+      }, /*#__PURE__*/React.createElement("button", {
         className: 'btn ' + (u.auto_confirm ? 'btn-primary' : ''),
         disabled: busyId === u.id,
         onClick: function () {
           toggleAuto(u);
         },
         title: "\u5F00\u542F\u540E\u8BE5\u7528\u6237\u7684\u53D1\u5E03/\u5220\u9664/\u5BA1\u6838\u7B49\u9AD8\u98CE\u9669\u64CD\u4F5C\u4F1A\u76F4\u63A5\u6267\u884C\uFF0C\u4E0D\u518D\u8981\u6C42\u786E\u8BA4\u7801"
-      }, u.auto_confirm ? '已开启' : '未开启')));
-    })))));
+      }, u.auto_confirm ? '已开启' : '未开启'), /*#__PURE__*/React.createElement("button", {
+        className: "btn btn-ghost",
+        onClick: function () {
+          openPrefs(u);
+        },
+        title: "\u9ED8\u8BA4\u6587\u7AE0\u72B6\u6001 / \u8BED\u8A00 / \u5199\u4F5C\u98CE\u683C"
+      }, /*#__PURE__*/React.createElement(Icon, {
+        name: "Settings2",
+        size: 13
+      }), " \u504F\u597D"))));
+    })))), prefsUser ? /*#__PURE__*/React.createElement(Modal, {
+      title: '内容偏好 · ' + prefsUser.display_name,
+      icon: "Settings2",
+      onClose: function () {
+        setPrefsUser(null);
+      },
+      footer: /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+        className: "btn",
+        onClick: function () {
+          setPrefsUser(null);
+        }
+      }, "\u53D6\u6D88"), /*#__PURE__*/React.createElement("button", {
+        className: "btn btn-primary",
+        onClick: savePrefs,
+        disabled: prefsSaving
+      }, "\u4FDD\u5B58"))
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "field"
+    }, /*#__PURE__*/React.createElement("label", null, "\u9ED8\u8BA4\u6587\u7AE0\u72B6\u6001"), /*#__PURE__*/React.createElement("select", {
+      value: prefsForm.default_post_status,
+      onChange: function (e) {
+        setPrefsForm({
+          default_post_status: e.target.value,
+          default_language: prefsForm.default_language,
+          writing_style: prefsForm.writing_style
+        });
+      }
+    }, /*#__PURE__*/React.createElement("option", {
+      value: "draft"
+    }, "\u8349\u7A3F\uFF08draft\uFF09"), /*#__PURE__*/React.createElement("option", {
+      value: "pending"
+    }, "\u5F85\u5BA1\uFF08pending\uFF09"))), /*#__PURE__*/React.createElement("div", {
+      className: "field"
+    }, /*#__PURE__*/React.createElement("label", null, "\u9ED8\u8BA4\u8BED\u8A00"), /*#__PURE__*/React.createElement("input", {
+      type: "text",
+      value: prefsForm.default_language,
+      placeholder: "zh-CN",
+      onChange: function (e) {
+        setPrefsForm({
+          default_post_status: prefsForm.default_post_status,
+          default_language: e.target.value,
+          writing_style: prefsForm.writing_style
+        });
+      }
+    })), /*#__PURE__*/React.createElement("div", {
+      className: "field"
+    }, /*#__PURE__*/React.createElement("label", null, "\u5199\u4F5C\u98CE\u683C"), /*#__PURE__*/React.createElement("input", {
+      type: "text",
+      value: prefsForm.writing_style,
+      placeholder: "\u4F8B\u5982\uFF1A\u7B80\u6D01\u3001\u53E3\u8BED\u5316",
+      onChange: function (e) {
+        setPrefsForm({
+          default_post_status: prefsForm.default_post_status,
+          default_language: prefsForm.default_language,
+          writing_style: e.target.value
+        });
+      }
+    })), /*#__PURE__*/React.createElement("p", {
+      className: "help"
+    }, "\u9ED8\u8BA4\u72B6\u6001\u53EA\u652F\u6301\u8349\u7A3F/\u5F85\u5BA1\uFF1B\u5199\u4F5C\u98CE\u683C\u4F1A\u6CE8\u5165 AI \u63D0\u793A\u3002")) : null);
   }
   function PrincipalsPage(props) {
     var res = useResource(GET.principals, []);

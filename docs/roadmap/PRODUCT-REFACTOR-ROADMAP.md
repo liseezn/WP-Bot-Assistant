@@ -12,7 +12,7 @@
 | 一 | 幂等补齐（插图/SEO 已完成；评论回复待实现） | P0 | 部分完成 |
 | 二 | 统一 Action 层（命令与 AI 同一执行路径） | P0 | 已完成（0.0.57–0.0.65）：8 类写动作全部收敛 |
 | 三 | 微信交互重构（指代、澄清、回复规范、偏好） | P0 | 进行中：指代（0.0.62）、澄清反问（0.0.63）、用户偏好字段与注入（0.0.66）；统一回复模板铺开、管理台界面字段待做 |
-| 四 | Task Orchestrator（多步骤、恢复、取消） | P1 | 待实现 |
+| 四 | Task Orchestrator（多步骤、恢复、取消） | P1 | 进行中：步骤模型（迁移 0012 + 仓储）已落地（0.0.67）；计划生成/续跑/取消待做 |
 | 五 | 管理后台重构（总览、向导、任务页） | P1 | 待实现 |
 | 六 | 工具动态加载与高级能力 | P2 | 待实现 |
 
@@ -21,6 +21,7 @@
 - 迁移 0010 `context_v2`：`relay/migrations/0010_context_v2.sql`，`docs/sql/` 镜像一致。
 - 隔离与持久化：`internal/store/repo_context_test.go`、`internal/relay/context_test.go`。
 - 待核对门禁与核对流程：`internal/store/repo_reconcile_test.go`、`internal/relay/reconcile_test.go`、`internal/admin/admin_test.go`（`TestTaskReconcileAPI`）。
+- 多步骤任务步骤模型：`internal/store/repo_task_steps_test.go`、`docs/architecture/TASK-ORCHESTRATOR.md`。
 - 当前任务指代：`internal/relay/context_test.go`（确认后记录、`任务` 回退展示、`新对话` 清空、提示词注入）。
 - 统一门禁：`internal/relay/action_test.go`（命令/工具/任务执行器撤销授权后均拒绝）、`docs/architecture/UNIFIED-ACTION-LAYER.md`。
 - 风险分级：`internal/relay/risk_test.go`、`internal/relay/assistant_test.go`（已发布插图需确认/草稿直执行）、`internal/relay/seo_test.go`（SEO 两种状态）。

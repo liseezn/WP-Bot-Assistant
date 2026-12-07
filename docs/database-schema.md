@@ -24,6 +24,7 @@
 - admin_sessions（迁移 0005）：管理台会话；只存 Cookie token 的 SHA-256、CSRF token、过期与最近活跃时间。
 - app_settings（迁移 0005）：可热更新的运行配置键值；敏感值以 ENCRYPTION_KEY 加密存储，`secret=1` 标记。
 - pairing_codes（迁移 0005）：WordPress 插件一次性配对码；只存哈希、状态、TTL 与消费后的 site_id。
+- task_steps（迁移 0012）：多步骤任务步骤（`task_id` + `step_no` 唯一，状态 pending/running/succeeded/failed/skipped，记录输入输出与错误码）。
 - conversation_sessions / conversation_messages / conversation_state（迁移 0010）：Task Context V2 会话，按 (principal_id, site_id) 唯一；消息只存文本，状态记录当前文章/任务与最近结果。
 - user_preferences（迁移 0006/0009/0011）：用户偏好；default_site_id 指向默认站点（站点删除时置空）；auto_confirm（0/1，默认 0）表示是否对该用户跳过确认码直接执行高风险操作；default_post_status（draft/pending）、default_language、writing_style 为长期内容偏好。
 - sites.note（迁移 0007）：站点备注列，管理台可编辑。
@@ -43,4 +44,4 @@
 
 使用版本化迁移脚本。启动时只执行向前迁移；迁移失败则停止服务并保留原库。迁移前备份，并分别测试空库安装与上一版本升级。
 
-现有迁移：`0001_init.sql`（初始 schema）、`0002_confirmation_payload.sql`（确认记录增加 `payload_json`，带常量默认值，旧行读出为 `{}`）、`0003_site_events.sql`（站点事件游标与事件表）、`0004_binding_codes.sql`（一次性绑定码表；只存哈希）、`0005_admin.sql`（管理口令、会话、热更新配置与 WP 配对码）、`0006_user_preferences.sql`（用户默认站点）、`0007_site_note.sql`（站点备注列）、`0008_site_route_secret.sql`（站点 REST 随机路径前缀）、`0009_user_auto_confirm.sql`（用户自动确认偏好列）、`0010_context_v2.sql`（会话、消息与当前操作状态表）、`0011_user_content_preferences.sql`（默认文章状态/语言/写作风格）。迁移文件以 `relay/migrations/` 为权威版本，`docs/sql/` 是初始 DDL 的文档镜像，由 `scripts/check-docs.py` 比对。
+现有迁移：`0001_init.sql`（初始 schema）、`0002_confirmation_payload.sql`（确认记录增加 `payload_json`，带常量默认值，旧行读出为 `{}`）、`0003_site_events.sql`（站点事件游标与事件表）、`0004_binding_codes.sql`（一次性绑定码表；只存哈希）、`0005_admin.sql`（管理口令、会话、热更新配置与 WP 配对码）、`0006_user_preferences.sql`（用户默认站点）、`0007_site_note.sql`（站点备注列）、`0008_site_route_secret.sql`（站点 REST 随机路径前缀）、`0009_user_auto_confirm.sql`（用户自动确认偏好列）、`0010_context_v2.sql`（会话、消息与当前操作状态表）、`0011_user_content_preferences.sql`（默认文章状态/语言/写作风格）、`0012_task_steps.sql`（多步骤任务步骤表）。迁移文件以 `relay/migrations/` 为权威版本，`docs/sql/` 是初始 DDL 的文档镜像，由 `scripts/check-docs.py` 比对。
