@@ -140,3 +140,26 @@ func TestDeleteSiteForce(t *testing.T) {
 		t.Fatalf("GetSite after force delete = %v", err)
 	}
 }
+
+func TestUserContentPreferences(t *testing.T) {
+	st := openMigratedStore(t)
+	ctx := context.Background()
+	user, err := st.CreateUser(ctx, "偏好用户")
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	prefs, err := st.GetUserPreferences(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("GetUserPreferences defaults: %v", err)
+	}
+	if prefs.DefaultPostStatus != "draft" || prefs.DefaultLanguage != "zh-CN" {
+		t.Fatalf("defaults = %+v", prefs)
+	}
+	if err := st.SetUserContentPreferences(ctx, user.ID, "pending", "en-US", "简洁"); err != nil {
+		t.Fatalf("SetUserContentPreferences: %v", err)
+	}
+	updated, err := st.GetUserPreferences(ctx, user.ID)
+	if err != nil || updated.DefaultPostStatus != "pending" || updated.DefaultLanguage != "en-US" || updated.WritingStyle != "简洁" {
+		t.Fatalf("updated = %+v err=%v", updated, err)
+	}
+}

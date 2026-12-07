@@ -526,26 +526,68 @@ func (h *Handler) handleUserUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		AutoConfirm *bool `json:"auto_confirm"`
+		AutoConfirm       *bool   `json:"auto_confirm"`
+		DefaultPostStatus *string `json:"default_post_status"`
+		DefaultLanguage   *string `json:"default_language"`
+		WritingStyle      *string `json:"writing_style"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.AutoConfirm == nil {
-		writeError(w, http.StatusBadRequest, "INVALID_PARAM", "需要 auto_confirm 字段")
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_PARAM", "请求体不是合法 JSON")
 		return
-	}
-	if err := h.store.SetUserAutoConfirm(r.Context(), userID, *body.AutoConfirm); err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "保存用户偏好失败")
-		return
-	}
-	enabled := "false"
-	if *body.AutoConfirm {
-		enabled = "true"
 	}
 	target := strconv.FormatInt(userID, 10)
-	h.auditMetadata(r.Context(), "user.auto_confirm_changed", &target, map[string]any{
-		"user_id":      userID,
-		"auto_confirm": *body.AutoConfirm,
-	})
-	writeJSON(w, http.StatusOK, map[string]any{"id": userID, "auto_confirm": enabled == "true"})
+	updated := map[string]any{"id": userID}
+
+	if body.AutoConfirm != nil {
+		if err := h.store.SetUserAutoConfirm(r.Context(), userID, *body.AutoConfirm); err != nil {
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "保存用户偏好失败")
+			return
+		}
+		h.auditMetadata(r.Context(), "user.auto_confirm_changed", &target, map[string]any{
+			"user_id": userID, "auto_confirm": *body.AutoConfirm,
+		})
+		updated["auto_confirm"] = *body.AutoConfirm
+	}
+
+	if body.DefaultPostStatus != nil || body.DefaultLanguage != nil || body.WritingStyle != nil {
+		prefs, err := h.store.GetUserPreferences(r.Context(), userID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "读取用户偏好失败")
+			return
+		}
+		status := prefs.DefaultPostStatus
+		if body.DefaultPostStatus != nil {
+			status = strings.TrimSpace(*body.DefaultPostStatus)
+			if status != "draft" && status != "pending" {
+				writeError(w, http.StatusBadRequest, "INPUT_OUT_OF_RANGE", "默认文章状态只支持 draft / pending")
+				return
+			}
+		}
+		language := prefs.DefaultLanguage
+		if body.DefaultLanguage != nil {
+			language = truncateString(strings.TrimSpace(*body.DefaultLanguage), 20)
+		}
+		style := prefs.WritingStyle
+		if body.WritingStyle != nil {
+			style = truncateString(strings.TrimSpace(*body.WritingStyle), 500)
+		}
+		if err := h.store.SetUserContentPreferences(r.Context(), userID, status, language, style); err != nil {
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "保存内容偏好失败")
+			return
+		}
+		h.auditMetadata(r.Context(), "user.content_preferences_changed", &target, map[string]any{
+			"user_id": userID, "default_post_status": status, "default_language": language,
+		})
+		updated["default_post_status"] = status
+		updated["default_language"] = language
+		updated["writing_style"] = style
+	}
+
+	if len(updated) == 1 {
+		writeError(w, http.StatusBadRequest, "INVALID_PARAM", "需要至少一个偏好字段")
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
 }
 
 // handleUsers 返回用户列表。
@@ -561,10 +603,14 @@ func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 	out := make([]map[string]any, 0, len(users))
 	for _, user := range users {
 		autoConfirm, _ := h.store.GetUserAutoConfirm(r.Context(), user.ID)
+		prefs, _ := h.store.GetUserPreferences(r.Context(), user.ID)
 		out = append(out, map[string]any{
 			"id": user.ID, "display_name": user.DisplayName,
 			"status": user.Status, "created_at": user.CreatedAt,
-			"auto_confirm": autoConfirm,
+			"auto_confirm":        autoConfirm,
+			"default_post_status": prefs.DefaultPostStatus,
+			"default_language":    prefs.DefaultLanguage,
+			"writing_style":       prefs.WritingStyle,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"users": out})
@@ -1333,4 +1379,13 @@ func randomHex(n int) string {
 		return hex.EncodeToString([]byte(time.Now().UTC().String()))
 	}
 	return hex.EncodeToString(buffer)
+}
+
+// truncateString 按字符截断（管理台偏好字段长度上限）。
+func truncateString(value string, max int) string {
+	runes := []rune(value)
+	if len(runes) <= max {
+		return value
+	}
+	return string(runes[:max])
 }
