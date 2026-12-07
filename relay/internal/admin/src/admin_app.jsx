@@ -929,7 +929,7 @@
                 <tr>
                   <th style={{ width: 60 }}>ID</th><th style={{ width: 70 }}>站点</th><th>动作</th>
                   <th style={{ width: 150 }}>状态</th><th style={{ width: 80 }}>尝试</th>
-                  <th>错误</th><th style={{ width: 170 }}>更新时间</th>
+                  <th>错误</th><th style={{ width: 150 }}>步骤</th><th style={{ width: 170 }}>更新时间</th>
                   <th style={{ width: 92, textAlign: 'right' }}>操作</th>
                 </tr>
               </thead>
@@ -945,6 +945,11 @@
                       <td><Badge status={t.status} /></td>
                       <td className="mono">{t.attempt_count}/{t.max_attempts}</td>
                       <td className="mono">{t.last_error_code || '-'}</td>
+                      <td className="mono" title={(t.steps || []).map(function (s) { return s.step_no + '.' + s.type + ' ' + s.status; }).join('\n')}>
+                        {(t.steps && t.steps.length)
+                          ? (t.failed_step ? ('失败于 ' + t.failed_step) : (t.steps.filter(function (s) { return s.status === 'succeeded'; }).length + '/' + t.steps.length))
+                          : '-'}
+                      </td>
                       <td className="mono">{t.updated_at}</td>
                       <td>
                         <div className="cell-actions">
@@ -970,7 +975,7 @@
                     </tr>
                   );
                 })}
-                {filtered.length === 0 ? <tr><td colSpan="8"><Empty icon="ListChecks" text={list.length ? '没有匹配的任务' : '还没有任务'} /></td></tr> : null}
+                {filtered.length === 0 ? <tr><td colSpan="9"><Empty icon="ListChecks" text={list.length ? '没有匹配的任务' : '还没有任务'} /></td></tr> : null}
               </tbody>
             </table>
           </div>
