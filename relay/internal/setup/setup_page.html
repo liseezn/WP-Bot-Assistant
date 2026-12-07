@@ -95,6 +95,13 @@
   </section>
 
   <section>
+    <h2>7. 自检测试 <span class="badge" id="checkBadge">未运行</span></h2>
+    <p class="hint">检查微信凭据、管理员口令、站点连通性与 AI 配置；只读，不修改任何配置。</p>
+    <button class="secondary" onclick="runSelfCheck()">运行自检</button>
+    <ul class="hint" id="checkList" style="margin-top:10px"></ul>
+  </section>
+
+  <section>
     <h2>操作结果</h2>
     <pre id="log">等待操作…</pre>
   </section>
@@ -129,6 +136,25 @@ async function api(path, body) {
     throw new Error(message);
   }
   return payload;
+}
+
+async function runSelfCheck() {
+  try {
+    $('checkBadge').textContent = '检查中…';
+    const payload = await api('/setup/api/check', {});
+    const list = $('checkList');
+    list.innerHTML = '';
+    (payload.checks || []).forEach(function (check) {
+      const item = document.createElement('li');
+      item.textContent = (check.ok ? '✅ ' : '❌ ') + check.name + '：' + check.detail;
+      list.appendChild(item);
+    });
+    $('checkBadge').textContent = payload.ok ? '全部通过' : '有未通过项';
+    log(payload.ok ? '自检全部通过，可以完成安装。' : '自检存在未通过项，请按上面提示补齐。', !payload.ok);
+  } catch (e) {
+    $('checkBadge').textContent = '失败';
+    log('自检失败：' + e.message, true);
+  }
 }
 
 async function refreshStatus() {
