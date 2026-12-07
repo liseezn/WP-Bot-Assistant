@@ -245,34 +245,34 @@
 
   /* ================= 导航 ================= */
   var NAV = [{
-    group: '控制台',
+    group: '总览',
     items: [{
       id: 'overview',
       label: '总览',
       icon: 'LayoutDashboard'
     }]
   }, {
-    group: '通道与站点',
+    group: '连接',
     items: [{
       id: 'ilink',
-      label: 'iLink 通道',
+      label: '微信连接',
       icon: 'QrCode'
     }, {
       id: 'sites',
-      label: '站点列表',
+      label: 'WordPress 站点',
       icon: 'Globe'
-    }]
-  }, {
-    group: '身份与权限',
-    items: [{
+    }, {
       id: 'pairing',
-      label: 'WordPress 配对',
+      label: '站点配对',
       icon: 'PlugZap'
     }, {
       id: 'binding',
       label: '微信绑定',
       icon: 'KeyRound'
-    }, {
+    }]
+  }, {
+    group: '用户与权限',
+    items: [{
       id: 'users',
       label: '用户',
       icon: 'Users'
@@ -286,10 +286,10 @@
       icon: 'ScrollText'
     }]
   }, {
-    group: '运维',
+    group: '运行',
     items: [{
       id: 'tasks',
-      label: '任务队列',
+      label: '任务记录',
       icon: 'ListChecks'
     }, {
       id: 'diagnostics',
@@ -300,7 +300,7 @@
     group: '系统',
     items: [{
       id: 'settings',
-      label: '运行配置',
+      label: '系统设置',
       icon: 'Sliders'
     }]
   }];
@@ -311,52 +311,52 @@
       desc: '通道、站点与任务的实时状态'
     },
     ilink: {
-      title: 'iLink 通道',
-      crumb: '通道与站点',
+      title: '微信连接',
+      crumb: '连接',
       desc: '扫码登录、启停微信通道；凭据保存在 /data/ilink/token.json（0600）'
     },
     sites: {
-      title: '站点列表',
-      crumb: '通道与站点',
+      title: 'WordPress 站点',
+      crumb: '连接',
       desc: '管理接入 Relay 的 WordPress 站点，检查连通性与插件版本'
     },
     pairing: {
-      title: 'WordPress 配对',
-      crumb: '身份与权限',
+      title: '站点配对',
+      crumb: '连接',
       desc: '一次性配对字符串，10 分钟内有效、用完即焚'
     },
     binding: {
       title: '微信绑定',
-      crumb: '身份与权限',
+      crumb: '连接',
       desc: '为管理员账号绑定微信身份，绑定码 10 分钟有效'
     },
     users: {
       title: '用户',
-      crumb: '身份与权限',
+      crumb: '用户与权限',
       desc: 'Relay 账号列表'
     },
     principals: {
       title: '微信身份',
-      crumb: '身份与权限',
+      crumb: '用户与权限',
       desc: '已绑定的微信外部身份，可随时解绑'
     },
     audit: {
       title: '审计日志',
-      crumb: '身份与权限',
+      crumb: '用户与权限',
       desc: '最近的管理与业务操作记录'
     },
     tasks: {
-      title: '任务队列',
-      crumb: '运维',
+      title: '任务记录',
+      crumb: '运行',
       desc: '异步任务执行情况，失败任务可重新入队'
     },
     diagnostics: {
       title: '日志与诊断',
-      crumb: '运维',
+      crumb: '运行',
       desc: '运行日志与消息耗时并排查看，定位模型或 WordPress 调用瓶颈'
     },
     settings: {
-      title: '运行配置',
+      title: '系统设置',
       crumb: '系统',
       desc: '保存后新请求立即生效；监听地址、密钥等系统项仍需重启'
     }
@@ -441,6 +441,7 @@
     var tasks = useResource(GET.tasks, []);
     var users = useResource(GET.users, []);
     var logs = useResource(GET.logs, []);
+    var settings = useResource(GET.settings, []);
     var siteList = sites.data && sites.data.sites || [];
     var taskList = tasks.data && tasks.data.tasks || [];
     var userList = users.data && users.data.users || [];
@@ -472,6 +473,17 @@
     }, ilink.loading ? '—' : s.running ? '运行中' : '已停止'), /*#__PURE__*/React.createElement("div", {
       className: "sub"
     }, s.credential_exists ? '凭据已保存' : '尚未扫码登录')), /*#__PURE__*/React.createElement("div", {
+      className: 'stat' + ((settings.data && settings.data.values && settings.data.values['ai.enabled']) === 'true' || (settings.data && settings.data.values && settings.data.values['ai.enabled']) === true ? '' : ' warn')
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "lab"
+    }, /*#__PURE__*/React.createElement(Icon, {
+      name: "Sparkles",
+      size: 12
+    }), " AI"), /*#__PURE__*/React.createElement("div", {
+      className: "val"
+    }, settings.loading ? '—' : (settings.data && settings.data.values || {})['ai.enabled'] === 'true' || (settings.data && settings.data.values || {})['ai.enabled'] === true ? '已启用' : '未启用'), /*#__PURE__*/React.createElement("div", {
+      className: "sub"
+    }, String((settings.data && settings.data.values || {})['ai.model'] || '未配置模型').slice(0, 28))), /*#__PURE__*/React.createElement("div", {
       className: "stat"
     }, /*#__PURE__*/React.createElement("div", {
       className: "lab"
