@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
@@ -114,5 +115,51 @@ func TestUpdateBothEntriesShareActionService(t *testing.T) {
 	}
 	if toolFixture.fake.lastUpdateID != 0 {
 		t.Fatal("tool must not write before confirmation")
+	}
+}
+
+func TestCommentModerationBothEntriesShareActionService(t *testing.T) {
+	// 命令：待审核评论 → 确认，不直接审核。
+	commandFixture := newFixture(t)
+	commandFixture.fake.comment = wpclient.Comment{ID: 5, Status: "hold", PostTitle: "文章", AuthorName: "访客", Content: "写得好"}
+	reply := commandFixture.processor.Handle(context.Background(), commandFixture.inbound("c-cmd", "批准 5"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("command reply = %+v", reply)
+	}
+	if pendingConfirmations(t, commandFixture) != 1 {
+		t.Fatalf("command pending = %d, want 1", pendingConfirmations(t, commandFixture))
+	}
+	if commandFixture.fake.lastModerateID != 0 {
+		t.Fatal("command must not moderate before confirmation")
+	}
+
+	// 工具：同样的评论 → 确认，不直接审核。
+	toolFixture, provider := newAIFixture(t, nil)
+	toolFixture.fake.comment = wpclient.Comment{ID: 5, Status: "hold", PostTitle: "文章", AuthorName: "访客", Content: "写得好"}
+	provider.Responses = []string{`{"reply":"好。","tool_call":{"name":"wp_moderate_comment","arguments":{"comment_id":5,"action":"approve"}}}`}
+	toolReply := toolFixture.processor.Handle(context.Background(), toolFixture.inbound("c-tool", "批准这条评论"))
+	if toolReply.ErrorCode != "" {
+		t.Fatalf("tool reply = %+v", toolReply)
+	}
+	if pendingConfirmations(t, toolFixture) != 1 {
+		t.Fatalf("tool pending = %d, want 1", pendingConfirmations(t, toolFixture))
+	}
+	if toolFixture.fake.lastModerateID != 0 {
+		t.Fatal("tool must not moderate before confirmation")
+	}
+}
+
+func TestCommentModerationPrecheckSkipsConfirmation(t *testing.T) {
+	f := newFixture(t)
+	f.fake.comment = wpclient.Comment{ID: 5, Status: "approve", PostTitle: "文章", AuthorName: "访客"}
+	reply := f.processor.Handle(context.Background(), f.inbound("c-pre", "批准 5"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if pendingConfirmations(t, f) != 0 {
+		t.Fatalf("pending = %d, want 0", pendingConfirmations(t, f))
+	}
+	if !strings.Contains(replyPlainText(reply), "已经处于批准状态") {
+		t.Fatalf("reply = %q", replyPlainText(reply))
 	}
 }

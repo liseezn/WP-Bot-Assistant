@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -208,83 +207,11 @@ func (p *Processor) handleCommentPropose(
 	principal store.Principal,
 	requestID string,
 ) Reply {
-	if code := p.guardAction(ctx, actionCall{Action: actionNameForCmd(cmd), Caller: "command"}, principal, site, requestID); code != "" {
-		return p.fail(requestID, code, friendlyError(code))
-	}
-
-	username, appPassword, err := p.credentials(site)
-	if err != nil {
-		p.logger.Error("site credential unavailable",
-			"event", "site.credential_unavailable", "request_id", requestID, "site_id", site.ID, "error", err.Error())
-		return p.fail(requestID, "SITE_CREDENTIALS_INVALID", friendlyError("SITE_CREDENTIALS_INVALID"))
-	}
-	client, err := p.factory(site.URL, username, appPassword, site.RouteSecret)
-	if err != nil {
-		code := errorCodeOf(err, "SITE_SSRF_BLOCKED")
-		p.logger.Warn("site client rejected", "event", "site.client_rejected",
-			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err.Error())
-		return p.fail(requestID, code, friendlyError(code))
-	}
-
-	readCtx, cancel := context.WithTimeout(ctx, 2*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
-	defer cancel()
-	comment, err := client.GetComment(readCtx, cmd.commentID)
-	if err != nil {
-		code := errorCodeOf(err, "SITE_UNREACHABLE")
-		p.logger.Warn("read target comment failed", "event", "wp.request_failed",
-			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err.Error())
-		if isSecurityDenial(code) {
-			p.auditFailure(ctx, &principal.UserID, &site.ID, requestID, code, `{"stage":"propose_comment_read"}`)
-		}
-		return p.fail(requestID, code, friendlyError(code))
-	}
-
-	action, targetAction, payloadJSON, precheck := commentIntent(cmd.kind, comment)
-	if precheck != "" {
-		return Reply{RequestID: requestID, Segments: splitSegments(precheck)}
-	}
-
-	payloadHash, err := confirm.HashPayload(action, targetTypeComment, strconv.FormatInt(comment.ID, 10), payloadJSON)
-	if err != nil {
-		return p.internalError(requestID, "hash payload", err)
-	}
-	idempotencyKey := confirm.TaskIdempotencyKey(principal.ID, site.ID, action, payloadHash)
-	summary := fmt.Sprintf(
-		"将要%s\n站点：%s\n评论：#%d（《%s》，作者：%s，当前状态：%s）\n内容摘要：%s",
-		targetAction, siteLine(site.Name), comment.ID,
-		truncateRunes(comment.PostTitle, 40), truncateRunes(comment.AuthorName, 20),
-		commentStatusLabel(comment.Status), truncateRunes(comment.Content, 60))
-
-	confirmation, err := p.confirmer.Propose(ctx, confirm.Proposal{
-		PrincipalID:    principal.ID,
-		RelayUserID:    principal.UserID,
-		SiteID:         site.ID,
-		ActionType:     action,
-		TargetType:     targetTypeComment,
-		TargetID:       strconv.FormatInt(comment.ID, 10),
-		PayloadJSON:    payloadJSON,
-		Summary:        summary,
-		IdempotencyKey: idempotencyKey,
-	})
-	if err != nil {
-		return p.internalError(requestID, "propose confirmation", err)
-	}
-	if reply, ok := p.tryAutoConfirm(ctx, confirmation, site, principal, requestID); ok {
-		return reply
-	}
-
-	targetType, targetID := targetTypeComment, strconv.FormatInt(comment.ID, 10)
-	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.created", &targetType, &targetID,
-		fmt.Sprintf(`{"action":%q,"confirmation_id":%d}`, action, confirmation.ID))
-
-	ttl := int(p.confirmer.TTLValue() / time.Second)
-	if ttl <= 0 {
-		ttl = int(confirm.DefaultTTL / time.Second)
-	}
-	return Reply{
-		RequestID: requestID,
-		Segments:  splitSegments(confirmationProposalText(summary, confirmation.ConfirmationCode, ttl)),
-	}
+	// 统一动作层：评论审核与 AI 工具 wp_moderate_comment 共用同一 Service。
+	return p.performWriteAction(ctx, actionNameForCmd(cmd),
+		actionArgs{CommentID: cmd.commentID},
+		actionCall{Action: actionNameForCmd(cmd), Caller: "command"},
+		"comment-"+requestID, site, principal, requestID)
 }
 
 // handleMediaPropose 上传图片：先下载一次用于预览，再创建确认（执行时重新下载）。

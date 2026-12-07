@@ -9,11 +9,9 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
-	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
 )
 
 // assistantSystemPrompt 构造系统提示词：身份、安全规则、输出契约与工具清单。
@@ -288,34 +286,6 @@ func toolIdempotencyKey(principalID, siteID int64, toolName, argsHash, scope str
 		encoded = encoded[:26]
 	}
 	return encoded
-}
-
-// commentToolProposal 复用固定命令的评论动作词表与前置检查，保证两条路径话术一致。
-func commentToolProposal(comment wpclient.Comment, action string, site store.Site) writeProposal {
-	var kind commandKind
-	switch action {
-	case string(wpclient.CommentApprove):
-		kind = cmdApprove
-	case string(wpclient.CommentSpam):
-		kind = cmdSpam
-	case string(wpclient.CommentTrash):
-		kind = cmdCommentTrash
-	default:
-		return writeProposal{}
-	}
-	actionType, targetAction, payloadJSON, precheck := commentIntent(kind, comment)
-	return writeProposal{
-		action:      actionType,
-		targetType:  targetTypeComment,
-		targetID:    strconv.FormatInt(comment.ID, 10),
-		payloadJSON: payloadJSON,
-		precheck:    precheck,
-		summary: fmt.Sprintf(
-			"将要%s\n站点：%s\n评论：#%d（《%s》，作者：%s，当前状态：%s）\n内容摘要：%s",
-			targetAction, siteLine(site.Name), comment.ID,
-			truncateRunes(comment.PostTitle, 40), truncateRunes(comment.AuthorName, 20),
-			commentStatusLabel(comment.Status), truncateRunes(comment.Content, 60)),
-	}
 }
 
 // auditToolEvent 记录工具调用审计（docs/ai-tools.md 第 7 节）。
