@@ -83,3 +83,36 @@ func TestActionServiceBothEntriesExecuteSameAction(t *testing.T) {
 		t.Fatal("tool path audit missing")
 	}
 }
+
+func TestUpdateBothEntriesShareActionService(t *testing.T) {
+	// 已发布文章：命令与工具都应走确认，且不写 WordPress。
+	commandFixture := newFixture(t)
+	commandFixture.fake.post = wpclient.Post{PostSummary: wpclient.PostSummary{ID: 42, Status: "publish", Title: "已发布"}}
+	reply := commandFixture.processor.Handle(context.Background(), commandFixture.inbound("u-cmd", "更新 42|<p>新正文</p>"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("command reply = %+v", reply)
+	}
+	if pendingConfirmations(t, commandFixture) != 1 {
+		t.Fatalf("command pending = %d, want 1", pendingConfirmations(t, commandFixture))
+	}
+	if commandFixture.fake.lastUpdateID != 0 {
+		t.Fatal("command must not write before confirmation")
+	}
+	if countAudit(t, commandFixture.store, "confirmation.created", store.AuditResultSuccess) != 1 {
+		t.Fatal("confirmation.created audit missing")
+	}
+
+	toolFixture, provider := newAIFixture(t, nil)
+	toolFixture.fake.post = wpclient.Post{PostSummary: wpclient.PostSummary{ID: 42, Status: "publish", Title: "已发布"}}
+	provider.Responses = []string{`{"reply":"好。","tool_call":{"name":"wp_update_post","arguments":{"post_id":42,"content":"<p>新正文</p>"}}}`}
+	toolReply := toolFixture.processor.Handle(context.Background(), toolFixture.inbound("u-tool", "改正文"))
+	if toolReply.ErrorCode != "" {
+		t.Fatalf("tool reply = %+v", toolReply)
+	}
+	if pendingConfirmations(t, toolFixture) != 1 {
+		t.Fatalf("tool pending = %d, want 1", pendingConfirmations(t, toolFixture))
+	}
+	if toolFixture.fake.lastUpdateID != 0 {
+		t.Fatal("tool must not write before confirmation")
+	}
+}
