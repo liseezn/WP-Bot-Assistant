@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
@@ -20,49 +19,15 @@ func (p *Processor) handleCreatePost(
 	principal store.Principal,
 	requestID string,
 ) Reply {
-	if code := p.guardAction(ctx, actionCall{Action: actionPostCreate, Caller: "command"}, principal, site, requestID); code != "" {
-		return p.fail(requestID, code, friendlyError(code))
-	}
-
 	title, content := splitCreateInput(cmd.content)
 	if title == "" {
 		return p.fail(requestID, "INPUT_MISSING_FIELD",
 			"请提供标题：创建文章 标题|正文（正文可空，如「创建文章 我的标题|」）")
 	}
-	username, appPassword, err := p.credentials(site)
-	if err != nil {
-		p.logger.Error("site credential unavailable", "event", "site.credential_unavailable",
-			"request_id", requestID, "site_id", site.ID, "error", err.Error())
-		return p.fail(requestID, "SITE_CREDENTIALS_INVALID", friendlyError("SITE_CREDENTIALS_INVALID"))
-	}
-	client, err := p.factory(site.URL, username, appPassword, site.RouteSecret)
-	if err != nil {
-		code := errorCodeOf(err, "SITE_SSRF_BLOCKED")
-		return p.fail(requestID, code, friendlyError(code))
-	}
-
-	writeCtx, cancel := context.WithTimeout(ctx, time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
-	defer cancel()
-	post, err := client.CreatePost(writeCtx, wpclient.CreatePostRequest{
-		Type:    "post",
-		Title:   title,
-		Content: content,
-	}, "create-post-"+requestID)
-	if err != nil {
-		code := errorCodeOf(err, "SITE_UNREACHABLE")
-		p.logger.Warn("create post failed", "event", "wp.request_failed",
-			"request_id", requestID, "site_id", site.ID, "error_code", code, "error", err.Error())
-		if isSecurityDenial(code) {
-			p.auditFailure(ctx, &principal.UserID, &site.ID, requestID, code, `{"stage":"create_post"}`)
-		}
-		return p.fail(requestID, code, friendlyError(code))
-	}
-
-	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "post.created", &[]string{targetTypePost}[0], nil,
-		fmt.Sprintf(`{"post_id":%d,"type":%q}`, post.ID, post.Type))
-	p.contexts.SetCurrentPost(ctx, principal.ID, site.ID, post.ID, post.Type)
-
-	return Reply{RequestID: requestID, Segments: splitSegments(createdDraftText(post, site.Name))}
+	return p.performWriteAction(ctx, actionPostCreate,
+		actionArgs{Type: "post", Title: title, Content: content},
+		actionCall{Action: actionPostCreate, Caller: "command"},
+		"create-post-"+requestID, site, principal, requestID)
 }
 
 // splitCreateInput 解析「标题|正文」；无分隔符时整段视为标题、正文为空。

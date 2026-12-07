@@ -22,6 +22,17 @@ type actionArgs struct {
 	SEOTitle       string
 	SEODescription string
 	FocusKeyword   string
+
+	// 创建类参数（post.create，含说说）。
+	Type          string
+	Title         string
+	Content       string
+	Excerpt       string
+	Slug          string
+	ContentFormat string
+	Image         string
+	Categories    []int64
+	Tags          []int64
 }
 
 // actionSpec 描述一个写动作的校验、确认摘要与执行方式。
@@ -29,8 +40,8 @@ type actionArgs struct {
 // 这是统一业务执行层（Unified Action Layer）的收敛目标：
 // 命令与 AI 工具只负责把输入变成 actionArgs，业务语义全部集中在这里。
 type actionSpec struct {
-	// AuditEvent 是成功执行后的审计事件名（沿用既有可观测性词表）。
-	AuditEvent string
+	// AuditEvent 返回成功执行后的审计事件名（沿用既有可观测性词表）。
+	AuditEvent func(actionArgs) string
 	// Validate 校验参数，返回空串表示通过，否则返回稳定错误码。
 	Validate func(actionArgs) string
 	// Payload 生成确认/任务使用的参数体。
@@ -38,13 +49,13 @@ type actionSpec struct {
 	// Summary 生成确认摘要。
 	Summary func(site store.Site, post wpclient.Post, args actionArgs) string
 	// Execute 直接执行（目标未公开时），返回更新后的文章与用户可见结果。
-	Execute func(ctx context.Context, client WPClient, post wpclient.Post, args actionArgs, idempotencyKey string) (wpclient.Post, string, error)
+	Execute func(ctx context.Context, client WPClient, site store.Site, post wpclient.Post, args actionArgs, idempotencyKey string) (wpclient.Post, string, error)
 }
 
 // writeActionSpecs 是命令与 AI 工具共用的动作实现表。
 var writeActionSpecs = map[string]actionSpec{
 	actionPostAttachImage: {
-		AuditEvent: "post.image_attached",
+		AuditEvent: func(actionArgs) string { return "post.image_attached" },
 		Validate: func(args actionArgs) string {
 			if args.PostID <= 0 {
 				return "INPUT_MISSING_FIELD"
@@ -66,7 +77,7 @@ var writeActionSpecs = map[string]actionSpec{
 			return fmt.Sprintf("将要给已发布文章插入图片\n站点：%s\n文章：%s（ID %d，状态：%s）\n图片：%s",
 				siteLine(site.Name), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status), target)
 		},
-		Execute: func(ctx context.Context, client WPClient, post wpclient.Post, args actionArgs, idem string) (wpclient.Post, string, error) {
+		Execute: func(ctx context.Context, client WPClient, _ store.Site, post wpclient.Post, args actionArgs, idem string) (wpclient.Post, string, error) {
 			target := args.PostID
 			if target <= 0 {
 				target = post.ID
@@ -81,7 +92,7 @@ var writeActionSpecs = map[string]actionSpec{
 		},
 	},
 	actionPostSetSEO: {
-		AuditEvent: "seo.updated",
+		AuditEvent: func(actionArgs) string { return "seo.updated" },
 		Validate: func(args actionArgs) string {
 			if args.PostID <= 0 {
 				return "INPUT_MISSING_FIELD"
@@ -101,7 +112,7 @@ var writeActionSpecs = map[string]actionSpec{
 				truncateRunes(args.SEOTitle, 60), truncateRunes(args.SEODescription, 80),
 				truncateRunes(args.FocusKeyword, 40))
 		},
-		Execute: func(ctx context.Context, client WPClient, post wpclient.Post, args actionArgs, idem string) (wpclient.Post, string, error) {
+		Execute: func(ctx context.Context, client WPClient, _ store.Site, post wpclient.Post, args actionArgs, idem string) (wpclient.Post, string, error) {
 			target := args.PostID
 			if target <= 0 {
 				target = post.ID
@@ -115,6 +126,67 @@ var writeActionSpecs = map[string]actionSpec{
 			return wpclient.Post{PostSummary: wpclient.PostSummary{ID: seo.ID, Title: seo.Title, Status: "seo"}},
 				fmt.Sprintf("SEO 已写入（ID %d）\n标题：%s\n描述：%s\n关键词：%s",
 					seo.ID, truncateRunes(seo.Title, 80), truncateRunes(seo.Description, 120), truncateRunes(seo.FocusKeyword, 40)), nil
+		},
+	},
+	actionPostCreate: {
+		AuditEvent: func(args actionArgs) string {
+			if args.Type == "shuoshuo" {
+				return "shuoshuo.created"
+			}
+			return "post.created"
+		},
+		Validate: func(args actionArgs) string {
+			if args.Type == "shuoshuo" {
+				if strings.TrimSpace(args.Content) == "" && strings.TrimSpace(args.Image) == "" {
+					return "INPUT_MISSING_FIELD"
+				}
+				return ""
+			}
+			if strings.TrimSpace(args.Title) == "" {
+				return "INPUT_MISSING_FIELD"
+			}
+			return ""
+		},
+		Payload: func(_ wpclient.Post, args actionArgs) string {
+			return fmt.Sprintf(`{"type":%s,"title":%s,"content":%s}`,
+				jsonString(args.Type), jsonString(args.Title), jsonString(args.Content))
+		},
+		Summary: func(site store.Site, _ wpclient.Post, args actionArgs) string {
+			return fmt.Sprintf("将创建草稿\n站点：%s\n标题：%s", siteLine(site.Name), truncateRunes(args.Title, 60))
+		},
+		Execute: func(ctx context.Context, client WPClient, site store.Site, _ wpclient.Post, args actionArgs, idem string) (wpclient.Post, string, error) {
+			request := wpclient.CreatePostRequest{
+				Type:          args.Type,
+				Title:         args.Title,
+				Content:       args.Content,
+				Excerpt:       args.Excerpt,
+				Slug:          args.Slug,
+				Status:        "draft",
+				ContentFormat: args.ContentFormat,
+				Categories:    args.Categories,
+				Tags:          args.Tags,
+			}
+			if args.Type == "shuoshuo" {
+				request.Title = ""
+				request.Content = shuoshuoContent(args.Content, args.Image)
+				request.Source = "wechat"
+			}
+			post, err := client.CreatePost(ctx, request, idem)
+			if err != nil {
+				return wpclient.Post{}, "", err
+			}
+			if args.Type == "shuoshuo" {
+				lines := []string{fmt.Sprintf("说说草稿已创建（ID %d）", post.ID), "站点：" + siteLine(site.Name)}
+				if post.EditLink != "" {
+					lines = append(lines, "编辑："+post.EditLink)
+				}
+				lines = append(lines,
+					fmt.Sprintf("发布：发布 %d", post.ID),
+					fmt.Sprintf("查看：文章 %d", post.ID),
+				)
+				return post, strings.Join(lines, "\n"), nil
+			}
+			return post, createdDraftText(post, site.Name), nil
 		},
 	},
 }
@@ -153,12 +225,16 @@ func (p *Processor) performWriteAction(
 		return p.fail(requestID, code, friendlyError(code))
 	}
 
-	readCtx, cancelRead := context.WithTimeout(ctx, 2*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
-	post, err := client.GetPost(readCtx, args.PostID)
-	cancelRead()
-	if err != nil {
-		code := errorCodeOf(err, "SITE_UNREACHABLE")
-		return p.fail(requestID, code, friendlyError(code))
+	post := wpclient.Post{}
+	if args.PostID > 0 {
+		readCtx, cancelRead := context.WithTimeout(ctx, 2*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
+		var readErr error
+		post, readErr = client.GetPost(readCtx, args.PostID)
+		cancelRead()
+		if readErr != nil {
+			code := errorCodeOf(readErr, "SITE_UNREACHABLE")
+			return p.fail(requestID, code, friendlyError(code))
+		}
 	}
 
 	if riskOf(actionType, post.Status).RequiresConfirmation() {
@@ -168,7 +244,7 @@ func (p *Processor) performWriteAction(
 
 	writeCtx, cancelWrite := context.WithTimeout(ctx, 3*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
 	defer cancelWrite()
-	updated, body, err := spec.Execute(writeCtx, client, post, args, idempotencyKey)
+	updated, body, err := spec.Execute(writeCtx, client, site, post, args, idempotencyKey)
 	if err != nil {
 		code := errorCodeOf(err, "SITE_UNREACHABLE")
 		p.logger.Warn("action execution failed", "event", "wp.request_failed",
@@ -176,9 +252,11 @@ func (p *Processor) performWriteAction(
 		return p.fail(requestID, code, friendlyError(code))
 	}
 	p.contexts.SetCurrentPost(ctx, principal.ID, site.ID, updated.ID, updated.Type)
-	auditEvent := spec.AuditEvent
-	if auditEvent == "" {
-		auditEvent = "action.executed"
+	auditEvent := "action.executed"
+	if spec.AuditEvent != nil {
+		if name := spec.AuditEvent(args); name != "" {
+			auditEvent = name
+		}
 	}
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, auditEvent,
 		&[]string{targetTypePost}[0], nil,

@@ -292,8 +292,8 @@ func TestAssistantDraftCreationExecutesWithIdempotencyKey(t *testing.T) {
 	if len(f.fake.lastCreateKey) != 26 {
 		t.Fatalf("idempotency key = %q, want 26 chars", f.fake.lastCreateKey)
 	}
-	if countAudit(t, f.store, "tool.executed", store.AuditResultSuccess) != 1 {
-		t.Fatal("expected tool.executed audit event")
+	if countAudit(t, f.store, "post.created", store.AuditResultSuccess) != 1 {
+		t.Fatal("expected post.created audit event")
 	}
 
 	// 同一条消息重投不会再创建草稿（入站去重先于 AI）。
