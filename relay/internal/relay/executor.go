@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -122,6 +123,8 @@ func (e *Executor) Execute(ctx context.Context, t store.Task) (string, error) {
 		return e.uploadMedia(ctx, client, t)
 	case actionPostCreate:
 		return e.createDraft(ctx, client, t)
+	case actionPlanRun:
+		return e.runPlan(ctx, client, t)
 	case actionPostAttachImage:
 		return e.attachImage(ctx, client, t)
 	case actionPostSetSEO:
@@ -395,4 +398,132 @@ func (e *Executor) auditSuccess(ctx context.Context, t store.Task, metadata stri
 		e.logger.Error("audit write failed",
 			"event", "audit.write_failed", "task_id", t.ID, "error", err.Error())
 	}
+}
+
+// runPlan 顺序执行多步骤任务的步骤，逐步落状态；失败即停止并记录失败步骤。
+func (e *Executor) runPlan(ctx context.Context, client WPClient, t store.Task) (string, error) {
+	var plan assistantPlan
+	if err := json.Unmarshal([]byte(t.PayloadJSON), &plan); err != nil {
+		return "", task.PermanentError("WP_INVALID_PARAM", fmt.Errorf("decode plan: %w", err))
+	}
+	steps, err := e.store.ListTaskSteps(ctx, t.ID)
+	if err != nil {
+		return "", task.RetryableError(task.CodeTaskFailed, 0, err)
+	}
+	results := make(map[string]string, len(steps))
+	for _, step := range steps {
+		if step.Status == store.TaskStepSucceeded || step.Status == store.TaskStepSkipped {
+			results[step.StepType] = step.OutputJSON
+			continue
+		}
+		if err := e.store.UpdateTaskStep(ctx, step.ID, store.TaskStepRunning, "", ""); err != nil {
+			return "", task.RetryableError(task.CodeTaskFailed, 0, err)
+		}
+		output, code, runErr := e.runPlanStep(ctx, client, t, step, results)
+		if runErr != nil {
+			_ = e.store.UpdateTaskStep(ctx, step.ID, store.TaskStepFailed, "", code)
+			return "", task.PermanentError(code, fmt.Errorf("plan step %d (%s): %w", step.StepNo, step.StepType, runErr))
+		}
+		results[step.StepType] = output
+		if err := e.store.UpdateTaskStep(ctx, step.ID, store.TaskStepSucceeded, output, ""); err != nil {
+			return "", task.RetryableError(task.CodeTaskFailed, 0, err)
+		}
+	}
+	return fmt.Sprintf(`{"steps":%d}`, len(steps)), nil
+}
+
+// runPlanStep 按类型执行单个步骤，返回输出 JSON 与错误码。
+func (e *Executor) runPlanStep(ctx context.Context, client WPClient, t store.Task, step store.TaskStep, results map[string]string) (string, string, error) {
+	var input map[string]any
+	if err := json.Unmarshal([]byte(step.InputJSON), &input); err != nil {
+		return "", "INPUT_INVALID_TYPE", err
+	}
+	switch step.StepType {
+	case "create_post":
+		post, err := client.CreatePost(ctx, wpclient.CreatePostRequest{
+			Type:    stringValue(input["type"]),
+			Title:   stringValue(input["title"]),
+			Content: stringValue(input["content"]),
+			Status:  "draft",
+		}, t.IdempotencyKey+"-"+strconv.Itoa(step.StepNo))
+		if err != nil {
+			return "", classifyCode(err), err
+		}
+		return fmt.Sprintf(`{"post_id":%d,"status":%q}`, post.ID, post.Status), "", nil
+	case "update_post":
+		content := stringValue(input["content"])
+		update := wpclient.UpdatePostRequest{Content: &content}
+		post, err := client.UpdatePost(ctx, intValue(input["post_id"]), update, "",
+			t.IdempotencyKey+"-"+strconv.Itoa(step.StepNo))
+		if err != nil {
+			return "", classifyCode(err), err
+		}
+		return fmt.Sprintf(`{"post_id":%d,"status":%q}`, post.ID, post.Status), "", nil
+	case "attach_image":
+		post, err := client.AttachImage(ctx, intValue(input["post_id"]), wpclient.AttachImageRequest{
+			MediaID: intValue(input["media_id"]), URL: stringValue(input["url"]),
+		}, t.IdempotencyKey+"-"+strconv.Itoa(step.StepNo))
+		if err != nil {
+			return "", classifyCode(err), err
+		}
+		return fmt.Sprintf(`{"post_id":%d}`, post.ID), "", nil
+	case "upload_media":
+		data, filename, mime, err := downloadMedia(ctx, stringValue(input["url"]), false)
+		if err != nil {
+			return "", "SITE_UNREACHABLE", err
+		}
+		media, err := client.UploadMedia(ctx, wpclient.UploadMediaParams{
+			Filename: filename, MimeType: mime, DataBase64: string(data),
+		}, t.IdempotencyKey+"-"+strconv.Itoa(step.StepNo))
+		if err != nil {
+			return "", classifyCode(err), err
+		}
+		return fmt.Sprintf(`{"media_id":%d,"url":%q}`, media.ID, media.URL), "", nil
+	case "set_seo":
+		seo, err := client.SetSEO(ctx, intValue(input["post_id"]), wpclient.SEORequest{
+			Title: stringValue(input["seo_title"]), Description: stringValue(input["seo_description"]),
+			FocusKeyword: stringValue(input["focus_keyword"]),
+		}, t.IdempotencyKey+"-"+strconv.Itoa(step.StepNo))
+		if err != nil {
+			return "", classifyCode(err), err
+		}
+		return fmt.Sprintf(`{"post_id":%d,"seo_title":%q}`, seo.ID, seo.Title), "", nil
+	case "verify_post":
+		post, err := client.GetPost(ctx, intValue(input["post_id"]))
+		if err != nil {
+			return "", classifyCode(err), err
+		}
+		return fmt.Sprintf(`{"post_id":%d,"status":%q}`, post.ID, post.Status), "", nil
+	default:
+		return "", "INPUT_OUT_OF_RANGE", fmt.Errorf("unsupported step type %q", step.StepType)
+	}
+}
+
+func stringValue(value any) string {
+	if text, ok := value.(string); ok {
+		return text
+	}
+	return ""
+}
+
+func intValue(value any) int64 {
+	switch typed := value.(type) {
+	case float64:
+		return int64(typed)
+	case int64:
+		return typed
+	case string:
+		parsed, _ := strconv.ParseInt(typed, 10, 64)
+		return parsed
+	default:
+		return 0
+	}
+}
+
+// classifyCode 把执行错误转成稳定错误码。
+func classifyCode(err error) string {
+	if code := wpclient.CodeOf(err); code != "" {
+		return code
+	}
+	return "SITE_UNREACHABLE"
 }

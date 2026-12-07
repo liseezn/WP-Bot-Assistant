@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.72 — 2026-12-07
+
+### Added — 多步骤计划落库与顺序执行（重构阶段四核心）
+
+- 助手输出支持 `plan`：步骤类型白名单（create_post/update_post/attach_image/upload_media/set_seo/verify_post），单任务 ≤8 步；服务端校验后创建 `plan.run` 任务与 `task_steps`。
+- Worker 顺序执行步骤：逐步标记 running/succeeded/failed，失败即停止并记录失败步骤；重试时 `succeeded/skipped` 跳过。
+- 微信：受理后回复步骤清单与「任务 <ID>」查询方式；管理台任务页步骤列同步显示进度。
+- 测试：Go 457（+4：计划校验、落库、顺序执行、失败步骤）。
+
+
+
 ## 0.0.71 — 2026-12-07
 
 ### Added — 管理台任务页步骤列（重构阶段四 · PR-6 收尾）

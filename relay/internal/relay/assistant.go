@@ -29,6 +29,7 @@ type assistant struct {
 type assistantOutput struct {
 	Reply    string             `json:"reply"`
 	ToolCall *assistantToolCall `json:"tool_call"`
+	Plan     *assistantPlan     `json:"plan"`
 }
 
 type assistantToolCall struct {
@@ -133,7 +134,9 @@ func (p *Processor) handleNaturalLanguage(
 	}
 
 	var reply Reply
-	if output.ToolCall == nil {
+	if output.Plan != nil && output.ToolCall == nil {
+		reply = p.handlePlan(ctx, output.Plan, site, principal, requestID)
+	} else if output.ToolCall == nil {
 		reply = Reply{RequestID: requestID, Segments: splitSegments(output.Reply)}
 	} else {
 		reply = p.runToolCall(ctx, in, site, principal, requestID, output)
