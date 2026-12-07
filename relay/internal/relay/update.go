@@ -18,6 +18,10 @@ func (p *Processor) handleUpdatePost(
 	principal store.Principal,
 	requestID string,
 ) Reply {
+	if code := p.guardAction(ctx, actionCall{Action: actionPostUpdate, Caller: "command"}, principal, site, requestID); code != "" {
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
 	if cmd.postID <= 0 {
 		return p.fail(requestID, "INPUT_MISSING_FIELD", "用法：更新 66|<新正文>")
 	}

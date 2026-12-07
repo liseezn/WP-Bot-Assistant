@@ -20,6 +20,10 @@ func (p *Processor) handleCreatePost(
 	principal store.Principal,
 	requestID string,
 ) Reply {
+	if code := p.guardAction(ctx, actionCall{Action: actionPostCreate, Caller: "command"}, principal, site, requestID); code != "" {
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
 	title, content := splitCreateInput(cmd.content)
 	if title == "" {
 		return p.fail(requestID, "INPUT_MISSING_FIELD",

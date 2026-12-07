@@ -21,6 +21,7 @@
 |---|---|---|---|
 | [系统架构](architecture.md) | 组件、数据流、网络拓扑、数据边界 | 开发、评审 | 基线 |
 | [Task Context V2](architecture/TASK-CONTEXT-V2.md) | 会话隔离、持久化、当前文章与降级 | 开发、评审 | 已实现 |
+| [统一业务执行层](architecture/UNIFIED-ACTION-LAYER.md) | 动作门禁、站点复核、收敛计划 | 开发、评审 | 进行中 |
 | [安全设计](security.md) | 威胁与控制、凭据、SSRF、发布门槛 | 开发、安全评审 | 基线 |
 | [权限模型](permissions.md) | 主体资源、角色、每次操作必须验证的 7 项 | 开发、评审 | 基线 |
 | [确认流程](confirmation-flow.md) | 高风险动作、状态机、确认记录、并发与重放 | 开发、评审 | 基线 |

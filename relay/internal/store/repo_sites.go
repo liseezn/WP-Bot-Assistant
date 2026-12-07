@@ -385,3 +385,15 @@ func (s *Store) DeleteSite(ctx context.Context, siteID int64) error {
 	}
 	return nil
 }
+
+// DeleteMembership 撤销用户在某站点上的授权（管理台/CLI 用）。
+func (s *Store) DeleteMembership(ctx context.Context, siteID, userID int64) error {
+	if siteID <= 0 || userID <= 0 {
+		return errors.New("store: delete membership requires site and user")
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM site_memberships WHERE site_id = ? AND user_id = ?`, siteID, userID); err != nil {
+		return fmt.Errorf("store: delete membership: %w", err)
+	}
+	return nil
+}

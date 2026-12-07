@@ -13,6 +13,10 @@ import (
 
 // handleAttachImage 处理「插图 <ID> <媒体ID|URL>」：把图片插入文章正文末尾。
 func (p *Processor) handleAttachImage(ctx context.Context, cmd command, site store.Site, principal store.Principal, requestID string) Reply {
+	if code := p.guardAction(ctx, actionCall{Action: actionPostAttachImage, Caller: "command"}, principal, site, requestID); code != "" {
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
 	if cmd.postID <= 0 || strings.TrimSpace(cmd.content) == "" {
 		return p.fail(requestID, "INPUT_MISSING_FIELD", "用法：插图 <文章ID> <媒体ID 或 图片URL>")
 	}

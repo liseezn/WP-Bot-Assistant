@@ -74,6 +74,28 @@ func (e *Executor) Execute(ctx context.Context, t store.Task) (string, error) {
 	if err != nil {
 		return "", task.PermanentError(task.CodeTaskFailed, fmt.Errorf("load site %d: %w", t.SiteID, err))
 	}
+	// 执行前复核站点归属：确认/排队期间用户可能已被撤销授权（重构文档 §4.4.7）。
+	if t.UserID > 0 {
+		sites, listErr := e.store.ListSitesForUser(ctx, t.UserID)
+		if listErr != nil {
+			return "", task.RetryableError(task.CodeTaskFailed, 0, listErr)
+		}
+		allowed := false
+		for _, candidate := range sites {
+			if candidate.ID == site.ID {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			if e.logger != nil {
+				e.logger.Warn("task denied: site access revoked",
+					"event", "action.denied", "task_id", t.ID, "site_id", site.ID, "user_id", t.UserID)
+			}
+			return "", task.PermanentError("PERM_SITE_SCOPE_DENIED",
+				fmt.Errorf("relay: user %d no longer has access to site %d", t.UserID, site.ID))
+		}
+	}
 	username, appPassword, err := openCredential(e.cipher, site)
 	if err != nil {
 		return "", task.PermanentError("SITE_CREDENTIALS_INVALID", err)

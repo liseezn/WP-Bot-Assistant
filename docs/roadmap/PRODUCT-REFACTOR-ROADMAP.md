@@ -10,7 +10,7 @@
 | 一 | 待核对（needs_reconciliation）禁止直接重试 + 核对流程 | P0 | 已完成（0.0.55） |
 | 一 | 风险分级落地（已发布内容修改需确认） | P0 | 已完成（0.0.56） |
 | 一 | 幂等补齐（插图/SEO 已完成；评论回复待实现） | P0 | 部分完成 |
-| 二 | 统一 Action 层（命令与 AI 同一执行路径） | P0 | 待实现 |
+| 二 | 统一 Action 层（命令与 AI 同一执行路径） | P0 | 进行中：执行前站点复核 + 统一动作日志已落地（0.0.57），Service 收敛待做 |
 | 三 | 微信交互重构（指代、澄清、回复规范、偏好） | P0 | 待实现 |
 | 四 | Task Orchestrator（多步骤、恢复、取消） | P1 | 待实现 |
 | 五 | 管理后台重构（总览、向导、任务页） | P1 | 待实现 |
@@ -21,6 +21,7 @@
 - 迁移 0010 `context_v2`：`relay/migrations/0010_context_v2.sql`，`docs/sql/` 镜像一致。
 - 隔离与持久化：`internal/store/repo_context_test.go`、`internal/relay/context_test.go`。
 - 待核对门禁与核对流程：`internal/store/repo_reconcile_test.go`、`internal/relay/reconcile_test.go`、`internal/admin/admin_test.go`（`TestTaskReconcileAPI`）。
+- 统一门禁：`internal/relay/action_test.go`（命令/工具/任务执行器撤销授权后均拒绝）、`docs/architecture/UNIFIED-ACTION-LAYER.md`。
 - 风险分级：`internal/relay/risk_test.go`、`internal/relay/assistant_test.go`（已发布插图需确认/草稿直执行）、`internal/relay/seo_test.go`（SEO 两种状态）。
 - 全量测试：`go test ./...` 21 个包 / 417 个测试通过；`scripts/check-docs.py` 0 错误。
 - 开关：`CONTEXT_V2_ENABLED`（默认开启，关闭回落内存上下文）。
