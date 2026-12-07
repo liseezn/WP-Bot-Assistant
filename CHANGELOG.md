@@ -9,6 +9,18 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.67 — 2026-12-07
+
+### Added — 多步骤任务步骤模型（重构阶段四起步）+ 偏好界面
+
+- 迁移 `0012`：`task_steps`（task_id+step_no 唯一，状态 pending/running/succeeded/failed/skipped）。
+- 仓储：批量创建（幂等）、列出、更新状态（开始/成功/失败/跳过），含单测。
+- 管理台用户页新增「偏好」按钮：可视化编辑默认文章状态、语言、写作风格。
+- 文档：新增 [Task Orchestrator](docs/architecture/TASK-ORCHESTRATOR.md)（步骤模型、恢复、取消规则）。
+- 测试：Go 447（+1）。
+
+
+
 ## 0.0.66 — 2026-12-07
 
 ### Added — 用户内容偏好（重构阶段三 · PR-5 续）

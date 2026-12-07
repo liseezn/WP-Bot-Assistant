@@ -979,6 +979,31 @@
     var res = useResource(GET.users, []);
     var list = (res.data && res.data.users) || [];
     var [busyId, setBusyId] = useState(null);
+    var [prefsUser, setPrefsUser] = useState(null);
+    var [prefsForm, setPrefsForm] = useState({ default_post_status: 'draft', default_language: 'zh-CN', writing_style: '' });
+    var [prefsSaving, setPrefsSaving] = useState(false);
+
+    function openPrefs(u) {
+      setPrefsUser(u);
+      setPrefsForm({
+        default_post_status: u.default_post_status || 'draft',
+        default_language: u.default_language || 'zh-CN',
+        writing_style: u.writing_style || ''
+      });
+    }
+
+    async function savePrefs() {
+      if (!prefsUser) return;
+      setPrefsSaving(true);
+      try {
+        await api('/admin/api/users/' + prefsUser.id, prefsForm, 'PATCH');
+        props.notify('已保存「' + prefsUser.display_name + '」的内容偏好');
+        setPrefsUser(null);
+        res.reload();
+      } catch (e) { props.notify('保存失败：' + e.message, 'bad'); }
+      setPrefsSaving(false);
+    }
+
     async function toggleAuto(u) {
       setBusyId(u.id);
       try {
@@ -1000,7 +1025,7 @@
         ) : list.length === 0 ? <div className="card"><Empty icon="Users" text="还没有用户" /></div> : (
           <div className="tbl-wrap">
             <table>
-              <thead><tr><th style={{ width: 70 }}>ID</th><th>显示名</th><th style={{ width: 110 }}>状态</th><th style={{ width: 190 }}>创建时间</th><th style={{ width: 150 }}>自动确认</th></tr></thead>
+              <thead><tr><th style={{ width: 70 }}>ID</th><th>显示名</th><th style={{ width: 110 }}>状态</th><th style={{ width: 190 }}>创建时间</th><th style={{ width: 220 }}>自动确认 / 偏好</th></tr></thead>
               <tbody>
                 {list.map(function (u) {
                   return (
@@ -1010,11 +1035,16 @@
                       <td><Badge status={u.status} /></td>
                       <td className="mono">{u.created_at}</td>
                       <td>
-                        <button className={'btn ' + (u.auto_confirm ? 'btn-primary' : '')}
-                          disabled={busyId === u.id} onClick={function () { toggleAuto(u); }}
-                          title="开启后该用户的发布/删除/审核等高风险操作会直接执行，不再要求确认码">
-                          {u.auto_confirm ? '已开启' : '未开启'}
-                        </button>
+                        <div className="cell-actions">
+                          <button className={'btn ' + (u.auto_confirm ? 'btn-primary' : '')}
+                            disabled={busyId === u.id} onClick={function () { toggleAuto(u); }}
+                            title="开启后该用户的发布/删除/审核等高风险操作会直接执行，不再要求确认码">
+                            {u.auto_confirm ? '已开启' : '未开启'}
+                          </button>
+                          <button className="btn btn-ghost" onClick={function () { openPrefs(u); }} title="默认文章状态 / 语言 / 写作风格">
+                            <Icon name="Settings2" size={13} /> 偏好
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1023,6 +1053,37 @@
             </table>
           </div>
         )}
+
+        {prefsUser ? (
+          <Modal title={'内容偏好 · ' + prefsUser.display_name} icon="Settings2"
+            onClose={function () { setPrefsUser(null); }}
+            footer={
+              <React.Fragment>
+                <button className="btn" onClick={function () { setPrefsUser(null); }}>取消</button>
+                <button className="btn btn-primary" onClick={savePrefs} disabled={prefsSaving}>保存</button>
+              </React.Fragment>
+            }>
+            <div className="field">
+              <label>默认文章状态</label>
+              <select value={prefsForm.default_post_status}
+                onChange={function (e) { setPrefsForm({ default_post_status: e.target.value, default_language: prefsForm.default_language, writing_style: prefsForm.writing_style }); }}>
+                <option value="draft">草稿（draft）</option>
+                <option value="pending">待审（pending）</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>默认语言</label>
+              <input type="text" value={prefsForm.default_language} placeholder="zh-CN"
+                onChange={function (e) { setPrefsForm({ default_post_status: prefsForm.default_post_status, default_language: e.target.value, writing_style: prefsForm.writing_style }); }} />
+            </div>
+            <div className="field">
+              <label>写作风格</label>
+              <input type="text" value={prefsForm.writing_style} placeholder="例如：简洁、口语化"
+                onChange={function (e) { setPrefsForm({ default_post_status: prefsForm.default_post_status, default_language: prefsForm.default_language, writing_style: e.target.value }); }} />
+            </div>
+            <p className="help">默认状态只支持草稿/待审；写作风格会注入 AI 提示。</p>
+          </Modal>
+        ) : null}
       </div>
     );
   }
