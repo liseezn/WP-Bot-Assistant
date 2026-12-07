@@ -16,6 +16,7 @@
 | [产品重构路线](roadmap/PRODUCT-REFACTOR-ROADMAP.md) | 产品重构六阶段、依赖与验收证据 | 所有人 | 进行中 |
 | [产品设计](product/PRODUCT-DESIGN.md) | 定位、四类场景、交互原则与回复模板 | 产品、开发 | 基线 |
 | [用户流程](product/USER-FLOWS.md) | 首次使用、写改发管、出错与核对 | 产品、支持 | 基线 |
+| [v1.0 验收清单](acceptance/V1.0-ACCEPTANCE.md) | 六阶段与安全控制逐项对照证据 | 产品、评审 | 进行中 |
 
 ### 1.2 架构与安全
 
