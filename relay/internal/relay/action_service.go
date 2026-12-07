@@ -33,6 +33,15 @@ type actionArgs struct {
 	Image         string
 	Categories    []int64
 	Tags          []int64
+
+	// 发布/回收参数。
+	PayloadJSON  string
+	ScheduleGMT  string
+	ScheduleAt   string
+	TargetAction string
+	Precheck     string
+	// PreloadedPost 允许调用方复用已读取的文章，避免重复 GET。
+	PreloadedPost *wpclient.Post
 }
 
 // actionSpec 描述一个写动作的校验、确认摘要与执行方式。
@@ -46,6 +55,8 @@ type actionSpec struct {
 	Validate func(actionArgs) string
 	// Payload 生成确认/任务使用的参数体。
 	Payload func(post wpclient.Post, args actionArgs) string
+	// Precheck 给出「无需确认」的前置提示（例如文章已发布）。
+	Precheck func(post wpclient.Post, args actionArgs) string
 	// Summary 生成确认摘要。
 	Summary func(site store.Site, post wpclient.Post, args actionArgs) string
 	// Execute 直接执行（目标未公开时），返回更新后的文章与用户可见结果。
@@ -126,6 +137,77 @@ var writeActionSpecs = map[string]actionSpec{
 			return wpclient.Post{PostSummary: wpclient.PostSummary{ID: seo.ID, Title: seo.Title, Status: "seo"}},
 				fmt.Sprintf("SEO 已写入（ID %d）\n标题：%s\n描述：%s\n关键词：%s",
 					seo.ID, truncateRunes(seo.Title, 80), truncateRunes(seo.Description, 120), truncateRunes(seo.FocusKeyword, 40)), nil
+		},
+	},
+	actionPostPublish: {
+		AuditEvent: func(actionArgs) string { return "post.published" },
+		Validate: func(args actionArgs) string {
+			if args.PostID <= 0 {
+				return "INPUT_MISSING_FIELD"
+			}
+			return ""
+		},
+		Payload: func(post wpclient.Post, args actionArgs) string {
+			if strings.TrimSpace(args.PayloadJSON) != "" {
+				return args.PayloadJSON
+			}
+			if strings.TrimSpace(args.ScheduleGMT) != "" {
+				return fmt.Sprintf(`{"post_id":%d,"status":"future","date_gmt":%q}`, post.ID, args.ScheduleGMT)
+			}
+			return fmt.Sprintf(`{"post_id":%d,"status":"publish"}`, post.ID)
+		},
+		Precheck: func(post wpclient.Post, args actionArgs) string {
+			return publishPrecheck(post.Status, strings.TrimSpace(args.ScheduleGMT) != "")
+		},
+		Summary: func(site store.Site, post wpclient.Post, args actionArgs) string {
+			target := args.TargetAction
+			if target == "" {
+				target = "发布"
+			}
+			return fmt.Sprintf("将要%s\n站点：%s\n文章：%s（ID %d，当前状态：%s）",
+				target, siteLine(site.Name), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status))
+		},
+		Execute: func(ctx context.Context, client WPClient, _ store.Site, post wpclient.Post, args actionArgs, idem string) (wpclient.Post, string, error) {
+			request := wpclient.PublishRequest{Status: "publish"}
+			if args.ScheduleGMT != "" {
+				gmt := args.ScheduleGMT
+				request = wpclient.PublishRequest{Status: "future", DateGMT: &gmt}
+			}
+			published, err := client.PublishPost(ctx, post.ID, request, idem)
+			if err != nil {
+				return wpclient.Post{}, "", err
+			}
+			return published, fmt.Sprintf("已发布（ID %d，状态 %s）。", published.ID, published.Status), nil
+		},
+	},
+	actionPostTrash: {
+		AuditEvent: func(actionArgs) string { return "post.trashed" },
+		Validate: func(args actionArgs) string {
+			if args.PostID <= 0 {
+				return "INPUT_MISSING_FIELD"
+			}
+			return ""
+		},
+		Payload: func(post wpclient.Post, _ actionArgs) string {
+			return fmt.Sprintf(`{"post_id":%d}`, post.ID)
+		},
+		Precheck: func(post wpclient.Post, _ actionArgs) string {
+			if post.Status == "trash" {
+				return "该文章已在回收站，无需再次删除。"
+			}
+			return ""
+		},
+		Summary: func(site store.Site, post wpclient.Post, _ actionArgs) string {
+			return fmt.Sprintf("将要移入回收站（可恢复）\n站点：%s\n文章：%s（ID %d，当前状态：%s）",
+				siteLine(site.Name), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status))
+		},
+		Execute: func(ctx context.Context, client WPClient, _ store.Site, post wpclient.Post, _ actionArgs, idem string) (wpclient.Post, string, error) {
+			result, err := client.TrashPost(ctx, post.ID, false, idem)
+			if err != nil {
+				return wpclient.Post{}, "", err
+			}
+			return wpclient.Post{PostSummary: wpclient.PostSummary{ID: post.ID, Status: result.Status}},
+				fmt.Sprintf("已移入回收站（ID %d）。", post.ID), nil
 		},
 	},
 	actionPostCreate: {
@@ -226,7 +308,9 @@ func (p *Processor) performWriteAction(
 	}
 
 	post := wpclient.Post{}
-	if args.PostID > 0 {
+	if args.PreloadedPost != nil {
+		post = *args.PreloadedPost
+	} else if args.PostID > 0 {
 		readCtx, cancelRead := context.WithTimeout(ctx, 2*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
 		var readErr error
 		post, readErr = client.GetPost(readCtx, args.PostID)
@@ -237,6 +321,13 @@ func (p *Processor) performWriteAction(
 		}
 	}
 
+	precheck := args.Precheck
+	if precheck == "" && spec.Precheck != nil {
+		precheck = spec.Precheck(post, args)
+	}
+	if precheck != "" {
+		return Reply{RequestID: requestID, Segments: splitSegments(precheck)}
+	}
 	if riskOf(actionType, post.Status).RequiresConfirmation() {
 		return p.proposeAction(ctx, actionType, targetTypePost, strconv.FormatInt(post.ID, 10),
 			spec.Payload(post, args), spec.Summary(site, post, args), site, principal, requestID)
@@ -279,4 +370,26 @@ func actionArgsFromTool(name string, args tool.Args) actionArgs {
 		out.FocusKeyword = args.String("focus_keyword")
 	}
 	return out
+}
+
+// publishPrecheck 给出发布/定时发布无需确认时的提示。
+func publishPrecheck(status string, scheduled bool) string {
+	if scheduled {
+		switch status {
+		case "future":
+			return "该文章已设置定时发布，如需改期请先取消定时。"
+		case "trash":
+			return "文章在回收站中，不能定时发布；请先恢复文章。"
+		}
+		return ""
+	}
+	switch status {
+	case "publish":
+		return "该文章已经是发布状态，无需再次发布。"
+	case "future":
+		return "该文章已设置定时发布，如需改期请先取消定时。"
+	case "trash":
+		return "文章在回收站中，不能直接发布；请先恢复文章。"
+	}
+	return ""
 }

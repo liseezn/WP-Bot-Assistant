@@ -72,49 +72,11 @@ func (p *Processor) handlePropose(
 	}
 
 	action, targetAction, payloadJSON, precheck := publishIntent(cmd, post, site.Timezone, p.now())
-	if precheck != "" {
-		return Reply{RequestID: requestID, Segments: splitSegments(precheck)}
-	}
-
-	payloadHash, err := confirm.HashPayload(action, targetTypePost, strconv.FormatInt(post.ID, 10), payloadJSON)
-	if err != nil {
-		return p.internalError(requestID, "hash payload", err)
-	}
-	idempotencyKey := confirm.TaskIdempotencyKey(principal.ID, site.ID, action, payloadHash)
-	summary := fmt.Sprintf(
-		"将要%s\n站点：%s\n文章：%s（ID %d，当前状态：%s）",
-		targetAction, siteLine(site.Name), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status))
-
-	confirmation, err := p.confirmer.Propose(ctx, confirm.Proposal{
-		PrincipalID:    principal.ID,
-		RelayUserID:    principal.UserID,
-		SiteID:         site.ID,
-		ActionType:     action,
-		TargetType:     targetTypePost,
-		TargetID:       strconv.FormatInt(post.ID, 10),
-		PayloadJSON:    payloadJSON,
-		Summary:        summary,
-		IdempotencyKey: idempotencyKey,
-	})
-	if err != nil {
-		return p.internalError(requestID, "propose confirmation", err)
-	}
-	if reply, ok := p.tryAutoConfirm(ctx, confirmation, site, principal, requestID); ok {
-		return reply
-	}
-
-	targetType, targetID := targetTypePost, strconv.FormatInt(post.ID, 10)
-	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.created", &targetType, &targetID,
-		fmt.Sprintf(`{"action":%q,"confirmation_id":%d}`, action, confirmation.ID))
-
-	ttl := int(p.confirmer.TTLValue() / time.Second)
-	if ttl <= 0 {
-		ttl = int(confirm.DefaultTTL / time.Second)
-	}
-	return Reply{
-		RequestID: requestID,
-		Segments:  splitSegments(confirmationProposalText(summary, confirmation.ConfirmationCode, ttl)),
-	}
+	// 统一动作层：发布/定时/回收与 AI 工具共用同一套确认与执行。
+	return p.performWriteAction(ctx, action,
+		actionArgs{PostID: post.ID, PreloadedPost: &post, Precheck: precheck,
+			TargetAction: targetAction, PayloadJSON: payloadJSON},
+		actionCall{Action: action, Caller: "command"}, "", site, principal, requestID)
 }
 
 // publishIntent 生成动作、参数体与前置检查提示；前置检查非空表示无需创建确认。
