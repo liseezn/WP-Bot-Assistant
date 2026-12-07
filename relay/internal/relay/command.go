@@ -36,6 +36,7 @@ const (
 	cmdTask
 	cmdFriends
 	cmdMedia
+	cmdCancelTask
 	cmdAttachImage
 	cmdComments
 	cmdComment
@@ -108,6 +109,17 @@ func parseCommand(text string) command {
 			count, err := strconv.Atoi(rest)
 			if err == nil && count > 0 {
 				return command{kind: cmdFriends, page: count}
+			}
+		}
+	}
+	for _, prefix := range []string{"取消任务", "cancel task"} {
+		if lower == prefix {
+			return command{kind: cmdCancelTask}
+		}
+		if strings.HasPrefix(lower, prefix+" ") {
+			rest := strings.TrimSpace(normalized[len(prefix)+1:])
+			if id, convErr := strconv.ParseInt(rest, 10, 64); convErr == nil && id > 0 {
+				return command{kind: cmdCancelTask, postID: id}
 			}
 		}
 	}

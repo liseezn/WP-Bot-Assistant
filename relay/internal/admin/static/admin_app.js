@@ -1637,7 +1637,15 @@
         className: "mono"
       }, t.updated_at), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("div", {
         className: "cell-actions"
-      }, retryable ? /*#__PURE__*/React.createElement("button", {
+      }, ['queued', 'retry_wait'].indexOf(t.status) >= 0 ? /*#__PURE__*/React.createElement("button", {
+        className: "btn btn-ghost",
+        onClick: function () {
+          props.cancelTask(t.id);
+        }
+      }, /*#__PURE__*/React.createElement(Icon, {
+        name: "Ban",
+        size: 13
+      }), " \u53D6\u6D88") : null, retryable ? /*#__PURE__*/React.createElement("button", {
         className: "btn btn-ghost",
         onClick: function () {
           props.retryTask(t.id);
@@ -2790,6 +2798,17 @@
         notify('重试失败：' + e.message, 'bad');
       }
     }
+    async function cancelTask(id) {
+      try {
+        await api('/admin/api/tasks/' + id + '/cancel', {});
+        notify('任务 #' + id + ' 已取消');
+        setRefreshKey(function (k) {
+          return k + 1;
+        });
+      } catch (e) {
+        notify('取消失败：' + e.message, 'bad');
+      }
+    }
     async function reconcileTask(id) {
       try {
         var result = await api('/admin/api/tasks/' + id + '/reconcile', {});
@@ -2842,7 +2861,8 @@
       notify: notify,
       navigate: setPage,
       retryTask: retryTask,
-      reconcileTask: reconcileTask
+      reconcileTask: reconcileTask,
+      cancelTask: cancelTask
     };
     var body = null;
     if (page === 'overview') body = /*#__PURE__*/React.createElement(OverviewPage, props);else if (page === 'ilink') body = /*#__PURE__*/React.createElement(IlinkPage, props);else if (page === 'sites') body = /*#__PURE__*/React.createElement(SitesPage, props);else if (page === 'pairing') body = /*#__PURE__*/React.createElement(PairingPage, props);else if (page === 'binding') body = /*#__PURE__*/React.createElement(BindingPage, props);else if (page === 'tasks') body = /*#__PURE__*/React.createElement(TasksPage, props);else if (page === 'users') body = /*#__PURE__*/React.createElement(UsersPage, props);else if (page === 'principals') body = /*#__PURE__*/React.createElement(PrincipalsPage, props);else if (page === 'audit') body = /*#__PURE__*/React.createElement(AuditPage, props);else if (page === 'diagnostics') body = /*#__PURE__*/React.createElement(DiagnosticsPage, props);else if (page === 'settings') body = /*#__PURE__*/React.createElement(SettingsPage, props);

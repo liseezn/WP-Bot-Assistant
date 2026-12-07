@@ -2,6 +2,8 @@ package relay
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -84,4 +86,25 @@ func taskErrorSuffix(task store.Task) string {
 		return ""
 	}
 	return "（" + *task.LastErrorCode + "）"
+}
+
+// handleCancelTask 取消排队中/等待重试的任务（默认当前任务）。
+func (p *Processor) handleCancelTask(ctx context.Context, taskID int64, site store.Site, principal store.Principal, requestID string) Reply {
+	if taskID <= 0 {
+		taskID = p.contexts.CurrentTask(ctx, principal.ID, site.ID)
+	}
+	if taskID <= 0 {
+		return p.fail(requestID, "TASK_NOT_FOUND", "没有指定任务 ID，当前也没有任务。")
+	}
+	if err := p.store.CancelTask(ctx, taskID); err != nil {
+		switch {
+		case errors.Is(err, store.ErrTaskNotFound), errors.Is(err, sql.ErrNoRows):
+			return p.fail(requestID, "TASK_NOT_FOUND", "没有找到该任务。")
+		default:
+			return p.fail(requestID, "TASK_NOT_RETRYABLE", "该任务已开始执行或已结束，不能取消。")
+		}
+	}
+	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "task.cancelled", nil, nil,
+		fmt.Sprintf(`{"task_id":%d}`, taskID))
+	return Reply{RequestID: requestID, Segments: splitSegments(fmt.Sprintf("任务 #%d 已取消。", taskID))}
 }

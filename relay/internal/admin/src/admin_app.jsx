@@ -948,6 +948,11 @@
                       <td className="mono">{t.updated_at}</td>
                       <td>
                         <div className="cell-actions">
+                          {['queued', 'retry_wait'].indexOf(t.status) >= 0 ? (
+                            <button className="btn btn-ghost" onClick={function () { props.cancelTask(t.id); }}>
+                              <Icon name="Ban" size={13} /> 取消
+                            </button>
+                          ) : null}
                           {retryable ? (
                             <button className="btn btn-ghost" onClick={function () { props.retryTask(t.id); }}>
                               <Icon name="RotateCw" size={13} /> 重试
@@ -1640,6 +1645,14 @@
       } catch (e) { notify('重试失败：' + e.message, 'bad'); }
     }
 
+    async function cancelTask(id) {
+      try {
+        await api('/admin/api/tasks/' + id + '/cancel', {});
+        notify('任务 #' + id + ' 已取消');
+        setRefreshKey(function (k) { return k + 1; });
+      } catch (e) { notify('取消失败：' + e.message, 'bad'); }
+    }
+
     async function reconcileTask(id) {
       try {
         var result = await api('/admin/api/tasks/' + id + '/reconcile', {});
@@ -1675,7 +1688,7 @@
     }
 
     var meta = PAGE_META[page] || PAGE_META.overview;
-    var props = { session: session, notify: notify, navigate: setPage, retryTask: retryTask, reconcileTask: reconcileTask };
+    var props = { session: session, notify: notify, navigate: setPage, retryTask: retryTask, reconcileTask: reconcileTask, cancelTask: cancelTask };
 
     var body = null;
     if (page === 'overview') body = <OverviewPage {...props} />;

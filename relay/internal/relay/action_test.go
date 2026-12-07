@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -223,5 +224,52 @@ func TestWritingStyleInjectedIntoPrompt(t *testing.T) {
 	last := calls[len(calls)-1]
 	if !strings.Contains(last.System, "简洁、口语化") {
 		t.Fatalf("system prompt missing writing style: %q", last.System)
+	}
+}
+
+func TestCancelTaskCommand(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	created, _, err := f.store.CreateTask(ctx, store.CreateTaskInput{
+		SiteID: f.site.ID, UserID: f.user.ID, Action: actionPostPublish,
+		PayloadJSON: `{"post_id":1}`, PayloadHash: "hash", IdempotencyKey: "idem-cancel-cmd", MaxAttempts: 3,
+	})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	reply := f.processor.Handle(ctx, f.inbound("cancel-1", "取消任务 "+strconv.FormatInt(created.ID, 10)))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if !strings.Contains(replyPlainText(reply), "已取消") {
+		t.Fatalf("reply = %q", replyPlainText(reply))
+	}
+	updated, _ := f.store.GetTask(ctx, created.ID)
+	if updated.Status != store.TaskStatusCancelled {
+		t.Fatalf("status = %q", updated.Status)
+	}
+	if countAudit(t, f.store, "task.cancelled", store.AuditResultSuccess) != 1 {
+		t.Fatal("task.cancelled audit missing")
+	}
+}
+
+func TestCancelTaskCommandUsesCurrentTask(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	created, _, err := f.store.CreateTask(ctx, store.CreateTaskInput{
+		SiteID: f.site.ID, UserID: f.user.ID, Action: actionPostPublish,
+		PayloadJSON: `{"post_id":1}`, PayloadHash: "hash", IdempotencyKey: "idem-cancel-current", MaxAttempts: 3,
+	})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	f.processor.contexts.SetCurrentTask(ctx, f.principal.ID, f.site.ID, created.ID)
+	reply := f.processor.Handle(ctx, f.inbound("cancel-2", "取消任务"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	updated, _ := f.store.GetTask(ctx, created.ID)
+	if updated.Status != store.TaskStatusCancelled {
+		t.Fatalf("status = %q", updated.Status)
 	}
 }
