@@ -239,6 +239,25 @@ func (p *Processor) runToolCall(
 			toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID),
 			site, principal, requestID)
 	}
+	if def.Name == tool.ToolModerateComment {
+		actionType := ""
+		switch strings.ToLower(strings.TrimSpace(args.String("action"))) {
+		case "approve":
+			actionType = actionCommentApprove
+		case "spam":
+			actionType = actionCommentSpam
+		case "trash":
+			actionType = actionCommentTrash
+		}
+		if actionType == "" {
+			return p.fail(requestID, "INPUT_OUT_OF_RANGE", "评论动作只支持 approve / spam / trash。")
+		}
+		return p.performWriteAction(ctx, actionType,
+			actionArgs{CommentID: args.Int("comment_id"), CommentAction: args.String("action")},
+			actionCall{Action: actionType, Tool: def.Name, Caller: "ai"},
+			toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID),
+			site, principal, requestID)
+	}
 	if def.Name == tool.ToolPublishPost || def.Name == tool.ToolTrashPost {
 		publishArgs := actionArgs{PostID: args.Int("post_id")}
 		if def.Name == tool.ToolPublishPost {
@@ -672,14 +691,6 @@ func (p *Processor) buildWriteProposal(
 	site store.Site,
 ) (writeProposal, string) {
 	switch def.Name {
-	case tool.ToolModerateComment:
-		commentID := args.Int("comment_id")
-		action := args.String("action")
-		comment, err := client.GetComment(ctx, commentID)
-		if err != nil {
-			return writeProposal{}, errorCodeOf(err, "SITE_UNREACHABLE")
-		}
-		return commentToolProposal(comment, action, site), ""
 	}
 	return writeProposal{}, "PERM_TOOL_NOT_ALLOWED"
 }

@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.64 — 2026-12-07
+
+### Added — 评论审核收敛到统一 Service（重构阶段二 · PR-4 收尾其一）
+
+- `comment.approve/spam/trash` 收敛：命令 `批准`/`垃圾`/`删除评论` 与 AI 工具 `wp_moderate_comment` 共用 `performWriteAction`。
+- 评论类动作统一走「读目标 → 前置提示（已批准/已垃圾/已回收）→ 风险判断 → 确认 → 审计（`comment.moderated`）」。
+- 移除 `commentToolProposal` 与工具侧重复审核实现；`actionTarget` 统一承载文章/评论目标。
+- 测试：Go 441（+2：双入口一致、已批准前置提示）。
+
+
+
 ## 0.0.63 — 2026-12-07
 
 ### Added — 裸命令回退与澄清反问（重构阶段三 · PR-5 续）

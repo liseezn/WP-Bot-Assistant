@@ -13,6 +13,12 @@ import (
 	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
 )
 
+// actionTarget 是动作作用的真实对象（文章或评论）。
+type actionTarget struct {
+	Post    *wpclient.Post
+	Comment *wpclient.Comment
+}
+
 // actionArgs 是统一动作的参数集合（命令与 AI 工具共用）。
 type actionArgs struct {
 	PostID         int64
@@ -44,6 +50,10 @@ type actionArgs struct {
 	// PreloadedPost 允许调用方复用已读取的文章，避免重复 GET。
 	PreloadedPost *wpclient.Post
 
+	// 评论参数。
+	CommentID     int64
+	CommentAction string
+
 	// 更新参数。
 	Update              *wpclient.UpdatePostRequest
 	ExpectedModifiedGMT string
@@ -61,13 +71,13 @@ type actionSpec struct {
 	// Validate 校验参数，返回空串表示通过，否则返回稳定错误码。
 	Validate func(actionArgs) string
 	// Payload 生成确认/任务使用的参数体。
-	Payload func(post wpclient.Post, args actionArgs) string
+	Payload func(target actionTarget, args actionArgs) string
 	// Precheck 给出「无需确认」的前置提示（例如文章已发布）。
-	Precheck func(post wpclient.Post, args actionArgs) string
+	Precheck func(target actionTarget, args actionArgs) string
 	// Summary 生成确认摘要。
-	Summary func(site store.Site, post wpclient.Post, args actionArgs) string
+	Summary func(site store.Site, target actionTarget, args actionArgs) string
 	// Execute 直接执行（目标未公开时），返回更新后的文章与用户可见结果。
-	Execute func(ctx context.Context, client WPClient, site store.Site, post wpclient.Post, args actionArgs, idempotencyKey string) (wpclient.Post, string, error)
+	Execute func(ctx context.Context, client WPClient, site store.Site, target actionTarget, args actionArgs, idempotencyKey string) (wpclient.Post, string, error)
 }
 
 // writeActionSpecs 是命令与 AI 工具共用的动作实现表。
@@ -83,24 +93,27 @@ var writeActionSpecs = map[string]actionSpec{
 			}
 			return ""
 		},
-		Payload: func(post wpclient.Post, args actionArgs) string {
+		Payload: func(target actionTarget, args actionArgs) string {
+			post := *target.Post
 			return fmt.Sprintf(`{"post_id":%d,"media_id":%d,"url":%s,"alt":%s,"caption":%s}`,
 				post.ID, args.MediaID, jsonString(args.URL), jsonString(args.Alt), jsonString(args.Caption))
 		},
-		Summary: func(site store.Site, post wpclient.Post, args actionArgs) string {
-			target := args.URL
+		Summary: func(site store.Site, target actionTarget, args actionArgs) string {
+			post := *target.Post
+			imageTarget := args.URL
 			if args.MediaID > 0 {
-				target = fmt.Sprintf("media:%d", args.MediaID)
+				imageTarget = fmt.Sprintf("media:%d", args.MediaID)
 			}
 			return fmt.Sprintf("将要给已发布文章插入图片\n站点：%s\n文章：%s（ID %d，状态：%s）\n图片：%s",
-				siteLine(site.Name), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status), target)
+				siteLine(site.Name), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status), imageTarget)
 		},
-		Execute: func(ctx context.Context, client WPClient, _ store.Site, post wpclient.Post, args actionArgs, idem string) (wpclient.Post, string, error) {
-			target := args.PostID
-			if target <= 0 {
-				target = post.ID
+		Execute: func(ctx context.Context, client WPClient, _ store.Site, target actionTarget, args actionArgs, idem string) (wpclient.Post, string, error) {
+			post := *target.Post
+			postID := args.PostID
+			if postID <= 0 {
+				postID = post.ID
 			}
-			attached, err := client.AttachImage(ctx, target, wpclient.AttachImageRequest{
+			attached, err := client.AttachImage(ctx, postID, wpclient.AttachImageRequest{
 				MediaID: args.MediaID, URL: args.URL, Alt: args.Alt, Caption: args.Caption,
 			}, idem)
 			if err != nil {
@@ -120,22 +133,25 @@ var writeActionSpecs = map[string]actionSpec{
 			}
 			return ""
 		},
-		Payload: func(post wpclient.Post, args actionArgs) string {
+		Payload: func(target actionTarget, args actionArgs) string {
+			post := *target.Post
 			return fmt.Sprintf(`{"post_id":%d,"seo_title":%s,"seo_description":%s,"focus_keyword":%s}`,
 				post.ID, jsonString(args.SEOTitle), jsonString(args.SEODescription), jsonString(args.FocusKeyword))
 		},
-		Summary: func(site store.Site, post wpclient.Post, args actionArgs) string {
+		Summary: func(site store.Site, target actionTarget, args actionArgs) string {
+			post := *target.Post
 			return fmt.Sprintf("将要修改已发布文章的 SEO\n站点：%s\n文章：%s（ID %d）\n标题：%s\n描述：%s\n关键词：%s",
 				siteLine(site.Name), truncateRunes(post.Title, 80), post.ID,
 				truncateRunes(args.SEOTitle, 60), truncateRunes(args.SEODescription, 80),
 				truncateRunes(args.FocusKeyword, 40))
 		},
-		Execute: func(ctx context.Context, client WPClient, _ store.Site, post wpclient.Post, args actionArgs, idem string) (wpclient.Post, string, error) {
-			target := args.PostID
-			if target <= 0 {
-				target = post.ID
+		Execute: func(ctx context.Context, client WPClient, _ store.Site, target actionTarget, args actionArgs, idem string) (wpclient.Post, string, error) {
+			post := *target.Post
+			postID := args.PostID
+			if postID <= 0 {
+				postID = post.ID
 			}
-			seo, err := client.SetSEO(ctx, target, wpclient.SEORequest{
+			seo, err := client.SetSEO(ctx, postID, wpclient.SEORequest{
 				Title: args.SEOTitle, Description: args.SEODescription, FocusKeyword: args.FocusKeyword,
 			}, idem)
 			if err != nil {
@@ -146,6 +162,9 @@ var writeActionSpecs = map[string]actionSpec{
 					seo.ID, truncateRunes(seo.Title, 80), truncateRunes(seo.Description, 120), truncateRunes(seo.FocusKeyword, 40)), nil
 		},
 	},
+	actionCommentApprove: commentModerationSpec("approve", "批准", "该评论已经处于批准状态，无需重复操作。"),
+	actionCommentSpam:    commentModerationSpec("spam", "标记为垃圾评论", "该评论已经标记为垃圾评论，无需重复操作。"),
+	actionCommentTrash:   commentModerationSpec("trash", "删除（移入回收站）", "该评论已在回收站，无需再次删除。"),
 	actionPostUpdate: {
 		AuditEvent: func(actionArgs) string { return "post.updated" },
 		Validate: func(args actionArgs) string {
@@ -154,13 +173,15 @@ var writeActionSpecs = map[string]actionSpec{
 			}
 			return ""
 		},
-		Precheck: func(post wpclient.Post, _ actionArgs) string {
+		Precheck: func(target actionTarget, _ actionArgs) string {
+			post := *target.Post
 			if post.Status == "trash" {
 				return "文章在回收站中，不能直接更新；请先恢复文章。"
 			}
 			return ""
 		},
-		Payload: func(post wpclient.Post, args actionArgs) string {
+		Payload: func(target actionTarget, args actionArgs) string {
+			post := *target.Post
 			payload := updateTaskPayload{PostID: post.ID, ExpectedModifiedGMT: args.ExpectedModifiedGMT}
 			if args.Update != nil {
 				payload.Update = *args.Update
@@ -171,7 +192,8 @@ var writeActionSpecs = map[string]actionSpec{
 			}
 			return string(encoded)
 		},
-		Summary: func(site store.Site, post wpclient.Post, args actionArgs) string {
+		Summary: func(site store.Site, target actionTarget, args actionArgs) string {
+			post := *target.Post
 			label := args.FieldLabel
 			if label == "" {
 				label = "无"
@@ -179,7 +201,8 @@ var writeActionSpecs = map[string]actionSpec{
 			return fmt.Sprintf("将要更新已发布文章\n站点：%s\n文章：%s（ID %d，当前状态：%s）\n变更字段：%s",
 				siteLine(site.Name), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status), label)
 		},
-		Execute: func(ctx context.Context, client WPClient, site store.Site, post wpclient.Post, args actionArgs, idem string) (wpclient.Post, string, error) {
+		Execute: func(ctx context.Context, client WPClient, site store.Site, target actionTarget, args actionArgs, idem string) (wpclient.Post, string, error) {
+			post := *target.Post
 			if args.Update == nil {
 				return wpclient.Post{}, "", fmt.Errorf("relay: update payload missing")
 			}
@@ -198,7 +221,8 @@ var writeActionSpecs = map[string]actionSpec{
 			}
 			return ""
 		},
-		Payload: func(post wpclient.Post, args actionArgs) string {
+		Payload: func(target actionTarget, args actionArgs) string {
+			post := *target.Post
 			if strings.TrimSpace(args.PayloadJSON) != "" {
 				return args.PayloadJSON
 			}
@@ -207,18 +231,21 @@ var writeActionSpecs = map[string]actionSpec{
 			}
 			return fmt.Sprintf(`{"post_id":%d,"status":"publish"}`, post.ID)
 		},
-		Precheck: func(post wpclient.Post, args actionArgs) string {
+		Precheck: func(target actionTarget, args actionArgs) string {
+			post := *target.Post
 			return publishPrecheck(post.Status, strings.TrimSpace(args.ScheduleGMT) != "")
 		},
-		Summary: func(site store.Site, post wpclient.Post, args actionArgs) string {
-			target := args.TargetAction
-			if target == "" {
-				target = "发布"
+		Summary: func(site store.Site, target actionTarget, args actionArgs) string {
+			post := *target.Post
+			targetText := args.TargetAction
+			if targetText == "" {
+				targetText = "发布"
 			}
 			return fmt.Sprintf("将要%s\n站点：%s\n文章：%s（ID %d，当前状态：%s）",
-				target, siteLine(site.Name), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status))
+				targetText, siteLine(site.Name), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status))
 		},
-		Execute: func(ctx context.Context, client WPClient, _ store.Site, post wpclient.Post, args actionArgs, idem string) (wpclient.Post, string, error) {
+		Execute: func(ctx context.Context, client WPClient, _ store.Site, target actionTarget, args actionArgs, idem string) (wpclient.Post, string, error) {
+			post := *target.Post
 			request := wpclient.PublishRequest{Status: "publish"}
 			if args.ScheduleGMT != "" {
 				gmt := args.ScheduleGMT
@@ -239,20 +266,24 @@ var writeActionSpecs = map[string]actionSpec{
 			}
 			return ""
 		},
-		Payload: func(post wpclient.Post, _ actionArgs) string {
+		Payload: func(target actionTarget, _ actionArgs) string {
+			post := *target.Post
 			return fmt.Sprintf(`{"post_id":%d}`, post.ID)
 		},
-		Precheck: func(post wpclient.Post, _ actionArgs) string {
+		Precheck: func(target actionTarget, _ actionArgs) string {
+			post := *target.Post
 			if post.Status == "trash" {
 				return "该文章已在回收站，无需再次删除。"
 			}
 			return ""
 		},
-		Summary: func(site store.Site, post wpclient.Post, _ actionArgs) string {
+		Summary: func(site store.Site, target actionTarget, _ actionArgs) string {
+			post := *target.Post
 			return fmt.Sprintf("将要移入回收站（可恢复）\n站点：%s\n文章：%s（ID %d，当前状态：%s）",
 				siteLine(site.Name), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status))
 		},
-		Execute: func(ctx context.Context, client WPClient, _ store.Site, post wpclient.Post, _ actionArgs, idem string) (wpclient.Post, string, error) {
+		Execute: func(ctx context.Context, client WPClient, _ store.Site, target actionTarget, _ actionArgs, idem string) (wpclient.Post, string, error) {
+			post := *target.Post
 			result, err := client.TrashPost(ctx, post.ID, false, idem)
 			if err != nil {
 				return wpclient.Post{}, "", err
@@ -280,14 +311,14 @@ var writeActionSpecs = map[string]actionSpec{
 			}
 			return ""
 		},
-		Payload: func(_ wpclient.Post, args actionArgs) string {
+		Payload: func(_ actionTarget, args actionArgs) string {
 			return fmt.Sprintf(`{"type":%s,"title":%s,"content":%s}`,
 				jsonString(args.Type), jsonString(args.Title), jsonString(args.Content))
 		},
-		Summary: func(site store.Site, _ wpclient.Post, args actionArgs) string {
+		Summary: func(site store.Site, _ actionTarget, args actionArgs) string {
 			return fmt.Sprintf("将创建草稿\n站点：%s\n标题：%s", siteLine(site.Name), truncateRunes(args.Title, 60))
 		},
-		Execute: func(ctx context.Context, client WPClient, site store.Site, _ wpclient.Post, args actionArgs, idem string) (wpclient.Post, string, error) {
+		Execute: func(ctx context.Context, client WPClient, site store.Site, _ actionTarget, args actionArgs, idem string) (wpclient.Post, string, error) {
 			request := wpclient.CreatePostRequest{
 				Type:          args.Type,
 				Title:         args.Title,
@@ -358,6 +389,7 @@ func (p *Processor) performWriteAction(
 		return p.fail(requestID, code, friendlyError(code))
 	}
 
+	target := actionTarget{}
 	post := wpclient.Post{}
 	if args.PreloadedPost != nil {
 		post = *args.PreloadedPost
@@ -371,10 +403,27 @@ func (p *Processor) performWriteAction(
 			return p.fail(requestID, code, friendlyError(code))
 		}
 	}
+	if strings.HasPrefix(actionType, "comment.") {
+		if args.CommentID <= 0 {
+			return p.fail(requestID, "INPUT_MISSING_FIELD", "需要评论 ID。")
+		}
+		readCtx, cancelRead := context.WithTimeout(ctx, 2*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
+		comment, readErr := client.GetComment(readCtx, args.CommentID)
+		cancelRead()
+		if readErr != nil {
+			code := errorCodeOf(readErr, "SITE_UNREACHABLE")
+			return p.fail(requestID, code, friendlyError(code))
+		}
+		target.Comment = &comment
+		post = wpclient.Post{PostSummary: wpclient.PostSummary{ID: comment.ID, Title: comment.PostTitle, Status: comment.Status}}
+	}
+	if post.ID > 0 || args.PostID > 0 {
+		target.Post = &post
+	}
 
 	precheck := args.Precheck
 	if precheck == "" && spec.Precheck != nil {
-		precheck = spec.Precheck(post, args)
+		precheck = spec.Precheck(target, args)
 	}
 	if precheck != "" {
 		text := precheck
@@ -384,8 +433,12 @@ func (p *Processor) performWriteAction(
 		return Reply{RequestID: requestID, Segments: splitSegments(text)}
 	}
 	if riskOf(actionType, post.Status).RequiresConfirmation() {
-		reply := p.proposeAction(ctx, actionType, targetTypePost, strconv.FormatInt(post.ID, 10),
-			spec.Payload(post, args), spec.Summary(site, post, args), site, principal, requestID)
+		targetType := targetTypePost
+		if strings.HasPrefix(actionType, "comment.") {
+			targetType = targetTypeComment
+		}
+		reply := p.proposeAction(ctx, actionType, targetType, strconv.FormatInt(post.ID, 10),
+			spec.Payload(target, args), spec.Summary(site, target, args), site, principal, requestID)
 		if args.ReplyPrefix != "" && len(reply.Segments) > 0 {
 			reply.Segments = splitSegments(assistantReplyText(args.ReplyPrefix, replyPlainText(reply)))
 		}
@@ -394,7 +447,7 @@ func (p *Processor) performWriteAction(
 
 	writeCtx, cancelWrite := context.WithTimeout(ctx, 3*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
 	defer cancelWrite()
-	updated, body, err := spec.Execute(writeCtx, client, site, post, args, idempotencyKey)
+	updated, body, err := spec.Execute(writeCtx, client, site, target, args, idempotencyKey)
 	if err != nil {
 		code := errorCodeOf(err, "SITE_UNREACHABLE")
 		p.logger.Warn("action execution failed", "event", "wp.request_failed",
@@ -459,4 +512,44 @@ func publishPrecheck(status string, scheduled bool) string {
 		return "文章在回收站中，不能直接发布；请先恢复文章。"
 	}
 	return ""
+}
+
+// commentModerationSpec 生成评论审核动作的统一实现。
+func commentModerationSpec(action, targetAction, alreadyText string) actionSpec {
+	return actionSpec{
+		AuditEvent: func(actionArgs) string { return "comment.moderated" },
+		Validate: func(args actionArgs) string {
+			if args.CommentID <= 0 {
+				return "INPUT_MISSING_FIELD"
+			}
+			return ""
+		},
+		Precheck: func(target actionTarget, _ actionArgs) string {
+			if target.Comment != nil && target.Comment.Status == action {
+				return alreadyText
+			}
+			return ""
+		},
+		Payload: func(_ actionTarget, args actionArgs) string {
+			return fmt.Sprintf(`{"comment_id":%d,"action":%q}`, args.CommentID, action)
+		},
+		Summary: func(site store.Site, target actionTarget, args actionArgs) string {
+			comment := target.Comment
+			if comment == nil {
+				return fmt.Sprintf("将要%s\n站点：%s", targetAction, siteLine(site.Name))
+			}
+			return fmt.Sprintf("将要%s\n站点：%s\n评论：#%d（《%s》，作者：%s，当前状态：%s）\n内容摘要：%s",
+				targetAction, siteLine(site.Name), comment.ID,
+				truncateRunes(comment.PostTitle, 40), truncateRunes(comment.AuthorName, 20),
+				commentStatusLabel(comment.Status), truncateRunes(comment.Content, 60))
+		},
+		Execute: func(ctx context.Context, client WPClient, _ store.Site, target actionTarget, args actionArgs, idem string) (wpclient.Post, string, error) {
+			result, err := client.ModerateComment(ctx, args.CommentID, wpclient.CommentStatusAction(action), idem)
+			if err != nil {
+				return wpclient.Post{}, "", err
+			}
+			return wpclient.Post{}, fmt.Sprintf("评论 #%d 已%s（当前状态：%s）。",
+				result.ID, targetAction, commentStatusLabel(result.Status)), nil
+		},
+	}
 }
