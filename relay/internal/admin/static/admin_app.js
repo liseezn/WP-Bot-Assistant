@@ -1606,6 +1606,10 @@
       }
     }, "\u5C1D\u8BD5"), /*#__PURE__*/React.createElement("th", null, "\u9519\u8BEF"), /*#__PURE__*/React.createElement("th", {
       style: {
+        width: 150
+      }
+    }, "\u6B65\u9AA4"), /*#__PURE__*/React.createElement("th", {
+      style: {
         width: 170
       }
     }, "\u66F4\u65B0\u65F6\u95F4"), /*#__PURE__*/React.createElement("th", {
@@ -1634,6 +1638,13 @@
       }, t.attempt_count, "/", t.max_attempts), /*#__PURE__*/React.createElement("td", {
         className: "mono"
       }, t.last_error_code || '-'), /*#__PURE__*/React.createElement("td", {
+        className: "mono",
+        title: (t.steps || []).map(function (s) {
+          return s.step_no + '.' + s.type + ' ' + s.status;
+        }).join('\n')
+      }, t.steps && t.steps.length ? t.failed_step ? '失败于 ' + t.failed_step : t.steps.filter(function (s) {
+        return s.status === 'succeeded';
+      }).length + '/' + t.steps.length : '-'), /*#__PURE__*/React.createElement("td", {
         className: "mono"
       }, t.updated_at), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("div", {
         className: "cell-actions"
@@ -1666,7 +1677,7 @@
         className: "mono"
       }, "\u2014") : null)));
     }), filtered.length === 0 ? /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", {
-      colSpan: "8"
+      colSpan: "9"
     }, /*#__PURE__*/React.createElement(Empty, {
       icon: "ListChecks",
       text: list.length ? '没有匹配的任务' : '还没有任务'
