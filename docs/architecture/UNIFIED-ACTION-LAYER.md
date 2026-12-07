@@ -1,6 +1,6 @@
 # 统一业务执行层（Unified Action Layer）
 
-**版本：1.0.0｜文档修订：2026-12-07｜状态：基础门禁已实现（Relay 0.0.57），Service 收敛进行中**
+**版本：1.1.0｜文档修订：2026-12-07｜状态：插图/SEO 已收敛到统一 Service（Relay 0.0.58），其余动作待迁移**
 
 ## 1. 目标
 
@@ -24,19 +24,25 @@
 - `riskOf(action, targetStatus)` 给出 L0–L3；L2/L3 必须确认（见 [确认流程](../confirmation-flow.md)）。
 - 已发布文章上的正文/插图/SEO 属于 L2，命令与工具两个入口行为一致。
 
-## 3. 待收敛（下一阶段）
+## 3. Service 收敛进度
 
-| 项 | 现状 | 目标 |
+`internal/relay/action_service.go` 定义 `actionSpec`（`Validate` / `Payload` / `Summary` / `Execute` / `AuditEvent`）：
+
+| 动作 | 状态 | 说明 |
 |---|---|---|
-| 执行体 | 命令处理器与工具执行器各自实现 | 统一 `Service`：`Validate/Execute/Summarize` 三类方法 |
-| 参数校验 | 工具走 JSON Schema，命令走解析器 | 统一 Action 级校验层 |
-| 回复文案 | 各处理器分别拼装 | 统一成功/失败/待确认/待核对模板 |
-| 错误码 | 内部码散落 | 统一映射到对外错误码表 |
+| `post.attach_image` | 已收敛 | 命令 `插图` 与工具 `wp_attach_image` 共用 `performWriteAction` |
+| `post.set_seo` | 已收敛 | 命令 `seo <ID>` 与工具 `wp_set_seo` 共用 `performWriteAction` |
+| `post.create` | 待迁移 | 仍由 `handleCreatePost` / `ToolCreateDraft` / `ToolCreateShuoshuo` 实现 |
+| `post.update` | 待迁移 | 仍由 `handleUpdatePost` / `handleUpdateTool` 实现 |
+| `post.publish` / `post.trash` | 待迁移 | 仍由 `handlePropose` / `proposeToolAction` 实现 |
+| 评论与媒体 | 待迁移 | `handleCommentPropose` / `handleMediaPropose` |
 
-收敛顺序：`post.attach_image` / `post.set_seo`（已具备任务执行器）→ `post.create` / `post.update` → `post.publish` / `post.trash` → 评论与媒体。
+`performWriteAction` 的统一流程：站点权限门禁 → 参数校验 → 读取目标 → 风险判断（L2/L3 走确认）→ 执行（带幂等键）→ 审计（保留动作专属事件，如 `post.image_attached`、`seo.updated`）→ 记录当前文章。
+
+下一步：把 `post.create` / `post.update` 迁入同一 `actionSpec`，再迁移发布/回收与评论、媒体。
 
 ## 4. 测试证据
 
-- `internal/relay/action_test.go`：命令、AI 工具、任务执行器三条路径在撤销站点授权后均拒绝执行（`PERM_SITE_SCOPE_DENIED`），且不产生确认或写副作用。
+- `internal/relay/action_test.go`：命令、AI 工具、任务执行器三条路径在撤销站点授权后均拒绝执行（`PERM_SITE_SCOPE_DENIED`），且不产生确认或写副作用；`TestActionServiceBothEntriesExecuteSameAction` 验证命令与工具走同一 Service 并产生相同审计。
 - `internal/relay/risk_test.go`：L0–L3 判定。
 - 全量 `go test ./...`：431 个测试通过。

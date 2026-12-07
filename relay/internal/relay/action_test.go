@@ -59,3 +59,27 @@ func TestExecutorDeniesTaskAfterMembershipRevoked(t *testing.T) {
 		t.Fatal("executor should deny task after membership revoked")
 	}
 }
+
+func TestActionServiceBothEntriesExecuteSameAction(t *testing.T) {
+	// 命令与 AI 工具都走 performWriteAction：草稿上插图应产生同一种审计事件。
+	commandFixture, _ := newAIFixture(t, nil)
+	commandFixture.fake.post = wpclient.Post{PostSummary: wpclient.PostSummary{ID: 42, Status: "draft", Title: "草稿"}}
+	reply := commandFixture.processor.Handle(context.Background(), commandFixture.inbound("cmd-1", "插图 42 1080"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("command reply = %+v", reply)
+	}
+	if countAudit(t, commandFixture.store, "post.image_attached", store.AuditResultSuccess) != 1 {
+		t.Fatal("command path audit missing")
+	}
+
+	toolFixture, provider := newAIFixture(t, nil)
+	toolFixture.fake.post = wpclient.Post{PostSummary: wpclient.PostSummary{ID: 42, Status: "draft", Title: "草稿"}}
+	provider.Responses = []string{`{"reply":"","tool_call":{"name":"wp_attach_image","arguments":{"post_id":42,"media_id":1080}}}`}
+	toolReply := toolFixture.processor.Handle(context.Background(), toolFixture.inbound("tool-1", "给 42 插图"))
+	if toolReply.ErrorCode != "" {
+		t.Fatalf("tool reply = %+v", toolReply)
+	}
+	if countAudit(t, toolFixture.store, "post.image_attached", store.AuditResultSuccess) != 1 {
+		t.Fatal("tool path audit missing")
+	}
+}

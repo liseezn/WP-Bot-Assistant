@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.58 — 2026-12-07
+
+### Added — 插图/SEO 收敛到统一 Service（重构阶段二 · PR-4 续）
+
+- 新增 `actionSpec`（`Validate`/`Payload`/`Summary`/`Execute`/`AuditEvent`）与 `performWriteAction`：命令与 AI 工具共用同一套校验、风险判断、确认、执行与审计。
+- `post.attach_image`、`post.set_seo` 完成收敛：`插图` 与 `wp_attach_image`、`seo <ID>` 与 `wp_set_seo` 行为一致（草稿直执行、已发布走确认）。
+- 移除工具执行器与提案构建里的重复实现；审计沿用 `post.image_attached`/`seo.updated`。
+- 测试：Go 432（+1：双入口走同一 Service）。
+
+
+
 ## 0.0.57 — 2026-12-07
 
 ### Added — 统一业务执行层（重构阶段二 · PR-4 基础）

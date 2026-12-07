@@ -4,13 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/ai"
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
-	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
 )
 
 // handleSEO 处理「seo <ID>」：读取文章 → 模型生成 SEO 字段 → 写入 Yoast。
@@ -21,10 +19,6 @@ func (p *Processor) handleSEO(
 	principal store.Principal,
 	requestID string,
 ) Reply {
-	if code := p.guardAction(ctx, actionCall{Action: actionPostSetSEO, Caller: "command"}, principal, site, requestID); code != "" {
-		return p.fail(requestID, code, friendlyError(code))
-	}
-
 	if cmd.postID <= 0 {
 		return p.fail(requestID, "INPUT_MISSING_FIELD", "用法：seo 66")
 	}
@@ -69,35 +63,13 @@ func (p *Processor) handleSEO(
 		return p.fail(requestID, "AI_INVALID_OUTPUT", friendlyError("AI_INVALID_OUTPUT"))
 	}
 
-	if needsConfirmationFor(actionPostSetSEO, post.Status) {
-		payload := fmt.Sprintf(`{"post_id":%d,"seo_title":%s,"seo_description":%s,"focus_keyword":%s}`,
-			post.ID, jsonString(fields.seoTitle), jsonString(fields.seoDescription), jsonString(fields.focusKeyword))
-		return p.proposeAction(ctx, actionPostSetSEO, targetTypePost,
-			strconv.FormatInt(post.ID, 10), payload,
-			fmt.Sprintf("将要修改已发布文章的 SEO\n站点：%s\n文章：%s（ID %d）\n标题：%s\n描述：%s\n关键词：%s",
-				siteLine(site.Name), truncateRunes(post.Title, 80), post.ID,
-				truncateRunes(fields.seoTitle, 60), truncateRunes(fields.seoDescription, 80),
-				truncateRunes(fields.focusKeyword, 40)),
-			site, principal, requestID)
-	}
-
-	writeCtx, cancelWrite := context.WithTimeout(ctx, 2*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
-	defer cancelWrite()
-	seo, err := client.SetSEO(writeCtx, cmd.postID, wpclient.SEORequest{
-		Title:        fields.seoTitle,
-		Description:  fields.seoDescription,
-		FocusKeyword: fields.focusKeyword,
-	}, "seo-"+requestID)
-	if err != nil {
-		code := errorCodeOf(err, "SITE_UNREACHABLE")
-		return p.fail(requestID, code, friendlyError(code))
-	}
-	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "seo.updated", &[]string{targetTypePost}[0], nil,
-		fmt.Sprintf(`{"post_id":%d}`, seo.ID))
-
-	return Reply{RequestID: requestID, Segments: splitSegments(fmt.Sprintf(
-		"SEO 已写入（ID %d）\n标题：%s\n描述：%s\n关键词：%s",
-		seo.ID, truncateRunes(seo.Title, 80), truncateRunes(seo.Description, 120), truncateRunes(seo.FocusKeyword, 40)))}
+	// 走统一动作层：与 AI 工具 wp_set_seo 完全相同的风险判断、确认与执行。
+	return p.performWriteAction(ctx, actionPostSetSEO, actionArgs{
+		PostID:         cmd.postID,
+		SEOTitle:       fields.seoTitle,
+		SEODescription: fields.seoDescription,
+		FocusKeyword:   fields.focusKeyword,
+	}, actionCall{Action: actionPostSetSEO, Caller: "command"}, "seo-"+requestID, site, principal, requestID)
 }
 
 type seoFields struct {
