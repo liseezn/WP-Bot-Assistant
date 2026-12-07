@@ -216,7 +216,16 @@ func (p *Processor) runToolCall(
 		return p.fail(requestID, code, friendlyError(code))
 	}
 
-	// 统一执行门禁：写操作在执行前重新校验站点权限，并记录动作日志。
+	// 统一动作层：插图/SEO 走与命令完全相同的 Service（校验/风险/执行/审计）。
+	if def.Name == tool.ToolAttachImage || def.Name == tool.ToolSetSEO {
+		actionType := actionNameForTool(def.Name)
+		return p.performWriteAction(ctx, actionType, actionArgsFromTool(def.Name, args),
+			actionCall{Action: actionType, Tool: def.Name, Caller: "ai"},
+			toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID),
+			site, principal, requestID)
+	}
+
+	// 统一执行门禁：其余写操作在执行前重新校验站点权限，并记录动作日志。
 	if def.Risk.Write() {
 		call := actionCall{Action: actionNameForTool(def.Name), Tool: def.Name, Caller: "ai"}
 		if code := p.guardAction(ctx, call, principal, site, requestID); code != "" {
@@ -227,21 +236,6 @@ func (p *Processor) runToolCall(
 	// wp_update_post 的确认策略取决于目标文章当前状态，需要先读再分流。
 	if def.Name == tool.ToolUpdatePost {
 		return p.handleUpdateTool(ctx, in, def, args, argsHash, output.Reply, client, site, principal, requestID)
-	}
-	// 已发布内容上的插图/SEO 属于 L2：先读状态，再决定直接执行还是走确认。
-	if def.Name == tool.ToolAttachImage || def.Name == tool.ToolSetSEO {
-		targetAction := actionPostAttachImage
-		if def.Name == tool.ToolSetSEO {
-			targetAction = actionPostSetSEO
-		}
-		post, err := client.GetPost(ctx, args.Int("post_id"))
-		if err != nil {
-			code := errorCodeOf(err, "SITE_UNREACHABLE")
-			return p.fail(requestID, code, friendlyError(code))
-		}
-		if needsConfirmationFor(targetAction, post.Status) {
-			return p.proposeToolAction(ctx, def, args, output.Reply, client, site, principal, requestID)
-		}
 	}
 	if def.RequiresConfirmation {
 		return p.proposeToolAction(ctx, def, args, output.Reply, client, site, principal, requestID)
@@ -527,19 +521,6 @@ func (p *Processor) executeTool(
 		}
 		body = renderSiteEvents(site.Name, events)
 
-	case tool.ToolSetSEO:
-		seo, seoErr := client.SetSEO(callCtx, args.Int("post_id"), wpclient.SEORequest{
-			Title:        args.String("seo_title"),
-			Description:  args.String("seo_description"),
-			FocusKeyword: args.String("focus_keyword"),
-		}, toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID))
-		if seoErr != nil {
-			code = errorCodeOf(seoErr, "SITE_UNREACHABLE")
-			break
-		}
-		body = fmt.Sprintf("SEO 已写入（ID %d）\n标题：%s\n描述：%s\n关键词：%s",
-			seo.ID, seo.Title, seo.Description, seo.FocusKeyword)
-
 	case tool.ToolCreateShuoshuo:
 		var post wpclient.Post
 		content := shuoshuoContent(args.String("content"), args.String("image"))
@@ -691,51 +672,6 @@ func (p *Processor) buildWriteProposal(
 			return writeProposal{}, errorCodeOf(err, "SITE_UNREACHABLE")
 		}
 		return p.publishToolProposal(post, args.String("schedule_gmt"), site.Name)
-
-	case tool.ToolAttachImage:
-		postID := args.Int("post_id")
-		post, err := client.GetPost(ctx, postID)
-		if err != nil {
-			return writeProposal{}, errorCodeOf(err, "SITE_UNREACHABLE")
-		}
-		payload := fmt.Sprintf(`{"post_id":%d,"media_id":%d,"url":%s,"alt":%s,"caption":%s}`,
-			post.ID, args.Int("media_id"), jsonString(args.String("url")),
-			jsonString(args.String("alt")), jsonString(args.String("caption")))
-		target := args.String("url")
-		if args.Int("media_id") > 0 {
-			target = fmt.Sprintf("media:%d", args.Int("media_id"))
-		}
-		return writeProposal{
-			action:      actionPostAttachImage,
-			targetType:  targetTypePost,
-			targetID:    strconv.FormatInt(post.ID, 10),
-			payloadJSON: payload,
-			summary: fmt.Sprintf(
-				"将要给已发布文章插入图片\n站点：%s\n文章：%s（ID %d，状态：%s）\n图片：%s",
-				siteLine(site.Name), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status), target),
-		}, ""
-
-	case tool.ToolSetSEO:
-		postID := args.Int("post_id")
-		post, err := client.GetPost(ctx, postID)
-		if err != nil {
-			return writeProposal{}, errorCodeOf(err, "SITE_UNREACHABLE")
-		}
-		payload := fmt.Sprintf(`{"post_id":%d,"seo_title":%s,"seo_description":%s,"focus_keyword":%s}`,
-			post.ID, jsonString(args.String("seo_title")),
-			jsonString(args.String("seo_description")), jsonString(args.String("focus_keyword")))
-		return writeProposal{
-			action:      actionPostSetSEO,
-			targetType:  targetTypePost,
-			targetID:    strconv.FormatInt(post.ID, 10),
-			payloadJSON: payload,
-			summary: fmt.Sprintf(
-				"将要修改已发布文章的 SEO\n站点：%s\n文章：%s（ID %d）\n标题：%s\n描述：%s\n关键词：%s",
-				siteLine(site.Name), truncateRunes(post.Title, 80), post.ID,
-				truncateRunes(args.String("seo_title"), 60),
-				truncateRunes(args.String("seo_description"), 80),
-				truncateRunes(args.String("focus_keyword"), 40)),
-		}, ""
 
 	case tool.ToolTrashPost:
 		postID := args.Int("post_id")

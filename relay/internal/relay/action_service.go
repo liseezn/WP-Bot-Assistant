@@ -1,0 +1,204 @@
+package relay
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/tool"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
+)
+
+// actionArgs 是统一动作的参数集合（命令与 AI 工具共用）。
+type actionArgs struct {
+	PostID         int64
+	MediaID        int64
+	URL            string
+	Alt            string
+	Caption        string
+	SEOTitle       string
+	SEODescription string
+	FocusKeyword   string
+}
+
+// actionSpec 描述一个写动作的校验、确认摘要与执行方式。
+//
+// 这是统一业务执行层（Unified Action Layer）的收敛目标：
+// 命令与 AI 工具只负责把输入变成 actionArgs，业务语义全部集中在这里。
+type actionSpec struct {
+	// AuditEvent 是成功执行后的审计事件名（沿用既有可观测性词表）。
+	AuditEvent string
+	// Validate 校验参数，返回空串表示通过，否则返回稳定错误码。
+	Validate func(actionArgs) string
+	// Payload 生成确认/任务使用的参数体。
+	Payload func(post wpclient.Post, args actionArgs) string
+	// Summary 生成确认摘要。
+	Summary func(site store.Site, post wpclient.Post, args actionArgs) string
+	// Execute 直接执行（目标未公开时），返回更新后的文章与用户可见结果。
+	Execute func(ctx context.Context, client WPClient, post wpclient.Post, args actionArgs, idempotencyKey string) (wpclient.Post, string, error)
+}
+
+// writeActionSpecs 是命令与 AI 工具共用的动作实现表。
+var writeActionSpecs = map[string]actionSpec{
+	actionPostAttachImage: {
+		AuditEvent: "post.image_attached",
+		Validate: func(args actionArgs) string {
+			if args.PostID <= 0 {
+				return "INPUT_MISSING_FIELD"
+			}
+			if args.MediaID <= 0 && strings.TrimSpace(args.URL) == "" {
+				return "INPUT_MISSING_FIELD"
+			}
+			return ""
+		},
+		Payload: func(post wpclient.Post, args actionArgs) string {
+			return fmt.Sprintf(`{"post_id":%d,"media_id":%d,"url":%s,"alt":%s,"caption":%s}`,
+				post.ID, args.MediaID, jsonString(args.URL), jsonString(args.Alt), jsonString(args.Caption))
+		},
+		Summary: func(site store.Site, post wpclient.Post, args actionArgs) string {
+			target := args.URL
+			if args.MediaID > 0 {
+				target = fmt.Sprintf("media:%d", args.MediaID)
+			}
+			return fmt.Sprintf("将要给已发布文章插入图片\n站点：%s\n文章：%s（ID %d，状态：%s）\n图片：%s",
+				siteLine(site.Name), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status), target)
+		},
+		Execute: func(ctx context.Context, client WPClient, post wpclient.Post, args actionArgs, idem string) (wpclient.Post, string, error) {
+			target := args.PostID
+			if target <= 0 {
+				target = post.ID
+			}
+			attached, err := client.AttachImage(ctx, target, wpclient.AttachImageRequest{
+				MediaID: args.MediaID, URL: args.URL, Alt: args.Alt, Caption: args.Caption,
+			}, idem)
+			if err != nil {
+				return wpclient.Post{}, "", err
+			}
+			return attached, fmt.Sprintf("图片已插入（文章 #%d，状态 %s）。", attached.ID, attached.Status), nil
+		},
+	},
+	actionPostSetSEO: {
+		AuditEvent: "seo.updated",
+		Validate: func(args actionArgs) string {
+			if args.PostID <= 0 {
+				return "INPUT_MISSING_FIELD"
+			}
+			if strings.TrimSpace(args.SEOTitle) == "" && strings.TrimSpace(args.SEODescription) == "" {
+				return "INPUT_MISSING_FIELD"
+			}
+			return ""
+		},
+		Payload: func(post wpclient.Post, args actionArgs) string {
+			return fmt.Sprintf(`{"post_id":%d,"seo_title":%s,"seo_description":%s,"focus_keyword":%s}`,
+				post.ID, jsonString(args.SEOTitle), jsonString(args.SEODescription), jsonString(args.FocusKeyword))
+		},
+		Summary: func(site store.Site, post wpclient.Post, args actionArgs) string {
+			return fmt.Sprintf("将要修改已发布文章的 SEO\n站点：%s\n文章：%s（ID %d）\n标题：%s\n描述：%s\n关键词：%s",
+				siteLine(site.Name), truncateRunes(post.Title, 80), post.ID,
+				truncateRunes(args.SEOTitle, 60), truncateRunes(args.SEODescription, 80),
+				truncateRunes(args.FocusKeyword, 40))
+		},
+		Execute: func(ctx context.Context, client WPClient, post wpclient.Post, args actionArgs, idem string) (wpclient.Post, string, error) {
+			target := args.PostID
+			if target <= 0 {
+				target = post.ID
+			}
+			seo, err := client.SetSEO(ctx, target, wpclient.SEORequest{
+				Title: args.SEOTitle, Description: args.SEODescription, FocusKeyword: args.FocusKeyword,
+			}, idem)
+			if err != nil {
+				return wpclient.Post{}, "", err
+			}
+			return wpclient.Post{PostSummary: wpclient.PostSummary{ID: seo.ID, Title: seo.Title, Status: "seo"}},
+				fmt.Sprintf("SEO 已写入（ID %d）\n标题：%s\n描述：%s\n关键词：%s",
+					seo.ID, truncateRunes(seo.Title, 80), truncateRunes(seo.Description, 120), truncateRunes(seo.FocusKeyword, 40)), nil
+		},
+	},
+}
+
+// performWriteAction 是命令与 AI 工具共用的写动作执行入口。
+//
+// 流程：站点权限门禁 → 参数校验 → 读取目标文章 → 风险判断 → 确认或执行 → 审计。
+func (p *Processor) performWriteAction(
+	ctx context.Context,
+	actionType string,
+	args actionArgs,
+	call actionCall,
+	idempotencyKey string,
+	site store.Site,
+	principal store.Principal,
+	requestID string,
+) Reply {
+	spec, ok := writeActionSpecs[actionType]
+	if !ok {
+		return p.fail(requestID, "PERM_TOOL_NOT_ALLOWED", "该操作暂不支持")
+	}
+	if code := p.guardAction(ctx, call, principal, site, requestID); code != "" {
+		return p.fail(requestID, code, friendlyError(code))
+	}
+	if code := spec.Validate(args); code != "" {
+		return p.fail(requestID, code, "参数不完整，请检查后重试。")
+	}
+
+	username, appPassword, err := p.credentials(site)
+	if err != nil {
+		return p.fail(requestID, "SITE_CREDENTIALS_INVALID", friendlyError("SITE_CREDENTIALS_INVALID"))
+	}
+	client, err := p.factory(site.URL, username, appPassword, site.RouteSecret)
+	if err != nil {
+		code := errorCodeOf(err, "SITE_SSRF_BLOCKED")
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
+	readCtx, cancelRead := context.WithTimeout(ctx, 2*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
+	post, err := client.GetPost(readCtx, args.PostID)
+	cancelRead()
+	if err != nil {
+		code := errorCodeOf(err, "SITE_UNREACHABLE")
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
+	if riskOf(actionType, post.Status).RequiresConfirmation() {
+		return p.proposeAction(ctx, actionType, targetTypePost, strconv.FormatInt(post.ID, 10),
+			spec.Payload(post, args), spec.Summary(site, post, args), site, principal, requestID)
+	}
+
+	writeCtx, cancelWrite := context.WithTimeout(ctx, 3*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
+	defer cancelWrite()
+	updated, body, err := spec.Execute(writeCtx, client, post, args, idempotencyKey)
+	if err != nil {
+		code := errorCodeOf(err, "SITE_UNREACHABLE")
+		p.logger.Warn("action execution failed", "event", "wp.request_failed",
+			"request_id", requestID, "site_id", site.ID, "action", actionType, "error_code", code, "error", err.Error())
+		return p.fail(requestID, code, friendlyError(code))
+	}
+	p.contexts.SetCurrentPost(ctx, principal.ID, site.ID, updated.ID, updated.Type)
+	auditEvent := spec.AuditEvent
+	if auditEvent == "" {
+		auditEvent = "action.executed"
+	}
+	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, auditEvent,
+		&[]string{targetTypePost}[0], nil,
+		fmt.Sprintf(`{"action":%q,"post_id":%d}`, actionType, updated.ID))
+	return Reply{RequestID: requestID, Segments: splitSegments(body)}
+}
+
+// actionArgsFromTool 把工具参数转换为统一动作参数。
+func actionArgsFromTool(name string, args tool.Args) actionArgs {
+	out := actionArgs{PostID: args.Int("post_id")}
+	switch name {
+	case tool.ToolAttachImage:
+		out.MediaID = args.Int("media_id")
+		out.URL = args.String("url")
+		out.Alt = args.String("alt")
+		out.Caption = args.String("caption")
+	case tool.ToolSetSEO:
+		out.SEOTitle = args.String("seo_title")
+		out.SEODescription = args.String("seo_description")
+		out.FocusKeyword = args.String("focus_keyword")
+	}
+	return out
+}
