@@ -145,3 +145,13 @@ docker compose exec relay /app/wpbot-relay backup --to /backup/wpbot-$(date +%F)
 ```
 
 恢复前确认文件完整（SQLite 可用 `PRAGMA integrity_check`），并在测试环境演练。
+
+## 引用回复处理
+
+1. 适配器会把 iLink 的 `ref_msg` 转成 `quote` 字段；只有引用没有正文时按引用内容当正文处理（`from_ref`）。
+2. 若上游把引用拼进正文，支持这些格式：
+   - `[引用：片段] 正文`
+   - `> 引用：片段` 换行 `正文`
+   - `「片段」` 换行 `正文`
+   - `片段` 换行 `——` 换行 `正文`
+3. 排查：日志里 `channel.message_unsupported` 会带 `reason` / `item_types` / `has_ref`；若 `item_types=57`（微信卡片/引用 XML），说明适配器没有解析出引用，请把引用内容直接打字发给机器人。

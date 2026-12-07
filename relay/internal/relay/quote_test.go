@@ -22,3 +22,24 @@ func TestExtractQuoteFromText(t *testing.T) {
 		}
 	}
 }
+
+func TestExtractQuoteFromCornerBrackets(t *testing.T) {
+	quote, rest := extractQuoteFromText("「这是被引用的内容」\n把这篇发布")
+	if quote != "这是被引用的内容" || rest != "把这篇发布" {
+		t.Fatalf("quote=%q rest=%q", quote, rest)
+	}
+}
+
+func TestExtractQuoteFromSeparatorLine(t *testing.T) {
+	quote, rest := extractQuoteFromText("引用的一段内容\n——\n帮我改成正式一点的语气")
+	if quote != "引用的一段内容" || rest != "帮我改成正式一点的语气" {
+		t.Fatalf("quote=%q rest=%q", quote, rest)
+	}
+}
+
+func TestExtractQuoteKeepsPlainText(t *testing.T) {
+	quote, rest := extractQuoteFromText("你好")
+	if quote != "" || rest != "你好" {
+		t.Fatalf("quote=%q rest=%q", quote, rest)
+	}
+}

@@ -105,6 +105,15 @@ func (b *Bridge) dispatch(envelope channel.Envelope) {
 	case channel.EventMessageImage, channel.EventMessageVoice, channel.EventMessageFile:
 		b.handleMedia(ctx, envelope)
 	case channel.EventMessageUnknown:
+		var payload map[string]any
+		_ = json.Unmarshal(envelope.Payload, &payload)
+		b.logger.Warn("channel message unsupported",
+			"event", "channel.message_unsupported",
+			"channel_account_id", envelope.ChannelAccountID,
+			"reason", payload["reason"],
+			"item_types", payload["item_types"],
+			"has_ref", payload["has_ref"],
+		)
 		b.handleUnsupported(ctx, envelope)
 	case channel.EventSessionConnected:
 		b.paused.Store(false)
@@ -185,7 +194,7 @@ func (b *Bridge) handleUnsupported(ctx context.Context, envelope channel.Envelop
 	if envelope.ExternalUserID == nil || envelope.ExternalMessageID == nil {
 		return
 	}
-	b.sendNotice(ctx, envelope, "暂不支持该消息类型，请发送文字、图片或语音。")
+	b.sendNotice(ctx, envelope, "暂不支持该消息类型，请发送文字、图片或语音。\n如果这是引用回复，请直接把要引用的内容一起打出来（例如：把《文章标题》发布）。")
 }
 
 // handleMedia 把原生图片/语音消息交给 Processor（下载解密 → 上传媒体库 / 转写草稿）。

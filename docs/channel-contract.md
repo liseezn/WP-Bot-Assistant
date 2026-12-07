@@ -526,3 +526,10 @@ IL-04（断线重连）、IL-05（进程重启）、IL-06（凭据过期）、IL
 | [AI 工具契约](ai-tools.md) | 工具白名单、参数 schema 与动作词表（`tasks.action` 与其一致） |
 
 本契约的变更遵循 [文档索引](README.md) 的约定：契约文档先行，先改文档再改代码，并与其实现、测试在同一提交内更新。
+
+## 引用回复（quote）
+
+入站文本事件可带 `quote` 字段（iLink `ref_msg.title` 或 `ref_msg.message_item.text.text`，截断 500）。
+- 有正文 + 引用：`text` 为正文，`quote` 为被引用摘要；
+- 只有引用、没有正文：`text` 与 `quote` 都取引用摘要，并带 `from_ref=true`；
+- 无法识别的 item（如 57）：`message.unknown` 事件带 `reason`、`item_types`、`has_ref`，Relay 记录 `channel.message_unsupported` 并回复提示。
