@@ -14,10 +14,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   vet-build-test:
     name: vet / build / test
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: relay
@@ -41,4 +46,4 @@ jobs:
         run: go build ./...
 
       - name: go test
-        run: go test ./...
+        run: go test ./... -count=1

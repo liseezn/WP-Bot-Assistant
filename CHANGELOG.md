@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.85 — 2026-12-07
+
+### Changed — CI 并发与缓存
+
+- 5 个 workflow 全部增加 `concurrency`：同分支新推送取消未完成的 PR 运行。
+- `go.yml`：`timeout-minutes: 15`，`go test ./... -count=1`（禁用测试缓存）。
+- `docker.yml`：改用 Buildx + GitHub Actions 层缓存（`cache-from/to: type=gha`），保留 compose 校验与镜像命令冒烟。
+- 文档：`docs/development.md` 增加「CI 并发与缓存」说明。
+
+
+
 ## 0.0.84 — 2026-12-07
 
 ### Tests — 计划与评论的端到端场景
