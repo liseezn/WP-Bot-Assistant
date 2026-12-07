@@ -135,6 +135,38 @@ func (c *contextService) CurrentTask(ctx context.Context, principalID, siteID in
 	return state.CurrentTaskID
 }
 
+// SetPendingClarification 记录待澄清追问（JSON）。
+func (c *contextService) SetPendingClarification(ctx context.Context, principalID, siteID int64, payload string) {
+	session, ok := c.session(ctx, principalID, siteID)
+	if !ok {
+		return
+	}
+	state, err := c.store.GetConversationState(ctx, session.ID)
+	if err != nil {
+		return
+	}
+	state.PendingClarificationJSON = payload
+	_ = c.store.SetConversationState(ctx, state)
+}
+
+// PendingClarification 返回待澄清追问（没有则空串）。
+func (c *contextService) PendingClarification(ctx context.Context, principalID, siteID int64) string {
+	session, ok := c.session(ctx, principalID, siteID)
+	if !ok {
+		return ""
+	}
+	state, err := c.store.GetConversationState(ctx, session.ID)
+	if err != nil {
+		return ""
+	}
+	return state.PendingClarificationJSON
+}
+
+// ClearPendingClarification 清空待澄清追问。
+func (c *contextService) ClearPendingClarification(ctx context.Context, principalID, siteID int64) {
+	c.SetPendingClarification(ctx, principalID, siteID, "")
+}
+
 // CurrentPost 返回当前文章 ID 与类型（没有则 0/""）。
 func (c *contextService) CurrentPost(ctx context.Context, principalID, siteID int64) (int64, string) {
 	session, ok := c.session(ctx, principalID, siteID)

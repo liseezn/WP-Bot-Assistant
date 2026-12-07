@@ -126,11 +126,16 @@ func (p *Processor) handlePlan(ctx context.Context, plan *assistantPlan, site st
 	if err := validatePlan(plan); err != nil {
 		return p.fail(requestID, "INPUT_OUT_OF_RANGE", "这个多步骤计划无法执行："+err.Error())
 	}
-	// 语义校验：缺关键参数时先问用户，不创建半成品任务。
+	// 语义校验：缺关键参数时先问用户，不创建半成品任务；记录待澄清，下一句直接补齐。
 	if stepNo, field := planMissingField(plan); field != "" {
+		if payload, encodeErr := json.Marshal(pendingClarification{StepNo: stepNo, Field: field, Plan: *plan}); encodeErr == nil {
+			p.contexts.SetPendingClarification(ctx, principal.ID, site.ID, string(payload))
+		}
 		return Reply{RequestID: requestID, Segments: splitSegments(fmt.Sprintf(
-			"第 %d 步还缺「%s」。\n请补充后我再开始，例如：\n· 新建 标题|正文", stepNo, planFieldLabel(field)))}
+			"第 %d 步还缺「%s」。\n请直接回复内容即可（例如：%s）。",
+			stepNo, planFieldLabel(field), planFieldExample(field)))}
 	}
+	p.contexts.ClearPendingClarification(ctx, principal.ID, site.ID)
 	payloadJSON, err := json.Marshal(plan)
 	if err != nil {
 		return p.internalError(requestID, "encode plan", err)
@@ -180,3 +185,115 @@ func planStepTimeout(runtimeTimeoutMS int) time.Duration {
 }
 
 var _ = strconv.Itoa
+
+// pendingClarification 是待补齐的计划参数。
+type pendingClarification struct {
+	StepNo int           `json:"step_no"`
+	Field  string        `json:"field"`
+	Plan   assistantPlan `json:"plan"`
+}
+
+// planFieldExample 给出该字段的回复示例。
+func planFieldExample(field string) string {
+	switch field {
+	case "title":
+		return "缓存入门"
+	case "content":
+		return "正文内容"
+	case "post_id":
+		return "42"
+	case "url":
+		return "https://example.com/a.png"
+	case "media_id":
+		return "123"
+	case "media_id 或 url":
+		return "https://example.com/a.png"
+	default:
+		return "具体值"
+	}
+}
+
+// answerClarification 尝试用用户这句话补齐待澄清字段，返回补齐后的计划。
+func answerClarification(pending pendingClarification, text string) (*assistantPlan, bool) {
+	if pending.StepNo <= 0 || pending.StepNo > len(pending.Plan.Steps) {
+		return nil, false
+	}
+	step := pending.Plan.Steps[pending.StepNo-1]
+	var input map[string]any
+	if err := json.Unmarshal(step.Input, &input); err != nil || input == nil {
+		input = map[string]any{}
+	}
+	value := strings.TrimSpace(text)
+	// 去掉「标题是/标题为/标题：」等口语前缀。
+	for _, prefix := range []string{"标题是", "标题为", "标题：", "标题:", "正文是", "正文为", "正文：", "正文:", "地址是", "地址：", "图片是", "图片："} {
+		value = strings.TrimPrefix(value, prefix)
+	}
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, false
+	}
+	switch pending.Field {
+	case "title", "content":
+		input[pending.Field] = value
+	case "post_id", "media_id":
+		id := firstInteger(value)
+		if id <= 0 {
+			return nil, false
+		}
+		if pending.Field == "media_id" {
+			input["media_id"] = id
+		} else {
+			input["post_id"] = id
+		}
+	case "url":
+		url := firstURL(value)
+		if url == "" {
+			return nil, false
+		}
+		input["url"] = url
+	case "media_id 或 url":
+		if url := firstURL(value); url != "" {
+			input["url"] = url
+		} else if id := firstInteger(value); id > 0 {
+			input["media_id"] = id
+		} else {
+			return nil, false
+		}
+	default:
+		return nil, false
+	}
+	encoded, err := json.Marshal(input)
+	if err != nil {
+		return nil, false
+	}
+	plan := pending.Plan
+	plan.Steps = append([]assistantPlanStep(nil), pending.Plan.Steps...)
+	plan.Steps[pending.StepNo-1] = assistantPlanStep{Type: step.Type, Input: encoded}
+	return &plan, true
+}
+
+// firstInteger 取文本里的第一个正整数。
+func firstInteger(text string) int64 {
+	current := int64(0)
+	for _, char := range text {
+		if char >= '0' && char <= '9' {
+			current = current*10 + int64(char-'0')
+			continue
+		}
+		if current > 0 {
+			return current
+		}
+	}
+	return current
+}
+
+// firstURL 取文本里的第一个 http(s) 链接。
+func firstURL(text string) string {
+	for _, token := range strings.Fields(text) {
+		token = strings.Trim(token, "，。；、）)】]\"'")
+		if strings.HasPrefix(token, "http://") || strings.HasPrefix(token, "https://") {
+			return token
+		}
+	}
+	return ""
+}
