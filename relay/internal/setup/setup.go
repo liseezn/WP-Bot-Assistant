@@ -214,6 +214,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /setup/api/ilink/login/{id}", s.handleIlinkLoginStatus)
 	mux.HandleFunc("GET /setup/api/ilink/qr/{id}", s.handleIlinkQR)
 	mux.HandleFunc("POST /setup/api/complete", s.handleComplete)
+	mux.HandleFunc("POST /setup/api/check", s.handleSelfCheck)
 	return mux
 }
 
@@ -626,4 +627,82 @@ func randomHex(size int) string {
 		return fmt.Sprintf("%d", time.Now().UnixNano())
 	}
 	return hex.EncodeToString(buffer)
+}
+
+// setupCheck 是一项自检结果。
+type setupCheck struct {
+	Name   string `json:"name"`
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail"`
+}
+
+// handleSelfCheck 运行配置自检（不写任何配置）：微信凭据、管理员、站点连通性、AI 配置。
+func (s *Server) handleSelfCheck(w http.ResponseWriter, r *http.Request) {
+	if !s.requireToken(w, r) {
+		return
+	}
+	ctx := r.Context()
+	checks := make([]setupCheck, 0, 4)
+
+	// 1) 微信 iLink 凭据是否已保存。
+	if _, err := os.Stat(s.ilinkCredentialFile); err == nil {
+		checks = append(checks, setupCheck{Name: "微信连接", OK: true, Detail: "凭据已保存"})
+	} else {
+		checks = append(checks, setupCheck{Name: "微信连接", OK: false, Detail: "尚未扫码登录"})
+	}
+
+	// 2) 管理员口令是否已设置（存在任一已设口令的账号即视为完成）。
+	hasAdmin := false
+	if users, err := s.store.ListUsers(ctx, 50); err == nil {
+		for _, user := range users {
+			if _, credErr := s.store.GetAdminCredentialByUserID(ctx, user.ID); credErr == nil {
+				hasAdmin = true
+				break
+			}
+		}
+	}
+	checks = append(checks, setupCheck{Name: "管理员", OK: hasAdmin,
+		Detail: map[bool]string{true: "口令已设置", false: "尚未设置管理员口令"}[hasAdmin]})
+
+	// 3) 站点连通性（最多检查 3 个站点）。
+	sites, listErr := s.store.ListSites(ctx, 50)
+	if listErr != nil {
+		checks = append(checks, setupCheck{Name: "WordPress 站点", OK: false, Detail: "读取站点失败：" + listErr.Error()})
+	} else if len(sites) == 0 {
+		checks = append(checks, setupCheck{Name: "WordPress 站点", OK: false, Detail: "还没有接入站点"})
+	} else {
+		limit := len(sites)
+		if limit > 3 {
+			limit = 3
+		}
+		for _, site := range sites[:limit] {
+			result, err := relay.CheckSite(ctx, s.store, s.cipher, s.cfg, s.logger, s.clientFactory, site)
+			if err != nil {
+				checks = append(checks, setupCheck{Name: "站点 " + site.Name, OK: false, Detail: err.Error()})
+				continue
+			}
+			checks = append(checks, setupCheck{Name: "站点 " + site.Name, OK: result.Status == store.SiteStatusActive,
+				Detail: "状态 " + result.Status + "，插件 " + result.PluginVersion})
+		}
+	}
+
+	// 4) AI 配置是否完整（来自环境变量；管理台改过以运行配置为准）。
+	aiOK := s.cfg.AIEnabled && s.cfg.AIProvider != "" && s.cfg.AIModel != ""
+	aiDetail := "已启用（" + s.cfg.AIModel + "）"
+	if !aiOK {
+		aiDetail = "未启用或缺少模型配置（可在管理台「系统设置」补充）"
+	}
+	checks = append(checks, setupCheck{Name: "AI", OK: aiOK, Detail: aiDetail})
+
+	writeJSON(w, http.StatusOK, map[string]any{"checks": checks, "ok": allChecksOK(checks)})
+}
+
+// allChecksOK 判断是否全部自检通过。
+func allChecksOK(checks []setupCheck) bool {
+	for _, check := range checks {
+		if !check.OK {
+			return false
+		}
+	}
+	return true
 }
