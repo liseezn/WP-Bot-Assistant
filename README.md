@@ -4,7 +4,7 @@
 
 WP Bot Assistant 是通过微信聊天窗口管理 WordPress 站点的个人 Bot。系统由微信通道适配器、Go Relay、WordPress 插件和 AI 工具执行层组成。
 
-## 当前能力（Relay 0.0.81 / 插件 0.8.9）
+## 当前能力（Relay 0.0.82 / 插件 0.8.9）
 
 - **对话优先**：AI 开启时直接说人话（「发条说说：今天不错」「看看最近草稿」）；`确认/取消/绑定/解绑/帮助/新对话` 等安全命令永远确定性执行。
 - **两字命令兜底**：`说说` `新建` `更新` `发布` `定时` `删除` `文章` `草稿` `媒体` `博友圈` `任务` `站点` `切换` `事件` `待审` `上传` `转写` `seo` `帮助`。
@@ -121,9 +121,9 @@ Relay 负责身份绑定、站点路由、权限校验、AI 编排、确认状�
 
 `deploy/` 已提供 Dockerfile 与单机 Compose 示例，部署与备份流程见 [部署指南](docs/deployment.md)。
 
-## 快速安装（0.0.81）
+## 快速安装（0.0.82）
 
-1. **装插件**：从 [Release v0.0.81](https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.81) 下载 `wpbot-assistant-0.8.6.zip`，WordPress 后台 → 插件 → 安装插件 → 上传插件 → 启用。
+1. **装插件**：从 [Release v0.0.82](https://github.com/liseezn/WP-Bot-Assistant/releases/tag/v0.0.82) 下载 `wpbot-assistant-0.8.6.zip`，WordPress 后台 → 插件 → 安装插件 → 上传插件 → 启用。
 2. **建账号**：创建一个专用 WordPress 用户（可稍后用「连接 Relay」自动创建应用密码，无需手工生成）。
 3. **起 Relay**：`docker compose -f deploy/docker-compose.yml up -d --build`（或按 [1Panel 模板](deploy/1panel/README.md)）。
 4. **走向导**：取 `/data/setup-token`，浏览器打开 `/setup`，完成管理员、站点、iLink 与绑定码；之后登录 `/admin` 管理运行配置、iLink 二维码与 WP 配对字符串。
