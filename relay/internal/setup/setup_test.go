@@ -428,3 +428,35 @@ func mustCipher(t *testing.T) *secret.Cipher {
 	}
 	return cipher
 }
+
+func TestSelfCheckReportsMissingSetup(t *testing.T) {
+	f := newSetupFixture(t, nil)
+	response, payload := f.do(t, http.MethodPost, "/setup/api/check", map[string]any{}, f.token)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", response.StatusCode)
+	}
+	checks, _ := payload["checks"].([]any)
+	if len(checks) < 4 {
+		t.Fatalf("checks = %v", payload["checks"])
+	}
+	if payload["ok"] != false {
+		t.Fatalf("ok = %v, want false (nothing configured)", payload["ok"])
+	}
+	names := map[string]bool{}
+	for _, item := range checks {
+		entry, _ := item.(map[string]any)
+		names[entry["name"].(string)] = entry["ok"].(bool)
+	}
+	if names["微信连接"] || names["WordPress 站点"] || names["AI"] {
+		t.Fatalf("checks = %v", names)
+	}
+}
+
+func TestAllChecksOK(t *testing.T) {
+	if !allChecksOK([]setupCheck{{Name: "a", OK: true}, {Name: "b", OK: true}}) {
+		t.Fatal("all ok expected")
+	}
+	if allChecksOK([]setupCheck{{Name: "a", OK: true}, {Name: "b", OK: false}}) {
+		t.Fatal("should be false")
+	}
+}
