@@ -460,3 +460,44 @@ func TestAllChecksOK(t *testing.T) {
 		t.Fatal("should be false")
 	}
 }
+
+func TestAIConfigSavesWithoutEchoingKey(t *testing.T) {
+	var gotProvider, gotModel, gotKey string
+	f := newSetupFixture(t, nil)
+	if err := f.server.ConfigureSaveAIForTest(func(ctx context.Context, provider, baseURL, apiKey, model string) error {
+		gotProvider, gotModel, gotKey = provider, model, apiKey
+		return nil
+	}); err != nil {
+		t.Fatalf("ConfigureSaveAIForTest: %v", err)
+	}
+	response, payload := f.do(t, http.MethodPost, "/setup/api/ai", map[string]any{
+		"provider": "deepseek", "base_url": "https://api.deepseek.com", "api_key": "sk-secret",
+		"model": "deepseek-chat",
+	}, f.token)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d payload=%v", response.StatusCode, payload)
+	}
+	if gotProvider != "deepseek" || gotModel != "deepseek-chat" || gotKey != "sk-secret" {
+		t.Fatalf("saved = %q %q %q", gotProvider, gotModel, gotKey)
+	}
+	for _, value := range payload {
+		if text, ok := value.(string); ok && strings.Contains(text, "sk-secret") {
+			t.Fatal("api key must not be echoed")
+		}
+	}
+
+	response, _ = f.do(t, http.MethodPost, "/setup/api/ai", map[string]any{"provider": ""}, f.token)
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("missing provider = %d", response.StatusCode)
+	}
+}
+
+func TestAIConfigWithoutSaver(t *testing.T) {
+	f := newSetupFixture(t, nil)
+	response, _ := f.do(t, http.MethodPost, "/setup/api/ai", map[string]any{
+		"provider": "deepseek", "model": "deepseek-chat",
+	}, f.token)
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", response.StatusCode)
+	}
+}

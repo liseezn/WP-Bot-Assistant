@@ -13,6 +13,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -76,7 +77,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "0.0.77"
+	version   = "0.0.78"
 	commit    = ""
 	buildTime = ""
 )
@@ -517,6 +518,27 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 			TokenFile:           tokenFile,
 			IlinkCredentialFile: ilinkCredentialFile,
 			Login:               nil,
+			SaveAI: func(ctx context.Context, provider, baseURL, apiKey, model string) error {
+				patch := map[string]json.RawMessage{}
+				encode := func(value any) json.RawMessage {
+					encoded, encodeErr := json.Marshal(value)
+					if encodeErr != nil {
+						return json.RawMessage(`""`)
+					}
+					return json.RawMessage(encoded)
+				}
+				patch[settings.KeyAIEnabled] = encode(true)
+				patch[settings.KeyAIProvider] = encode(provider)
+				patch[settings.KeyAIModel] = encode(model)
+				if baseURL != "" {
+					patch[settings.KeyAIBaseURL] = encode(baseURL)
+				}
+				if apiKey != "" {
+					patch[settings.KeyAIAPIKey] = encode(apiKey)
+				}
+				_, updateErr := settingsManager.Update(ctx, 0, patch)
+				return updateErr
+			},
 		})
 		if err != nil {
 			logger.Error("build setup wizard failed",

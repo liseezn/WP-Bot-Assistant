@@ -88,14 +88,25 @@
   </section>
 
   <section>
-    <h2>6. 完成安装 <span class="badge">最后一步</span></h2>
+    <h2>6. 配置 AI <span class="badge" id="aiBadge">可选</span></h2>
+    <p class="hint">填入模型服务商、模型与 API Key；Key 只保存在服务端（加密），不会回显。</p>
+    <label>Provider <input id="aiProvider" placeholder="deepseek" /></label>
+    <label>Base URL <input id="aiBaseURL" placeholder="https://api.deepseek.com（可空）" /></label>
+    <label>Model <input id="aiModel" placeholder="deepseek-chat" /></label>
+    <label>API Key <input id="aiKey" type="password" placeholder="sk-..." /></label>
+    <button class="secondary" onclick="saveAI()">保存 AI 配置</button>
+    <div class="hint" id="aiHint"></div>
+  </section>
+
+  <section>
+    <h2>7. 完成安装 <span class="badge">最后一步</span></h2>
     <p class="hint">完成后向导关闭，安装令牌文件会被删除。后续管理请使用 CLI（<code>wpbot-relay</code>）。</p>
     <button onclick="completeSetup()">完成安装</button>
     <div class="hint" id="completeHint"></div>
   </section>
 
   <section>
-    <h2>7. 自检测试 <span class="badge" id="checkBadge">未运行</span></h2>
+    <h2>8. 自检测试 <span class="badge" id="checkBadge">未运行</span></h2>
     <p class="hint">检查微信凭据、管理员口令、站点连通性与 AI 配置；只读，不修改任何配置。</p>
     <button class="secondary" onclick="runSelfCheck()">运行自检</button>
     <ul class="hint" id="checkList" style="margin-top:10px"></ul>
@@ -136,6 +147,25 @@ async function api(path, body) {
     throw new Error(message);
   }
   return payload;
+}
+
+async function saveAI() {
+  try {
+    const payload = await api('/setup/api/ai', {
+      provider: $('aiProvider').value.trim(),
+      base_url: $('aiBaseURL').value.trim(),
+      model: $('aiModel').value.trim(),
+      api_key: $('aiKey').value
+    });
+    $('aiBadge').textContent = '已保存';
+    $('aiHint').textContent = 'AI 配置已保存：' + payload.provider + ' / ' + payload.model;
+    $('aiKey').value = '';
+    log('AI 配置已保存（密钥不会回显）。', false);
+  } catch (e) {
+    $('aiBadge').textContent = '失败';
+    $('aiHint').textContent = e.message;
+    log('保存 AI 配置失败：' + e.message, true);
+  }
 }
 
 async function runSelfCheck() {

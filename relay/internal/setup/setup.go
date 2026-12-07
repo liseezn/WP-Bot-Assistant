@@ -64,11 +64,16 @@ type Options struct {
 	ClientFactory relay.ClientFactory
 	// Login 可注入假的 iLink 登录（测试用）；为空时使用真实扫码登录。
 	Login LoginFunc
+	// SaveAI 保存 AI 运行配置（由 main 注入 settings.Manager）；为空时接口返回 NOT_ENABLED。
+	SaveAI SaveAIFunc
 	// Now 可注入时钟（测试用）。
 	Now func() time.Time
 }
 
 // Server 是安装向导的 HTTP 处理器集合。
+// SaveAIFunc 保存 AI 配置（provider/base_url/api_key/model）。
+type SaveAIFunc func(ctx context.Context, provider, baseURL, apiKey, model string) error
+
 type Server struct {
 	store               *store.Store
 	cipher              *secret.Cipher
@@ -78,6 +83,7 @@ type Server struct {
 	ilinkCredentialFile string
 	clientFactory       relay.ClientFactory
 	login               LoginFunc
+	saveAI              SaveAIFunc
 	now                 func() time.Time
 
 	mu       sync.Mutex
@@ -127,6 +133,7 @@ func New(opts Options) (*Server, error) {
 		ilinkCredentialFile: opts.IlinkCredentialFile,
 		clientFactory:       opts.ClientFactory,
 		login:               opts.Login,
+		saveAI:              opts.SaveAI,
 		now:                 opts.Now,
 		sessions:            make(map[string]*loginSession),
 	}
@@ -215,6 +222,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /setup/api/ilink/qr/{id}", s.handleIlinkQR)
 	mux.HandleFunc("POST /setup/api/complete", s.handleComplete)
 	mux.HandleFunc("POST /setup/api/check", s.handleSelfCheck)
+	mux.HandleFunc("POST /setup/api/ai", s.handleAIConfig)
 	return mux
 }
 
@@ -705,4 +713,45 @@ func allChecksOK(checks []setupCheck) bool {
 		}
 	}
 	return true
+}
+
+// handleAIConfig 保存 AI 配置（不返回密钥本身）。
+func (s *Server) handleAIConfig(w http.ResponseWriter, r *http.Request) {
+	if !s.requireToken(w, r) {
+		return
+	}
+	if s.saveAI == nil {
+		writeError(w, http.StatusServiceUnavailable, "CFG_NOT_ENABLED", "当前进程未启用运行配置保存")
+		return
+	}
+	var body struct {
+		Provider string `json:"provider"`
+		BaseURL  string `json:"base_url"`
+		APIKey   string `json:"api_key"`
+		Model    string `json:"model"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "请求体不是合法 JSON")
+		return
+	}
+	provider := strings.TrimSpace(body.Provider)
+	model := strings.TrimSpace(body.Model)
+	if provider == "" || model == "" {
+		writeError(w, http.StatusBadRequest, "INPUT_MISSING_FIELD", "provider 与 model 必填")
+		return
+	}
+	if err := s.saveAI(r.Context(), provider, strings.TrimSpace(body.BaseURL), strings.TrimSpace(body.APIKey), model); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "保存 AI 配置失败："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "provider": provider, "model": model})
+}
+
+// ConfigureSaveAIForTest 仅用于测试注入保存回调。
+func (s *Server) ConfigureSaveAIForTest(save SaveAIFunc) error {
+	if s.token == "" && !s.enabled {
+		return errors.New("setup: not enabled")
+	}
+	s.saveAI = save
+	return nil
 }
