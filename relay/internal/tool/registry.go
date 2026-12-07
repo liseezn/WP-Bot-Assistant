@@ -133,6 +133,99 @@ func (r *Registry) Available() []Definition {
 	return out
 }
 
+// coreTools 是任何场景都会出现在提示词里的基础工具。
+var coreTools = []string{
+	ToolGetHelp, ToolListSites, ToolSwitchSite, ToolGetTask,
+}
+
+// intentTools 把用户意图关键词映射到工具名（按出现顺序叠加）。
+var intentTools = []struct {
+	keywords []string
+	tools    []string
+}{
+	{[]string{"发布", "上线", "定时", "schedule", "publish"}, []string{ToolPublishPost, ToolGetPost}},
+	{[]string{"删除", "回收", "trash", "delete"}, []string{ToolTrashPost, ToolGetPost}},
+	{[]string{"更新", "改", "修改", "标题", "正文", "update"}, []string{ToolUpdatePost, ToolGetPost}},
+	{[]string{"图", "封面", "插图", "image", "picture"}, []string{ToolAttachImage, ToolUploadMedia, ToolListMedia}},
+	{[]string{"seo", "关键词", "描述", "标题优化"}, []string{ToolSetSEO, ToolGetPost}},
+	{[]string{"评论", "审核", "批准", "垃圾", "comment"}, []string{ToolModerateComment, ToolListComments}},
+	{[]string{"新建", "草稿", "文章", "写一篇", "draft", "post"}, []string{ToolCreateDraft, ToolGetPost, ToolListPosts}},
+	{[]string{"说说", "动态", "shuoshuo", "moments"}, []string{ToolCreateShuoshuo}},
+	{[]string{"博友圈", "友链", "friend"}, []string{ToolListFriendPosts}},
+	{[]string{"事件", "诊断", "日志", "event"}, []string{ToolListEvents}},
+	{[]string{"媒体", "附件", "media", "上传"}, []string{ToolListMedia, ToolUploadMedia}},
+}
+
+// PromptFor 按用户消息挑选相关工具，最多返回 maxPromptTools 个。
+//
+// 目标（重构文档 §9）：微信场景里工具清单越短越稳。这里只影响提示词，
+// 服务端权限校验与 action 门禁不依赖本函数。
+func (r *Registry) PromptFor(userText string) string {
+	lower := strings.ToLower(userText)
+	selected := make(map[string]bool, len(coreTools)+8)
+	order := make([]string, 0, len(coreTools)+8)
+	add := func(name string) {
+		if len(order) >= maxPromptTools || selected[name] {
+			return
+		}
+		if def, ok := r.defs[name]; !ok || !def.Available {
+			return
+		}
+		selected[name] = true
+		order = append(order, name)
+	}
+	for _, name := range coreTools {
+		add(name)
+	}
+	for _, intent := range intentTools {
+		matched := false
+		for _, keyword := range intent.keywords {
+			if strings.Contains(lower, keyword) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		for _, name := range intent.tools {
+			add(name)
+		}
+	}
+	if len(order) == len(coreTools) {
+		// 没有命中任何意图：退回完整清单，避免模型缺少工具。
+		return r.Prompt()
+	}
+	return r.renderPrompt(order)
+}
+
+// maxPromptTools 是动态提示词最多包含的工具数。
+const maxPromptTools = 8
+
+// renderPrompt 渲染指定工具名的清单（与 Prompt 同一格式）。
+func (r *Registry) renderPrompt(names []string) string {
+	var b strings.Builder
+	b.WriteString("可用工具（只能从清单中选择，不能发明新工具）：")
+	for _, name := range names {
+		def := r.defs[name]
+		confirm := "无需确认"
+		if def.RequiresConfirmation {
+			confirm = "需要用户确认"
+		}
+		b.WriteString("\n- ")
+		b.WriteString(def.Name)
+		b.WriteString("｜")
+		b.WriteString(def.Risk.String())
+		b.WriteString("｜")
+		b.WriteString(confirm)
+		b.WriteString("｜")
+		b.WriteString(def.Summary)
+		b.WriteString("\n  参数：")
+		b.WriteString(def.Schema.JSON())
+	}
+	return b.String()
+}
+
 // Prompt 渲染系统提示词里的工具清单：名字、风险、确认要求、用途与参数 Schema。
 // Schema 与实际校验使用同一份定义，避免“提示词里说一套、校验时做一套”。
 func (r *Registry) Prompt() string {

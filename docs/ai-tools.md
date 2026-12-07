@@ -537,6 +537,10 @@ idempotency_key = base32(sha256(
 - 步骤类型白名单：`create_post` / `update_post` / `attach_image` / `upload_media` / `set_seo` / `verify_post`；单任务最多 8 步。
 - 服务端校验后创建 `plan.run` 任务与步骤，Worker 顺序执行、逐步落状态；失败即停止并在「任务 <ID>」里显示失败步骤。
 
+### 4.24 动态工具选择
+
+提示词默认只带与用户消息相关的工具（基础工具 + 意图匹配，最多 8 个），以减少模型误选；服务端权限校验与 action 门禁不依赖该选择。可用 `TOOL_PROMPT_DYNAMIC_ENABLED=false` 回退完整清单。
+
 ## 5. 上下文与输出裁剪
 
 | 场景 | 规则 |

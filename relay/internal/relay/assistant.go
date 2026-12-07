@@ -87,7 +87,11 @@ func (p *Processor) handleNaturalLanguage(
 		userText = "（当前任务：#" + strconv.FormatInt(taskID, 10) + "）\n" + userText
 	}
 	prefs := p.userPreferences(ctx, principal.UserID)
-	systemPrompt := assistantSystemPrompt(site.Name, engine.tools.Prompt())
+	toolsPrompt := engine.tools.Prompt()
+	if p.cfg.ToolPromptDynamic {
+		toolsPrompt = engine.tools.PromptFor(userText)
+	}
+	systemPrompt := assistantSystemPrompt(site.Name, toolsPrompt)
 	if strings.TrimSpace(prefs.WritingStyle) != "" {
 		systemPrompt += "\n用户偏好写作风格：" + sanitizePromptText(prefs.WritingStyle, 200) + "（回答与草稿尽量贴近该风格）"
 	}
