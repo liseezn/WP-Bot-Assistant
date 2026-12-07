@@ -14,6 +14,8 @@
 | [功能规格](features.md) | P0/P1/Later 功能与验收要求 | 产品、开发 | 基线 |
 | [开发路线图](roadmap.md) | 分阶段推进与退出条件 | 所有人 | 基线 |
 | [产品重构路线](roadmap/PRODUCT-REFACTOR-ROADMAP.md) | 产品重构六阶段、依赖与验收证据 | 所有人 | 进行中 |
+| [产品设计](product/PRODUCT-DESIGN.md) | 定位、四类场景、交互原则与回复模板 | 产品、开发 | 基线 |
+| [用户流程](product/USER-FLOWS.md) | 首次使用、写改发管、出错与核对 | 产品、支持 | 基线 |
 
 ### 1.2 架构与安全
 
