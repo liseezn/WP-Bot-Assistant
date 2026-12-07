@@ -741,6 +741,54 @@ func TestUserContentPreferencesAPI(t *testing.T) {
 	}
 }
 
+func TestTasksAPIReturnsSteps(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	_ = loginPayload
+
+	site, err := f.store.CreateSite(context.Background(), store.CreateSiteInput{
+		URL: "https://steps-api.example.com", Name: "步骤站", RouteSecret: "abcdefghij", CredentialRef: "cred",
+	})
+	if err != nil {
+		t.Fatalf("CreateSite: %v", err)
+	}
+	created, _, err := f.store.CreateTask(context.Background(), store.CreateTaskInput{
+		SiteID: site.ID, UserID: f.userID, Action: "post.create",
+		PayloadJSON: `{}`, PayloadHash: "hash", IdempotencyKey: "idem-steps-api", MaxAttempts: 3,
+	})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if err := f.store.CreateTaskSteps(context.Background(), created.ID, []store.TaskStepInput{
+		{StepType: "generate_content"}, {StepType: "create_post"}, {StepType: "set_seo"},
+	}); err != nil {
+		t.Fatalf("CreateTaskSteps: %v", err)
+	}
+	steps, _ := f.store.ListTaskSteps(context.Background(), created.ID)
+	if err := f.store.UpdateTaskStep(context.Background(), steps[1].ID, store.TaskStepFailed, "", "WP_UPSTREAM_ERROR"); err != nil {
+		t.Fatalf("UpdateTaskStep: %v", err)
+	}
+
+	_, payload := f.request(t, http.MethodGet, "/admin/api/tasks", nil, cookie, "")
+	tasks, _ := payload["tasks"].([]any)
+	if len(tasks) != 1 {
+		t.Fatalf("tasks = %v", payload)
+	}
+	first, _ := tasks[0].(map[string]any)
+	if first["failed_step"] != "create_post" {
+		t.Fatalf("failed_step = %v", first["failed_step"])
+	}
+	stepList, _ := first["steps"].([]any)
+	if len(stepList) != 3 {
+		t.Fatalf("steps = %v", first["steps"])
+	}
+}
+
 func TestTaskCancelAPI(t *testing.T) {
 	f := newAdminFixture(t, "test-password-123")
 	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
