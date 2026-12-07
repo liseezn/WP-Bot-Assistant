@@ -40,8 +40,11 @@ func riskOf(actionType, targetStatus string) RiskLevel {
 	switch actionType {
 	case "post.list", "post.get", "comment.list", "site.list", "seo.get", "media.list":
 		return RiskL0
-	case "post.create", "media.upload":
+	case "post.create":
 		return RiskL1
+	case "media.upload":
+		// 上传会写入媒体库并可能被后续文章引用，按对外可见处理（需确认）。
+		return RiskL2
 	case "post.update", "post.attach_image", "post.set_seo":
 		if published {
 			return RiskL2

@@ -239,6 +239,15 @@ func (p *Processor) runToolCall(
 			toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID),
 			site, principal, requestID)
 	}
+	if def.Name == tool.ToolUploadMedia {
+		url := strings.TrimSpace(args.String("url"))
+		summary := fmt.Sprintf("将上传媒体到媒体库\n站点：%s\n链接：%s", siteLine(site.Name), url)
+		return p.performWriteAction(ctx, actionMediaUpload,
+			actionArgs{URL: url, Filename: args.String("filename"), AltText: args.String("alt_text"), SummaryText: summary},
+			actionCall{Action: actionMediaUpload, Tool: def.Name, Caller: "ai"},
+			toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID),
+			site, principal, requestID)
+	}
 	if def.Name == tool.ToolModerateComment {
 		actionType := ""
 		switch strings.ToLower(strings.TrimSpace(args.String("action"))) {

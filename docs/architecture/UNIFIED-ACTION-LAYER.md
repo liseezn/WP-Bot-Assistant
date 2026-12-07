@@ -1,6 +1,6 @@
 # 统一业务执行层（Unified Action Layer）
 
-**版本：1.5.0｜文档修订：2026-12-07｜状态：创建/更新/插图/SEO/发布/回收/评论审核已收敛（Relay 0.0.64），媒体上传待迁移**
+**版本：2.0.0｜文档修订：2026-12-07｜状态：阶段二完成——全部 8 类写动作已收敛到统一 Service（Relay 0.0.65）**
 
 ## 1. 目标
 
@@ -36,11 +36,11 @@
 | `post.update` | 已收敛 | 命令 `更新` 与工具 `wp_update_post` 共用 `performWriteAction`；草稿直执行、已发布走确认（保留变更字段摘要与模型前置语） |
 | `post.publish`（含定时） / `post.trash` | 已收敛 | 命令 `发布`/`定时`/`删除` 与工具 `wp_publish_post`/`wp_trash_post` 共用 `performWriteAction`；保留「已发布/已定时/在回收站」前置提示 |
 | `comment.approve/spam/trash` | 已收敛 | 命令 `批准`/`垃圾`/`删除评论` 与工具 `wp_moderate_comment` 共用 `performWriteAction`；保留「已批准/已垃圾/已回收」前置提示 |
-| `media.upload` | 待迁移 | 仍由 `handleMediaPropose` / 工具执行器实现 |
+| `media.upload` | 已收敛 | 命令 `上传 <URL>` 与工具 `wp_upload_media` 共用 `performWriteAction`（`ExecuteWithProcessor` 负责下载-上传）；风险 L2 必须确认 |
 
 `performWriteAction` 的统一流程：站点权限门禁 → 参数校验 → 读取目标 → 风险判断（L2/L3 走确认）→ 执行（带幂等键）→ 审计（保留动作专属事件，如 `post.image_attached`、`seo.updated`）→ 记录当前文章。
 
-下一步：迁移媒体上传到同一 `actionSpec`（需要下载-上传两步），完成阶段二收尾。
+阶段二已完成：命令与 AI 工具对 8 类写动作（创建/更新/发布/回收/插图/SEO/评论审核/媒体上传）走同一套校验、站点复核、风险、确认、执行与审计。下一步进入阶段三（统一回复模板、偏好字段、澄清增强）。
 
 ## 4. 测试证据
 

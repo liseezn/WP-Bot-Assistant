@@ -163,3 +163,33 @@ func TestCommentModerationPrecheckSkipsConfirmation(t *testing.T) {
 		t.Fatalf("reply = %q", replyPlainText(reply))
 	}
 }
+
+func TestMediaUploadBothEntriesShareActionService(t *testing.T) {
+	// 命令：上传前必须确认，摘要含文件名/类型/大小。
+	commandFixture := newFixture(t)
+	commandFixture.processor.fetchMedia = func(_ context.Context, raw string) ([]byte, string, string, error) {
+		return []byte("data"), "cover.png", "image/png", nil
+	}
+	reply := commandFixture.processor.Handle(context.Background(), commandFixture.inbound("m-cmd", "上传 https://cdn.example.com/cover.png"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("command reply = %+v", reply)
+	}
+	text := replyPlainText(reply)
+	if pendingConfirmations(t, commandFixture) != 1 || !strings.Contains(text, "cover.png") || !strings.Contains(text, "image/png") {
+		t.Fatalf("command reply = %q pending=%d", text, pendingConfirmations(t, commandFixture))
+	}
+
+	// 工具：同样只创建确认。
+	toolFixture, provider := newAIFixture(t, nil)
+	toolFixture.processor.fetchMedia = func(_ context.Context, raw string) ([]byte, string, string, error) {
+		return []byte("data"), "cover.png", "image/png", nil
+	}
+	provider.Responses = []string{`{"reply":"好。","tool_call":{"name":"wp_upload_media","arguments":{"url":"https://cdn.example.com/cover.png"}}}`}
+	toolReply := toolFixture.processor.Handle(context.Background(), toolFixture.inbound("m-tool", "上传封面"))
+	if toolReply.ErrorCode != "" {
+		t.Fatalf("tool reply = %+v", toolReply)
+	}
+	if pendingConfirmations(t, toolFixture) != 1 {
+		t.Fatalf("tool pending = %d, want 1", pendingConfirmations(t, toolFixture))
+	}
+}

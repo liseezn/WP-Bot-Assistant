@@ -222,60 +222,25 @@ func (p *Processor) handleMediaPropose(
 	principal store.Principal,
 	requestID string,
 ) Reply {
-	if code := p.guardAction(ctx, actionCall{Action: actionMediaUpload, Caller: "command"}, principal, site, requestID); code != "" {
-		return p.fail(requestID, code, friendlyError(code))
-	}
-
 	if strings.TrimSpace(cmd.mediaURL) == "" {
 		return p.fail(requestID, "INPUT_MISSING_FIELD", "请提供图片地址：上传媒体 <URL>")
 	}
+	// 先下载校验并生成摘要（实际执行在确认后由任务执行器完成）。
 	data, filename, mime, err := p.fetchMedia(ctx, cmd.mediaURL)
 	if err != nil {
 		p.logger.Warn("media fetch failed", "event", "media.fetch_failed",
 			"request_id", requestID, "error", err.Error())
 		return p.fail(requestID, "SITE_UNREACHABLE", "下载图片失败："+err.Error())
 	}
-
-	action := actionMediaUpload
-	payloadJSON := fmt.Sprintf(`{"url":%q}`, cmd.mediaURL)
-	payloadHash, err := confirm.HashPayload(action, targetTypeMedia, cmd.mediaURL, payloadJSON)
-	if err != nil {
-		return p.internalError(requestID, "hash payload", err)
-	}
-	idempotencyKey := confirm.TaskIdempotencyKey(principal.ID, site.ID, action, payloadHash)
 	summary := fmt.Sprintf(
 		"将上传图片到媒体库\n站点：%s\n文件名：%s\n类型：%s\n大小：%d 字节",
 		siteLine(site.Name), filename, mime, len(data))
 
-	confirmation, err := p.confirmer.Propose(ctx, confirm.Proposal{
-		PrincipalID:    principal.ID,
-		RelayUserID:    principal.UserID,
-		SiteID:         site.ID,
-		ActionType:     action,
-		TargetType:     targetTypeMedia,
-		TargetID:       cmd.mediaURL,
-		PayloadJSON:    payloadJSON,
-		Summary:        summary,
-		IdempotencyKey: idempotencyKey,
-	})
-	if err != nil {
-		return p.internalError(requestID, "propose confirmation", err)
-	}
-	if reply, ok := p.tryAutoConfirm(ctx, confirmation, site, principal, requestID); ok {
-		return reply
-	}
-
-	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.created", &[]string{targetTypeMedia}[0], &cmd.mediaURL,
-		fmt.Sprintf(`{"action":%q,"confirmation_id":%d}`, action, confirmation.ID))
-
-	ttl := int(p.confirmer.TTLValue() / time.Second)
-	if ttl <= 0 {
-		ttl = int(confirm.DefaultTTL / time.Second)
-	}
-	return Reply{
-		RequestID: requestID,
-		Segments:  splitSegments(confirmationProposalText(summary, confirmation.ConfirmationCode, ttl)),
-	}
+	// 统一动作层：与 AI 工具 wp_upload_media 共用同一套确认与执行。
+	return p.performWriteAction(ctx, actionMediaUpload,
+		actionArgs{URL: cmd.mediaURL, Filename: filename, SummaryText: summary},
+		actionCall{Action: actionMediaUpload, Caller: "command"},
+		"media-"+requestID, site, principal, requestID)
 }
 
 // commentIntent 生成评论动作、参数体与前置检查提示。

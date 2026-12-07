@@ -50,6 +50,14 @@ type actionArgs struct {
 	// PreloadedPost 允许调用方复用已读取的文章，避免重复 GET。
 	PreloadedPost *wpclient.Post
 
+	// TargetID 允许动作显式指定目标标识（如媒体 URL）。
+	TargetID string
+
+	// 媒体参数。
+	Filename    string
+	AltText     string
+	SummaryText string
+
 	// 评论参数。
 	CommentID     int64
 	CommentAction string
@@ -78,6 +86,8 @@ type actionSpec struct {
 	Summary func(site store.Site, target actionTarget, args actionArgs) string
 	// Execute 直接执行（目标未公开时），返回更新后的文章与用户可见结果。
 	Execute func(ctx context.Context, client WPClient, site store.Site, target actionTarget, args actionArgs, idempotencyKey string) (wpclient.Post, string, error)
+	// ExecuteWithProcessor 用于需要 Processor 能力（如下载媒体）的动作。
+	ExecuteWithProcessor func(p *Processor, ctx context.Context, client WPClient, site store.Site, args actionArgs, idempotencyKey string) (wpclient.Post, string, error)
 }
 
 // writeActionSpecs 是命令与 AI 工具共用的动作实现表。
@@ -160,6 +170,42 @@ var writeActionSpecs = map[string]actionSpec{
 			return wpclient.Post{PostSummary: wpclient.PostSummary{ID: seo.ID, Title: seo.Title, Status: "seo"}},
 				fmt.Sprintf("SEO 已写入（ID %d）\n标题：%s\n描述：%s\n关键词：%s",
 					seo.ID, truncateRunes(seo.Title, 80), truncateRunes(seo.Description, 120), truncateRunes(seo.FocusKeyword, 40)), nil
+		},
+	},
+	actionMediaUpload: {
+		AuditEvent: func(actionArgs) string { return "media.uploaded" },
+		Validate: func(args actionArgs) string {
+			if strings.TrimSpace(args.URL) == "" {
+				return "INPUT_MISSING_FIELD"
+			}
+			return ""
+		},
+		Payload: func(_ actionTarget, args actionArgs) string {
+			return fmt.Sprintf(`{"url":%s,"filename":%s,"alt_text":%s}`,
+				jsonString(args.URL), jsonString(args.Filename), jsonString(args.AltText))
+		},
+		Summary: func(site store.Site, _ actionTarget, args actionArgs) string {
+			if strings.TrimSpace(args.SummaryText) != "" {
+				return args.SummaryText
+			}
+			return fmt.Sprintf("将上传媒体到媒体库\n站点：%s\n链接：%s", siteLine(site.Name), args.URL)
+		},
+		ExecuteWithProcessor: func(p *Processor, ctx context.Context, client WPClient, site store.Site, args actionArgs, idem string) (wpclient.Post, string, error) {
+			data, filename, mime, err := p.fetchMedia(ctx, args.URL)
+			if err != nil {
+				return wpclient.Post{}, "", err
+			}
+			if args.Filename != "" {
+				filename = args.Filename
+			}
+			media, err := client.UploadMedia(ctx, wpclient.UploadMediaParams{
+				Filename: filename, MimeType: mime, DataBase64: string(data),
+			}, idem)
+			if err != nil {
+				return wpclient.Post{}, "", err
+			}
+			return wpclient.Post{PostSummary: wpclient.PostSummary{ID: media.ID, Status: "media", Title: filename}},
+				fmt.Sprintf("媒体已上传（ID %d）：\n%s", media.ID, media.URL), nil
 		},
 	},
 	actionCommentApprove: commentModerationSpec("approve", "批准", "该评论已经处于批准状态，无需重复操作。"),
@@ -434,11 +480,25 @@ func (p *Processor) performWriteAction(
 	}
 	if riskOf(actionType, post.Status).RequiresConfirmation() {
 		targetType := targetTypePost
-		if strings.HasPrefix(actionType, "comment.") {
+		switch {
+		case strings.HasPrefix(actionType, "comment."):
 			targetType = targetTypeComment
+		case actionType == actionMediaUpload:
+			targetType = targetTypeMedia
 		}
-		reply := p.proposeAction(ctx, actionType, targetType, strconv.FormatInt(post.ID, 10),
-			spec.Payload(target, args), spec.Summary(site, target, args), site, principal, requestID)
+		summary := spec.Summary(site, target, args)
+		if strings.TrimSpace(args.SummaryText) != "" {
+			summary = args.SummaryText
+		}
+		targetID := strconv.FormatInt(post.ID, 10)
+		if actionType == actionMediaUpload {
+			targetID = args.URL
+			if targetID == "" {
+				targetID = args.TargetID
+			}
+		}
+		reply := p.proposeAction(ctx, actionType, targetType, targetID,
+			spec.Payload(target, args), summary, site, principal, requestID)
 		if args.ReplyPrefix != "" && len(reply.Segments) > 0 {
 			reply.Segments = splitSegments(assistantReplyText(args.ReplyPrefix, replyPlainText(reply)))
 		}
@@ -447,7 +507,15 @@ func (p *Processor) performWriteAction(
 
 	writeCtx, cancelWrite := context.WithTimeout(ctx, 3*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
 	defer cancelWrite()
-	updated, body, err := spec.Execute(writeCtx, client, site, target, args, idempotencyKey)
+	var (
+		updated wpclient.Post
+		body    string
+	)
+	if spec.ExecuteWithProcessor != nil {
+		updated, body, err = spec.ExecuteWithProcessor(p, writeCtx, client, site, args, idempotencyKey)
+	} else {
+		updated, body, err = spec.Execute(writeCtx, client, site, target, args, idempotencyKey)
+	}
 	if err != nil {
 		code := errorCodeOf(err, "SITE_UNREACHABLE")
 		p.logger.Warn("action execution failed", "event", "wp.request_failed",
