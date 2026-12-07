@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.81 — 2026-12-07
+
+### Fixed — 可观测性文档与代码对齐
+
+- 补齐未登记事件：`plan.created`、`task.cancelled`、`task.reconciled`、`tool.proposed`、`tool.denied`、`tool.executed`、`tool.failed`、`action.executed`、`user.content_preferences_changed`。
+- 新增守卫测试 `TestAuditEventsDocumented`：代码中的审计事件必须在 `docs/observability.md` 登记，防止再次漂移。
+- 测试：Go 466（+1）。
+
+
+
 ## 0.0.80 — 2026-12-07
 
 ### Added — 计划语义校验与澄清（重构阶段四收尾）
