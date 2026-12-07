@@ -2,10 +2,12 @@ package relay
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
+	"github.com/liseezn/wp-bot-assistant/relay/internal/wpclient"
 )
 
 func TestContextServiceIsolationPerSite(t *testing.T) {
@@ -79,6 +81,61 @@ func TestCurrentPostInjectedIntoPrompt(t *testing.T) {
 	}
 	last := calls[len(calls)-1]
 	if !strings.Contains(last.User, "当前文章：#77") {
+		t.Fatalf("prompt = %q", last.User)
+	}
+}
+
+func TestConfirmSetsCurrentTask(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.fake.post = wpclient.Post{PostSummary: wpclient.PostSummary{ID: 42, Status: "draft", Title: "草稿"}}
+
+	proposal := f.processor.Handle(ctx, f.inbound("t-c1", "发布 42"))
+	if proposal.ErrorCode != "" {
+		t.Fatalf("proposal = %+v", proposal)
+	}
+	code := extractConfirmationCode(t, replyPlainText(proposal))
+	confirmed := f.processor.Handle(ctx, f.inbound("t-c2", "确认 "+code))
+	if confirmed.ErrorCode != "" {
+		t.Fatalf("confirm = %+v", confirmed)
+	}
+	taskID := f.processor.contexts.CurrentTask(ctx, f.principal.ID, f.site.ID)
+	if taskID <= 0 {
+		t.Fatalf("current task = %d, want >0", taskID)
+	}
+	reply := f.processor.Handle(ctx, f.inbound("t-c3", "任务"))
+	if !strings.Contains(replyPlainText(reply), "#"+strconv.FormatInt(taskID, 10)) {
+		t.Fatalf("任务 reply = %q", replyPlainText(reply))
+	}
+}
+
+func TestNewChatClearsCurrentTask(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.processor.contexts.SetCurrentTask(ctx, f.principal.ID, f.site.ID, 99)
+	if got := f.processor.contexts.CurrentTask(ctx, f.principal.ID, f.site.ID); got != 99 {
+		t.Fatalf("current task = %d", got)
+	}
+	if reply := f.processor.Handle(ctx, f.inbound("t-n1", "新对话")); reply.ErrorCode != "" {
+		t.Fatalf("new chat = %+v", reply)
+	}
+	if got := f.processor.contexts.CurrentTask(ctx, f.principal.ID, f.site.ID); got != 0 {
+		t.Fatalf("current task after new chat = %d", got)
+	}
+}
+
+func TestCurrentTaskInjectedIntoPrompt(t *testing.T) {
+	f, provider := newAIFixture(t, nil)
+	ctx := context.Background()
+	f.processor.contexts.SetCurrentTask(ctx, f.principal.ID, f.site.ID, 55)
+	provider.Responses = []string{`{"reply":"好的"}`}
+	reply := f.processor.Handle(ctx, f.inbound("t-p1", "刚才那个任务好了吗"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	calls := provider.Calls()
+	last := calls[len(calls)-1]
+	if !strings.Contains(last.User, "当前任务：#55") {
 		t.Fatalf("prompt = %q", last.User)
 	}
 }

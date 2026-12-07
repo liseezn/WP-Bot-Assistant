@@ -57,6 +57,7 @@ func (p *Processor) tryAutoConfirm(
 		return Reply{}, false
 	}
 
+	p.contexts.SetCurrentTask(ctx, principal.ID, site.ID, task.ID)
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.auto_confirmed",
 		&confirmation.TargetType, &confirmation.TargetID,
 		fmt.Sprintf(`{"action":%q,"confirmation_id":%d,"task_id":%d}`,

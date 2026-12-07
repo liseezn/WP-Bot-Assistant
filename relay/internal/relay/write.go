@@ -421,6 +421,7 @@ func (p *Processor) handleConfirm(
 		return p.fail(requestID, code, friendlyError(code))
 	}
 
+	p.contexts.SetCurrentTask(ctx, principal.ID, site.ID, task.ID)
 	p.auditSuccess(ctx, &principal.UserID, &site.ID, requestID, "confirmation.consumed",
 		&confirmation.TargetType, &confirmation.TargetID,
 		fmt.Sprintf(`{"action":%q,"confirmation_id":%d,"task_id":%d}`,
