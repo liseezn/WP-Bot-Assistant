@@ -705,6 +705,42 @@ func TestUsersPrincipalsTaskRetryAPI(t *testing.T) {
 	}
 }
 
+func TestUserContentPreferencesAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	csrf, _ := loginPayload["csrf"].(string)
+
+	path := "/admin/api/users/" + strconv.FormatInt(f.userID, 10)
+	response, payload := f.request(t, http.MethodPatch, path, map[string]any{
+		"default_post_status": "pending",
+		"default_language":    "zh-CN",
+		"writing_style":       "简洁",
+	}, cookie, csrf)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("patch = %d payload=%v", response.StatusCode, payload)
+	}
+	if payload["default_post_status"] != "pending" || payload["writing_style"] != "简洁" {
+		t.Fatalf("payload = %v", payload)
+	}
+
+	response, _ = f.request(t, http.MethodPatch, path, map[string]any{"default_post_status": "publish"}, cookie, csrf)
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid status = %d, want 400", response.StatusCode)
+	}
+
+	_, list := f.request(t, http.MethodGet, "/admin/api/users", nil, cookie, "")
+	users, _ := list["users"].([]any)
+	first, _ := users[0].(map[string]any)
+	if first["default_post_status"] != "pending" {
+		t.Fatalf("users payload = %v", first)
+	}
+}
+
 func TestTaskReconcileAPI(t *testing.T) {
 	f := newAdminFixture(t, "test-password-123")
 	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",

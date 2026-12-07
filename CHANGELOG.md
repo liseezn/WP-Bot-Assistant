@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.66 — 2026-12-07
+
+### Added — 用户内容偏好（重构阶段三 · PR-5 续）
+
+- 迁移 `0011`：`user_preferences` 增加 `default_post_status`（draft/pending）、`default_language`、`writing_style`。
+- 创建草稿时应用默认文章状态（只允许 draft/pending，避免绕过发布确认）；写作风格与语言注入 AI 提示。
+- 管理台 API：`PATCH /admin/api/users/{id}` 支持上述字段（校验状态、截断长度、审计 `user.content_preferences_changed`）；用户列表返回偏好字段。
+- 测试：Go 446（+4：存储往返、默认状态生效、提示注入、管理台 API）。
+
+
+
 ## 0.0.65 — 2026-12-07
 
 ### Added — 媒体上传收敛，阶段二完成（8/8）

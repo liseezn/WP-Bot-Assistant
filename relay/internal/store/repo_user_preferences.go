@@ -80,3 +80,60 @@ func (s *Store) SetUserAutoConfirm(ctx context.Context, userID int64, enabled bo
 	}
 	return nil
 }
+
+// UserPreferences 是用户的长期内容偏好（与当前任务/会话上下文区分）。
+type UserPreferences struct {
+	DefaultSiteID     int64
+	AutoConfirm       bool
+	DefaultPostStatus string
+	DefaultLanguage   string
+	WritingStyle      string
+}
+
+// GetUserPreferences 返回用户偏好；未设置时返回默认值（draft / zh-CN / 空风格）。
+func (s *Store) GetUserPreferences(ctx context.Context, userID int64) (UserPreferences, error) {
+	prefs := UserPreferences{DefaultPostStatus: "draft", DefaultLanguage: "zh-CN"}
+	var autoConfirm int
+	var defaultSite sql.NullInt64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT default_site_id, auto_confirm, default_post_status, default_language, writing_style
+		   FROM user_preferences WHERE user_id = ?`, userID).
+		Scan(&defaultSite, &autoConfirm, &prefs.DefaultPostStatus, &prefs.DefaultLanguage, &prefs.WritingStyle)
+	if errors.Is(err, sql.ErrNoRows) {
+		return prefs, nil
+	}
+	if err != nil {
+		return UserPreferences{}, fmt.Errorf("store: get user preferences: %w", err)
+	}
+	if defaultSite.Valid {
+		prefs.DefaultSiteID = defaultSite.Int64
+	}
+	prefs.AutoConfirm = autoConfirm != 0
+	if prefs.DefaultPostStatus == "" {
+		prefs.DefaultPostStatus = "draft"
+	}
+	if prefs.DefaultLanguage == "" {
+		prefs.DefaultLanguage = "zh-CN"
+	}
+	return prefs, nil
+}
+
+// SetUserContentPreferences 保存默认文章状态、语言与写作风格（UPSERT，保留其它偏好）。
+func (s *Store) SetUserContentPreferences(ctx context.Context, userID int64, status, language, style string) error {
+	if userID <= 0 {
+		return errors.New("store: content preferences require user")
+	}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO user_preferences (user_id, default_post_status, default_language, writing_style, updated_at)
+		 VALUES (?, ?, ?, ?, ?)
+		 ON CONFLICT (user_id) DO UPDATE SET
+		     default_post_status = excluded.default_post_status,
+		     default_language    = excluded.default_language,
+		     writing_style       = excluded.writing_style,
+		     updated_at          = excluded.updated_at`,
+		userID, status, language, style, nowTimestamp())
+	if err != nil {
+		return fmt.Errorf("store: set content preferences: %w", err)
+	}
+	return nil
+}

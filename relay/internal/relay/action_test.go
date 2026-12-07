@@ -193,3 +193,35 @@ func TestMediaUploadBothEntriesShareActionService(t *testing.T) {
 		t.Fatalf("tool pending = %d, want 1", pendingConfirmations(t, toolFixture))
 	}
 }
+
+func TestCreateUsesDefaultPostStatusPreference(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if err := f.store.SetUserContentPreferences(ctx, f.user.ID, "pending", "zh-CN", ""); err != nil {
+		t.Fatalf("SetUserContentPreferences: %v", err)
+	}
+	reply := f.processor.Handle(ctx, f.inbound("pref-1", "新建 偏好测试|正文"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if f.fake.lastCreateReq.Status != "pending" {
+		t.Fatalf("create status = %q, want pending", f.fake.lastCreateReq.Status)
+	}
+}
+
+func TestWritingStyleInjectedIntoPrompt(t *testing.T) {
+	f, provider := newAIFixture(t, nil)
+	ctx := context.Background()
+	if err := f.store.SetUserContentPreferences(ctx, f.user.ID, "draft", "zh-CN", "简洁、口语化"); err != nil {
+		t.Fatalf("SetUserContentPreferences: %v", err)
+	}
+	provider.Responses = []string{`{"reply":"好"}`}
+	if reply := f.processor.Handle(ctx, f.inbound("style-1", "你好")); reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	calls := provider.Calls()
+	last := calls[len(calls)-1]
+	if !strings.Contains(last.System, "简洁、口语化") {
+		t.Fatalf("system prompt missing writing style: %q", last.System)
+	}
+}

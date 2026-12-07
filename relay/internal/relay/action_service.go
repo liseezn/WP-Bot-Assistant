@@ -32,6 +32,7 @@ type actionArgs struct {
 
 	// 创建类参数（post.create，含说说）。
 	Type          string
+	Status        string
 	Title         string
 	Content       string
 	Excerpt       string
@@ -346,6 +347,13 @@ var writeActionSpecs = map[string]actionSpec{
 			return "post.created"
 		},
 		Validate: func(args actionArgs) string {
+			status := args.Status
+			if status == "" {
+				status = "draft"
+			}
+			if status != "draft" && status != "pending" {
+				return "INPUT_OUT_OF_RANGE"
+			}
 			if args.Type == "shuoshuo" {
 				if strings.TrimSpace(args.Content) == "" && strings.TrimSpace(args.Image) == "" {
 					return "INPUT_MISSING_FIELD"
@@ -365,13 +373,17 @@ var writeActionSpecs = map[string]actionSpec{
 			return fmt.Sprintf("将创建草稿\n站点：%s\n标题：%s", siteLine(site.Name), truncateRunes(args.Title, 60))
 		},
 		Execute: func(ctx context.Context, client WPClient, site store.Site, _ actionTarget, args actionArgs, idem string) (wpclient.Post, string, error) {
+			status := args.Status
+			if status == "" {
+				status = "draft"
+			}
 			request := wpclient.CreatePostRequest{
 				Type:          args.Type,
 				Title:         args.Title,
 				Content:       args.Content,
 				Excerpt:       args.Excerpt,
 				Slug:          args.Slug,
-				Status:        "draft",
+				Status:        status,
 				ContentFormat: args.ContentFormat,
 				Categories:    args.Categories,
 				Tags:          args.Tags,
@@ -420,6 +432,11 @@ func (p *Processor) performWriteAction(
 	}
 	if code := p.guardAction(ctx, call, principal, site, requestID); code != "" {
 		return p.fail(requestID, code, friendlyError(code))
+	}
+	if actionType == actionPostCreate && strings.TrimSpace(args.Status) == "" {
+		if prefs := p.userPreferences(ctx, principal.UserID); prefs.DefaultPostStatus != "" {
+			args.Status = prefs.DefaultPostStatus
+		}
 	}
 	if code := spec.Validate(args); code != "" {
 		return p.fail(requestID, code, "参数不完整，请检查后重试。")
@@ -620,4 +637,13 @@ func commentModerationSpec(action, targetAction, alreadyText string) actionSpec 
 				result.ID, targetAction, commentStatusLabel(result.Status)), nil
 		},
 	}
+}
+
+// userPreferences 读取用户长期偏好；失败时返回默认值（不阻断主流程）。
+func (p *Processor) userPreferences(ctx context.Context, userID int64) store.UserPreferences {
+	prefs, err := p.store.GetUserPreferences(ctx, userID)
+	if err != nil {
+		return store.UserPreferences{DefaultPostStatus: "draft", DefaultLanguage: "zh-CN"}
+	}
+	return prefs
 }

@@ -85,8 +85,16 @@ func (p *Processor) handleNaturalLanguage(
 	if taskID := p.contexts.CurrentTask(ctx, principal.ID, site.ID); taskID > 0 {
 		userText = "（当前任务：#" + strconv.FormatInt(taskID, 10) + "）\n" + userText
 	}
+	prefs := p.userPreferences(ctx, principal.UserID)
+	systemPrompt := assistantSystemPrompt(site.Name, engine.tools.Prompt())
+	if strings.TrimSpace(prefs.WritingStyle) != "" {
+		systemPrompt += "\n用户偏好写作风格：" + sanitizePromptText(prefs.WritingStyle, 200) + "（回答与草稿尽量贴近该风格）"
+	}
+	if lang := strings.TrimSpace(prefs.DefaultLanguage); lang != "" && lang != "zh-CN" {
+		systemPrompt += "\n用户默认语言：" + sanitizePromptText(lang, 20)
+	}
 	response, err := engine.provider.Complete(callCtx, ai.Request{
-		System:          assistantSystemPrompt(site.Name, engine.tools.Prompt()),
+		System:          systemPrompt,
 		User:            userText,
 		History:         history,
 		MaxOutputTokens: p.rt().AIMaxOutputTokens,
