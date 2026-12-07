@@ -236,6 +236,26 @@ func (p *Processor) runToolCall(
 			toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID),
 			site, principal, requestID)
 	}
+	if def.Name == tool.ToolPublishPost || def.Name == tool.ToolTrashPost {
+		publishArgs := actionArgs{PostID: args.Int("post_id")}
+		if def.Name == tool.ToolPublishPost {
+			scheduleRaw := strings.TrimSpace(args.String("schedule_gmt"))
+			if scheduleRaw == "" {
+				publishArgs.TargetAction = "发布"
+			} else {
+				parsed, parseErr := time.Parse(time.RFC3339, scheduleRaw)
+				if parseErr != nil || !parsed.After(p.now().Add(60*time.Second)) {
+					return p.fail(requestID, "INPUT_OUT_OF_RANGE", friendlyError("INPUT_OUT_OF_RANGE"))
+				}
+				publishArgs.ScheduleGMT = parsed.UTC().Format("2006-01-02T15:04:05Z")
+				publishArgs.TargetAction = "定时发布（" + displayTime(publishArgs.ScheduleGMT) + "）"
+			}
+		}
+		return p.performWriteAction(ctx, actionNameForTool(def.Name), publishArgs,
+			actionCall{Action: actionNameForTool(def.Name), Tool: def.Name, Caller: "ai"},
+			toolIdempotencyKey(principal.ID, site.ID, def.Name, argsHash, in.ExternalMessageID),
+			site, principal, requestID)
+	}
 	if def.Name == tool.ToolAttachImage || def.Name == tool.ToolSetSEO {
 		actionType := actionNameForTool(def.Name)
 		return p.performWriteAction(ctx, actionType, actionArgsFromTool(def.Name, args),
@@ -649,34 +669,6 @@ func (p *Processor) buildWriteProposal(
 	site store.Site,
 ) (writeProposal, string) {
 	switch def.Name {
-	case tool.ToolPublishPost:
-		postID := args.Int("post_id")
-		post, err := client.GetPost(ctx, postID)
-		if err != nil {
-			return writeProposal{}, errorCodeOf(err, "SITE_UNREACHABLE")
-		}
-		return p.publishToolProposal(post, args.String("schedule_gmt"), site.Name)
-
-	case tool.ToolTrashPost:
-		postID := args.Int("post_id")
-		post, err := client.GetPost(ctx, postID)
-		if err != nil {
-			return writeProposal{}, errorCodeOf(err, "SITE_UNREACHABLE")
-		}
-		proposal := writeProposal{
-			action:      actionPostTrash,
-			targetType:  targetTypePost,
-			targetID:    strconv.FormatInt(post.ID, 10),
-			payloadJSON: fmt.Sprintf(`{"post_id":%d}`, post.ID),
-			summary: fmt.Sprintf(
-				"将要移入回收站（可恢复）\n站点：%s\n文章：%s（ID %d，当前状态：%s）",
-				siteLine(site.Name), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status)),
-		}
-		if post.Status == "trash" {
-			proposal.precheck = "该文章已在回收站，无需再次删除。"
-		}
-		return proposal, ""
-
 	case tool.ToolModerateComment:
 		commentID := args.Int("comment_id")
 		action := args.String("action")
@@ -687,51 +679,4 @@ func (p *Processor) buildWriteProposal(
 		return commentToolProposal(comment, action, site), ""
 	}
 	return writeProposal{}, "PERM_TOOL_NOT_ALLOWED"
-}
-
-// publishToolProposal 处理立即发布与定时发布两种意图。
-func (p *Processor) publishToolProposal(post wpclient.Post, scheduleRaw, siteName string) (writeProposal, string) {
-	schedule := strings.TrimSpace(scheduleRaw)
-	proposal := writeProposal{
-		action:     actionPostPublish,
-		targetType: targetTypePost,
-		targetID:   strconv.FormatInt(post.ID, 10),
-	}
-	scheduled := ""
-	if schedule != "" {
-		parsed, err := time.Parse(time.RFC3339, schedule)
-		if err != nil {
-			return writeProposal{}, "INPUT_OUT_OF_RANGE"
-		}
-		if !parsed.After(p.now().Add(60 * time.Second)) {
-			return writeProposal{}, "INPUT_OUT_OF_RANGE"
-		}
-		scheduled = parsed.UTC().Format("2006-01-02T15:04:05Z")
-		proposal.payloadJSON = fmt.Sprintf(
-			`{"post_id":%d,"status":"future","date_gmt":%q}`, post.ID, scheduled)
-	} else {
-		proposal.payloadJSON = fmt.Sprintf(`{"post_id":%d,"status":"publish"}`, post.ID)
-	}
-
-	targetAction := "发布"
-	if scheduled != "" {
-		targetAction = "定时发布（" + displayTime(scheduled) + "）"
-	}
-	proposal.summary = fmt.Sprintf(
-		"将要%s\n站点：%s\n文章：%s（ID %d，当前状态：%s）",
-		targetAction, siteLine(siteName), truncateRunes(post.Title, 80), post.ID, statusLabel(post.Status))
-
-	switch post.Status {
-	case "trash":
-		proposal.precheck = "文章在回收站中，不能直接发布；请先恢复文章。"
-	case "publish":
-		if scheduled == "" {
-			proposal.precheck = "该文章已经是发布状态，无需再次发布。"
-		}
-	case "future":
-		if scheduled == "" {
-			proposal.precheck = "该文章已设置定时发布，如需改期请先取消定时。"
-		}
-	}
-	return proposal, ""
 }
