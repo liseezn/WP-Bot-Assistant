@@ -61,10 +61,75 @@ func validatePlan(plan *assistantPlan) error {
 	return nil
 }
 
+// planRequiredFields 描述每类步骤必须提供的字段（缺失时先问用户，不落任务）。
+var planRequiredFields = map[string][]string{
+	"create_post":  {"title", "content"},
+	"update_post":  {"post_id"},
+	"attach_image": {"post_id"},
+	"upload_media": {"url"},
+	"set_seo":      {"post_id"},
+	"verify_post":  {"post_id"},
+}
+
+// planMissingField 返回第一个缺失的必要字段与步骤号（都齐全返回空串）。
+func planMissingField(plan *assistantPlan) (int, string) {
+	for index, step := range plan.Steps {
+		var input map[string]any
+		if err := json.Unmarshal(step.Input, &input); err != nil {
+			return index + 1, "参数格式"
+		}
+		for _, field := range planRequiredFields[step.Type] {
+			value, ok := input[field]
+			if !ok {
+				return index + 1, field
+			}
+			if text, isString := value.(string); isString && strings.TrimSpace(text) == "" {
+				return index + 1, field
+			}
+			if number, isNumber := value.(float64); isNumber && number <= 0 {
+				return index + 1, field
+			}
+		}
+		if step.Type == "attach_image" {
+			_, hasMedia := input["media_id"]
+			_, hasURL := input["url"]
+			if !hasMedia && !hasURL {
+				return index + 1, "media_id 或 url"
+			}
+		}
+	}
+	return 0, ""
+}
+
+// fieldLabel 把字段名转成用户能看懂的中文提示。
+func planFieldLabel(field string) string {
+	switch field {
+	case "title":
+		return "标题"
+	case "content":
+		return "正文"
+	case "post_id":
+		return "文章 ID"
+	case "url":
+		return "图片地址"
+	case "media_id", "media_id 或 url":
+		return "图片（媒体 ID 或地址）"
+	case "seo_title":
+		return "SEO 标题"
+	default:
+		return field
+	}
+}
+
 // handlePlan 把通过校验的计划落成任务 + 步骤，并提示用户「任务 <ID>」查看进度。
 func (p *Processor) handlePlan(ctx context.Context, plan *assistantPlan, site store.Site, principal store.Principal, requestID string) Reply {
 	if err := validatePlan(plan); err != nil {
 		return p.fail(requestID, "INPUT_OUT_OF_RANGE", "这个多步骤计划无法执行："+err.Error())
+	}
+	// 语义校验：缺关键参数时先问用户，不创建半成品任务。
+	if stepNo, field := planMissingField(plan); field != "" {
+		return Reply{RequestID: requestID, Segments: splitSegments(fmt.Sprintf(
+			"第 %d 步还缺「%s」。\n请补充后我再开始，例如：\n· 新建 标题|正文", stepNo, planFieldLabel(field)))}
 	}
 	payloadJSON, err := json.Marshal(plan)
 	if err != nil {

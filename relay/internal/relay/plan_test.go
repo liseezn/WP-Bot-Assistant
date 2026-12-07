@@ -127,3 +127,31 @@ func TestExecutorMarksFailedPlanStep(t *testing.T) {
 		t.Fatalf("step = %+v", steps[0])
 	}
 }
+
+func TestPlanMissingFieldAsksBeforeCreatingTask(t *testing.T) {
+	f, provider := newAIFixture(t, nil)
+	provider.Responses = []string{`{"reply":"我分两步","plan":{"steps":[` +
+		`{"type":"create_post","input":{"content":"只有正文"}},` +
+		`{"type":"set_seo","input":{"post_id":1}}]}}`}
+	reply := f.processor.Handle(context.Background(), f.inbound("plan-miss", "帮我建文章并设置 SEO"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	text := replyPlainText(reply)
+	if !strings.Contains(text, "第 1 步还缺「标题」") {
+		t.Fatalf("reply = %q", text)
+	}
+	tasks, err := f.store.ListTasks(context.Background(), store.TaskFilter{SiteID: f.site.ID, Limit: 5})
+	if err != nil || len(tasks) != 0 {
+		t.Fatalf("tasks = %+v err=%v, want none", tasks, err)
+	}
+}
+
+func TestPlanMissingFieldForImage(t *testing.T) {
+	plan := &assistantPlan{Steps: []assistantPlanStep{
+		{Type: "attach_image", Input: json.RawMessage(`{"post_id":1}`)},
+	}}
+	if _, field := planMissingField(plan); field != "media_id 或 url" {
+		t.Fatalf("field = %q", field)
+	}
+}
