@@ -1,6 +1,6 @@
 # Task Orchestrator（多步骤任务编排）
 
-**版本：2.0.0｜文档修订：2026-12-07｜状态：计划落库 + 顺序执行 + 步骤状态可见（Relay 0.0.72），多轮等待类步骤待扩展**
+**版本：2.1.0｜文档修订：2026-12-07｜状态：计划校验（结构 + 语义）+ 落库 + 顺序执行 + 进度可见（Relay 0.0.80）**
 
 ## 1. 目标
 
@@ -42,7 +42,8 @@ Task #12（post.create.multi）
 - 已实现：迁移 0012、`task_steps` 仓储（批量创建、列出、更新状态）与单测；`取消任务 [ID]` 命令与 `POST /admin/api/tasks/{id}/cancel`；`任务 <ID>` 与 `get_task_status` 展示步骤进度（步骤类型/状态/错误码）。
 - 已实现（0.0.72）：模型输出 `plan`（步骤类型白名单：create_post/update_post/attach_image/upload_media/set_seo/verify_post，≤8 步）→ 服务端校验后落 `tasks(action=plan.run)` + `task_steps`；Worker 顺序执行，逐步标记 running/succeeded/failed，失败即停止并记录失败步骤；`succeeded/skipped` 在重试时跳过。
 - 已实现（0.0.70/0.0.71）：管理台任务 API 返回 `steps` / `failed_step`；任务页新增「步骤」列（失败步骤或已完成数，悬停看全部步骤状态）。
-- 待实现：需要模型生成正文的步骤（当前由模型在 plan 中直接给出内容参数）、`awaiting_input` 多轮澄清、跨任务依赖。
+- 已实现（0.0.80）：语义校验——缺关键参数（标题/正文/文章 ID/图片地址/媒体 ID）时**先问用户**，不落半成品任务。
+- 待实现：需要模型生成正文的步骤（当前由模型在 plan 中直接给出内容参数）、跨任务依赖。
 - 待实现：计划生成与校验（模型 plan → 白名单）、Worker 按步骤续跑、管理台任务页步骤界面。
 
 ## 5. 测试证据
