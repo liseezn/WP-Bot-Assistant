@@ -202,8 +202,15 @@ func parseCommand(text string) command {
 			return command{kind: cmdNewChat}
 		}
 	}
+	if lower == "发布" || lower == "publish" {
+		// 不带 ID：执行时回退到「当前文章」，或反问要发布哪一篇。
+		return command{kind: cmdPublish}
+	}
 	if id, ok := parseTrailingID(lower, "发布", "publish"); ok {
 		return command{kind: cmdPublish, postID: id}
+	}
+	if lower == "删除" || lower == "trash" {
+		return command{kind: cmdTrash}
 	}
 	if id, ok := parseTrailingID(lower, "删除", "trash"); ok {
 		return command{kind: cmdTrash, postID: id}

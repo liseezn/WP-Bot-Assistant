@@ -139,3 +139,53 @@ func TestCurrentTaskInjectedIntoPrompt(t *testing.T) {
 		t.Fatalf("prompt = %q", last.User)
 	}
 }
+
+func TestBarePublishUsesCurrentPost(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.fake.post = wpclient.Post{PostSummary: wpclient.PostSummary{ID: 42, Status: "draft", Title: "草稿"}}
+	f.processor.contexts.SetCurrentPost(ctx, f.principal.ID, f.site.ID, 42, "post")
+
+	reply := f.processor.Handle(ctx, f.inbound("bp1", "发布"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if pendingConfirmations(t, f) != 1 {
+		t.Fatalf("pending = %d, want 1 (current post)", pendingConfirmations(t, f))
+	}
+	if !strings.Contains(replyPlainText(reply), "确认码") {
+		t.Fatalf("reply = %q", replyPlainText(reply))
+	}
+}
+
+func TestBarePublishWithoutCurrentPostAsksWhichOne(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.fake.posts = wpclient.PostList{Items: []wpclient.PostSummary{
+		{ID: 11, Title: "季度更新", Status: "draft"},
+		{ID: 12, Title: "月度总结", Status: "draft"},
+	}}
+	reply := f.processor.Handle(ctx, f.inbound("bp2", "发布"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	text := replyPlainText(reply)
+	if !strings.Contains(text, "要发布哪一篇") || !strings.Contains(text, "#11") || !strings.Contains(text, "发布 <ID>") {
+		t.Fatalf("reply = %q", text)
+	}
+	if pendingConfirmations(t, f) != 0 {
+		t.Fatalf("pending = %d, want 0", pendingConfirmations(t, f))
+	}
+}
+
+func TestBarePublishWithoutCandidatesGuidesCreate(t *testing.T) {
+	f := newFixture(t)
+	f.fake.posts = wpclient.PostList{}
+	reply := f.processor.Handle(context.Background(), f.inbound("bp3", "发布"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if !strings.Contains(replyPlainText(reply), "新建") {
+		t.Fatalf("reply = %q", replyPlainText(reply))
+	}
+}

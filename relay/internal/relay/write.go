@@ -58,9 +58,36 @@ func (p *Processor) handlePropose(
 		return p.fail(requestID, code, friendlyError(code))
 	}
 
+	// 缺少目标文章时：优先用「当前文章」，没有则反问「要发布哪一篇」。
+	postID := cmd.postID
+	if postID <= 0 {
+		if current, _ := p.contexts.CurrentPost(ctx, principal.ID, site.ID); current > 0 {
+			postID = current
+		}
+	}
+	if postID <= 0 {
+		action := "发布"
+		switch cmd.kind {
+		case cmdTrash:
+			action = "删除"
+		case cmdSchedulePublish:
+			action = "定时发布"
+		}
+		listCtx, cancelList := context.WithTimeout(ctx, 2*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
+		list, listErr := client.ListPosts(listCtx, wpclient.ListPostsParams{
+			Status: "any", Page: 1, PerPage: 5, OrderBy: "modified", Order: "desc",
+		})
+		cancelList()
+		if listErr != nil {
+			code := errorCodeOf(listErr, "SITE_UNREACHABLE")
+			return p.fail(requestID, code, friendlyError(code))
+		}
+		return Reply{RequestID: requestID, Segments: splitSegments(replyClarifyPost(action, list.Items))}
+	}
+
 	readCtx, cancel := context.WithTimeout(ctx, 2*time.Duration(p.rt().WPHTTPTimeoutMS)*time.Millisecond)
 	defer cancel()
-	post, err := client.GetPost(readCtx, cmd.postID)
+	post, err := client.GetPost(readCtx, postID)
 	if err != nil {
 		code := errorCodeOf(err, "SITE_UNREACHABLE")
 		p.logger.Warn("read target post failed", "event", "wp.request_failed",

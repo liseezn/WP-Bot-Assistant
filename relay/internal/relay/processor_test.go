@@ -571,7 +571,8 @@ func TestParseCommand(t *testing.T) {
 		{"文章 42", cmdPost, 42},
 		{"post #7", cmdPost, 7},
 		{"文章abc", cmdUnknown, 0},
-		{"发布", cmdUnknown, 0},
+		{"发布", cmdPublish, 0},
+		{"删除", cmdTrash, 0},
 		{"修改文章", cmdWriteBlocked, 0},
 		{"随便", cmdUnknown, 0},
 	}
