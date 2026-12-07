@@ -65,6 +65,16 @@ func (p *Processor) handleNaturalLanguage(
 	if quote := sanitizePromptText(strings.TrimSpace(in.Quote), assistantMaxReplyRunes); quote != "" {
 		userText = "（引用消息：" + quote + "）\n" + userText
 	}
+	// 待澄清追问：用户这一句直接作为答案补齐计划参数，不再走模型。
+	if pendingJSON := p.contexts.PendingClarification(ctx, principal.ID, site.ID); pendingJSON != "" {
+		var pending pendingClarification
+		if err := json.Unmarshal([]byte(pendingJSON), &pending); err == nil {
+			if plan, filled := answerClarification(pending, userText); filled {
+				return p.handlePlan(ctx, plan, site, principal, requestID)
+			}
+		}
+		p.contexts.ClearPendingClarification(ctx, principal.ID, site.ID)
+	}
 	p.logger.Info("ai request started",
 		"event", "ai.request_started",
 		"request_id", requestID,

@@ -32,7 +32,9 @@ type ConversationState struct {
 	CurrentTaskID   int64
 	LastActionType  string
 	LastResultJSON  string
-	UpdatedAt       string
+	// PendingClarificationJSON 保存待澄清追问（缺参数时写入，用户下一句补齐后清空）。
+	PendingClarificationJSON string
+	UpdatedAt                string
 }
 
 // EnsureConversationSession 返回 (principal, site) 的会话，不存在则创建。
@@ -118,10 +120,11 @@ func (s *Store) ConversationHistory(ctx context.Context, sessionID int64, maxTur
 func (s *Store) GetConversationState(ctx context.Context, sessionID int64) (ConversationState, error) {
 	state := ConversationState{SessionID: sessionID}
 	err := s.db.QueryRowContext(ctx,
-		`SELECT current_post_id, current_post_type, current_task_id, last_action_type, last_result_json, updated_at
+		`SELECT current_post_id, current_post_type, current_task_id, last_action_type, last_result_json,
+		        pending_clarification_json, updated_at
 		   FROM conversation_state WHERE session_id = ?`, sessionID).
 		Scan(&state.CurrentPostID, &state.CurrentPostType, &state.CurrentTaskID,
-			&state.LastActionType, &state.LastResultJSON, &state.UpdatedAt)
+			&state.LastActionType, &state.LastResultJSON, &state.PendingClarificationJSON, &state.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, nil
 	}
@@ -141,17 +144,20 @@ func (s *Store) SetConversationState(ctx context.Context, state ConversationStat
 	}
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO conversation_state
-		     (session_id, current_post_id, current_post_type, current_task_id, last_action_type, last_result_json, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)
+		     (session_id, current_post_id, current_post_type, current_task_id, last_action_type, last_result_json,
+		      pending_clarification_json, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT (session_id) DO UPDATE SET
 		     current_post_id   = excluded.current_post_id,
 		     current_post_type = excluded.current_post_type,
 		     current_task_id   = excluded.current_task_id,
 		     last_action_type  = excluded.last_action_type,
 		     last_result_json  = excluded.last_result_json,
+		     pending_clarification_json = excluded.pending_clarification_json,
 		     updated_at        = excluded.updated_at`,
 		state.SessionID, state.CurrentPostID, state.CurrentPostType,
-		state.CurrentTaskID, state.LastActionType, state.LastResultJSON, nowTimestamp())
+		state.CurrentTaskID, state.LastActionType, state.LastResultJSON,
+		state.PendingClarificationJSON, nowTimestamp())
 	if err != nil {
 		return fmt.Errorf("store: set conversation state: %w", err)
 	}

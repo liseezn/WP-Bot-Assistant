@@ -155,3 +155,55 @@ func TestPlanMissingFieldForImage(t *testing.T) {
 		t.Fatalf("field = %q", field)
 	}
 }
+
+func TestPlanClarificationAnsweredNextMessage(t *testing.T) {
+	f, provider := newAIFixture(t, nil)
+	ctx := context.Background()
+	provider.Responses = []string{`{"reply":"我分两步","plan":{"steps":[` +
+		`{"type":"create_post","input":{"content":"正文"}},` +
+		`{"type":"set_seo","input":{"post_id":1}}]}}`}
+	reply := f.processor.Handle(ctx, f.inbound("cl-1", "帮我建文章并设置 SEO"))
+	if !strings.Contains(replyPlainText(reply), "还缺「标题」") {
+		t.Fatalf("reply = %q", replyPlainText(reply))
+	}
+	if pending := f.processor.contexts.PendingClarification(ctx, f.principal.ID, f.site.ID); pending == "" {
+		t.Fatal("pending clarification not stored")
+	}
+
+	// 下一句直接回答标题 → 补齐并落任务，不再调用模型。
+	provider.Responses = nil
+	reply = f.processor.Handle(ctx, f.inbound("cl-2", "缓存入门"))
+	if reply.ErrorCode != "" {
+		t.Fatalf("fill reply = %+v", reply)
+	}
+	if !strings.Contains(replyPlainText(reply), "已受理多步骤任务") {
+		t.Fatalf("reply = %q", replyPlainText(reply))
+	}
+	tasks, err := f.store.ListTasks(ctx, store.TaskFilter{SiteID: f.site.ID, Limit: 5})
+	if err != nil || len(tasks) != 1 {
+		t.Fatalf("tasks = %+v err=%v", tasks, err)
+	}
+	steps, _ := f.store.ListTaskSteps(ctx, tasks[0].ID)
+	var input map[string]any
+	if err := json.Unmarshal([]byte(steps[0].InputJSON), &input); err != nil {
+		t.Fatalf("step input: %v", err)
+	}
+	if input["title"] != "缓存入门" || input["content"] != "正文" {
+		t.Fatalf("step input = %v", input)
+	}
+	if pending := f.processor.contexts.PendingClarification(ctx, f.principal.ID, f.site.ID); pending != "" {
+		t.Fatalf("pending should be cleared, got %q", pending)
+	}
+}
+
+func TestNewChatClearsPendingClarification(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.processor.contexts.SetPendingClarification(ctx, f.principal.ID, f.site.ID, `{"step_no":1,"field":"title","plan":{"steps":[]}}`)
+	if reply := f.processor.Handle(ctx, f.inbound("cl-3", "新对话")); reply.ErrorCode != "" {
+		t.Fatalf("new chat = %+v", reply)
+	}
+	if pending := f.processor.contexts.PendingClarification(ctx, f.principal.ID, f.site.ID); pending != "" {
+		t.Fatalf("pending after new chat = %q", pending)
+	}
+}
