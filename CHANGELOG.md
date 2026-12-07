@@ -9,6 +9,18 @@
 
 ## 未发布（Unreleased）
 
+## 0.0.57 — 2026-12-07
+
+### Added — 统一业务执行层（重构阶段二 · PR-4 基础）
+
+- 新增 `actionCall` / `actionNameForTool` / `actionNameForCmd`：命令与 AI 工具映射到同一套动作名（与 `tasks.action` 同词表）。
+- 新增 `guardAction`：写操作执行前重新校验站点归属（命令、AI 工具、任务执行器三条路径），撤销授权后返回 `PERM_SITE_SCOPE_DENIED` 且不产生副作用；统一日志 `action.dispatched` / `action.denied`。
+- 任务执行器在执行前复核 `ListSitesForUser`：排队/确认期间被撤权的任务以永久失败结束，不会写入 WordPress。
+- 文档：新增 [统一业务执行层](docs/architecture/UNIFIED-ACTION-LAYER.md)。
+- 测试：Go 431（+3）。
+
+
+
 ## 0.0.56 — 2026-12-06
 
 ### Added — 风险分级落地（重构阶段一 · PR-3）

@@ -216,6 +216,14 @@ func (p *Processor) runToolCall(
 		return p.fail(requestID, code, friendlyError(code))
 	}
 
+	// 统一执行门禁：写操作在执行前重新校验站点权限，并记录动作日志。
+	if def.Risk.Write() {
+		call := actionCall{Action: actionNameForTool(def.Name), Tool: def.Name, Caller: "ai"}
+		if code := p.guardAction(ctx, call, principal, site, requestID); code != "" {
+			return p.fail(requestID, code, friendlyError(code))
+		}
+	}
+
 	// wp_update_post 的确认策略取决于目标文章当前状态，需要先读再分流。
 	if def.Name == tool.ToolUpdatePost {
 		return p.handleUpdateTool(ctx, in, def, args, argsHash, output.Reply, client, site, principal, requestID)

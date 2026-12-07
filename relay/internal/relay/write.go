@@ -40,6 +40,10 @@ func (p *Processor) handlePropose(
 	principal store.Principal,
 	requestID string,
 ) Reply {
+	if code := p.guardAction(ctx, actionCall{Action: actionNameForCmd(cmd), Caller: "command"}, principal, site, requestID); code != "" {
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
 	username, appPassword, err := p.credentials(site)
 	if err != nil {
 		p.logger.Error("site credential unavailable",
@@ -215,6 +219,10 @@ func (p *Processor) handleCommentPropose(
 	principal store.Principal,
 	requestID string,
 ) Reply {
+	if code := p.guardAction(ctx, actionCall{Action: actionNameForCmd(cmd), Caller: "command"}, principal, site, requestID); code != "" {
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
 	username, appPassword, err := p.credentials(site)
 	if err != nil {
 		p.logger.Error("site credential unavailable",
@@ -298,6 +306,10 @@ func (p *Processor) handleMediaPropose(
 	principal store.Principal,
 	requestID string,
 ) Reply {
+	if code := p.guardAction(ctx, actionCall{Action: actionMediaUpload, Caller: "command"}, principal, site, requestID); code != "" {
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
 	if strings.TrimSpace(cmd.mediaURL) == "" {
 		return p.fail(requestID, "INPUT_MISSING_FIELD", "请提供图片地址：上传媒体 <URL>")
 	}

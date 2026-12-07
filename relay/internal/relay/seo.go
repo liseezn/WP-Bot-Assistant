@@ -21,6 +21,10 @@ func (p *Processor) handleSEO(
 	principal store.Principal,
 	requestID string,
 ) Reply {
+	if code := p.guardAction(ctx, actionCall{Action: actionPostSetSEO, Caller: "command"}, principal, site, requestID); code != "" {
+		return p.fail(requestID, code, friendlyError(code))
+	}
+
 	if cmd.postID <= 0 {
 		return p.fail(requestID, "INPUT_MISSING_FIELD", "用法：seo 66")
 	}

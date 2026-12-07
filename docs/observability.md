@@ -286,6 +286,8 @@
 | shuoshuo.created | 说说草稿创建成功 | info | post_id、type | 否 |
 | confirmation.auto_confirmed | 用户开启自动确认后直接提交 | info | action、confirmation_id、task_id | 否 |
 | media.uploaded | 入站图片/语音/文件上传媒体库成功 | info | media_id、mime | 否 |
+| action.dispatched | 写操作通过统一门禁开始执行 | info | action、tool、caller、site_id | 否 |
+| action.denied | 执行前复核发现站点授权已撤销 | warn | action、caller、site_id、error | 是 |
 | seo.updated | `seo <ID>` 写入 Yoast 字段 | info | post_id | 否 |
 | user.auto_confirm_changed | 管理台修改用户自动确认开关 | info | user_id、auto_confirm | 否 |
 | channel.send_failed（含 ret/errcode/errmsg） | 出站发送失败（含配额/限流/会话分类） | warn | request_id、ret、errmsg、error_code | 否 |
@@ -296,7 +298,7 @@
 | voice.transcribe_failed | 语音转写失败 | warn | request_id | 否 |
 | voice.polish_failed | 语音润色失败 | warn | request_id | 否 |
 
-共 109 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
+共 111 个事件，覆盖第 4.1 节全部 domain。确认状态机的 CANCELLED 与 INVALIDATED 目前合并记录为 confirmation.invalidated，由 error_code 区分原因；两者是否需要拆分为独立事件，待 [确认流程](confirmation-flow.md) 与 [错误码](error-codes.md) 定稿时一并裁决。
 
 ### 4.3 等级与审计判定
 
