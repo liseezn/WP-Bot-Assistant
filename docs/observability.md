@@ -204,18 +204,27 @@
 | ai.request_failed | 模型超时、限流、鉴权失败或响应不可解析 | warn | request_id、error_code、duration_ms、attempt | 否 |
 | ai.tool_proposed | 模型输出候选工具调用，尚未校验 | info | request_id、tool_name、action_type | 否 |
 | tool.validation_failed | 工具不在白名单、schema 不合法或含未知字段 | warn | tool_name、error_code、outcome=denied | 是 |
+| tool.proposed | 工具调用通过校验，创建确认或进入执行 | info | tool_name、action、args_sha256 | 是 |
+| tool.denied | 统一动作门禁拒绝（站点范围、角色或风险策略） | warn | action、tool_name、error_code、outcome=denied | 是 |
+| action.executed | 写动作经统一 Service 执行成功（无专用事件时的默认审计名） | info | action、post_id 或 comment_id/media_id | 写操作 |
+| tool.executed | AI 工具经统一动作层执行成功 | info | action、tool_name、post_id 或 task_id | 写操作 |
+| tool.failed | AI 工具或动作执行失败（含读取目标失败） | warn | tool_name/action、error_code、stage | 写操作 |
 | permission.denied | Relay 角色或 WordPress capability 判定拒绝 | warn | principal_id、site_id、tool_name、error_code、outcome=denied | 是 |
 | confirmation.created | 服务端创建一次性确认记录 | info | confirmation_id、principal_id、site_id、action_type | 是 |
 | confirmation.consumed | 确认被消费并创建任务 | info | confirmation_id、task_id、site_id | 是 |
 | confirmation.expired | 到达 expires_at 转为 EXPIRED | info | confirmation_id、action_type | 是 |
 | confirmation.invalidated | 参数变化、解绑、凭据失效或人工取消 | warn | confirmation_id、error_code、outcome | 是 |
 | task.enqueued | 任务写入 tasks 且状态为 QUEUED | info | task_id、site_id、action_type | 否 |
+| task.cancelled | 用户或管理台取消排队中/等待重试的任务 | info | task_id、source_ip（管理台） | 是 |
+| task.reconciled | 待核对任务按远端真实状态落定 | info | task_id、outcome | 是 |
 | task.retry_scheduled | 可重试错误进入 RETRY_WAIT | warn | task_id、error_code、retry_count、attempt、duration_ms | 否 |
 | task.succeeded | Worker 完成且 WordPress 返回成功 | info | task_id、site_id、action_type、duration_ms | 写操作 |
 | task.failed | 永久错误进入 FAILED | error | task_id、error_code、attempt、outcome=failed | 写操作 |
 | task.reconciliation_required | 远端结果不可判定，进入 NEEDS_RECONCILIATION | error | task_id、error_code、outcome | 是 |
 | wp.request_failed | WordPress API 返回非 2xx 或网络错误 | warn | site_id、task_id、error_code、duration_ms | 写操作 |
 | audit.write_failed | 审计写入失败 | error | request_id、error_code、audit_event_id 缺失 | 否 |
+| plan.created | 多步骤计划通过校验并落成任务与步骤 | info | task_id、steps | 是 |
+| user.content_preferences_changed | 管理台修改用户内容偏好 | info | user_id、default_post_status、default_language | 是 |
 | db.migration_applied | 启动时迁移成功 | info | message 内含 schema_version、duration_ms | 否 |
 | db.migration_failed | 迁移失败并停止服务 | error | error_code、message | 是 |
 | db.backup_created | 数据库一致性快照生成成功 | info | backup_path、size_bytes、duration_ms | 是 |
