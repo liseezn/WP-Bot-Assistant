@@ -81,3 +81,32 @@ func TestMarkTaskReconciledOutcomes(t *testing.T) {
 		t.Fatalf("status = %q, want needs_reconciliation", updated3.Status)
 	}
 }
+
+func TestCancelTask(t *testing.T) {
+	st := openMigratedStore(t)
+	ctx := context.Background()
+	user, _ := st.CreateUser(ctx, "取消用户")
+	site, err := st.CreateSite(ctx, CreateSiteInput{
+		URL: "https://cancel.example.com", Name: "取消站", RouteSecret: "abcdefghij", CredentialRef: "cred-cancel",
+	})
+	if err != nil {
+		t.Fatalf("CreateSite: %v", err)
+	}
+	created, _, err := st.CreateTask(ctx, CreateTaskInput{
+		SiteID: site.ID, UserID: user.ID, Action: "post.publish",
+		PayloadJSON: `{"post_id":1}`, PayloadHash: "hash", IdempotencyKey: "idem-cancel-1", MaxAttempts: 3,
+	})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if err := st.CancelTask(ctx, created.ID); err != nil {
+		t.Fatalf("CancelTask queued: %v", err)
+	}
+	updated, _ := st.GetTask(ctx, created.ID)
+	if updated.Status != TaskStatusCancelled {
+		t.Fatalf("status = %q, want cancelled", updated.Status)
+	}
+	if err := st.CancelTask(ctx, created.ID); err == nil {
+		t.Fatal("cancelling twice should report state conflict")
+	}
+}

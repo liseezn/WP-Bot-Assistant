@@ -7,6 +7,7 @@ package admin
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"embed"
 	"encoding/base64"
 	"encoding/hex"
@@ -193,6 +194,7 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/api/tasks", h.handleTasks)
 	mux.HandleFunc("POST /admin/api/tasks/{id}/retry", h.handleTaskRetry)
 	mux.HandleFunc("POST /admin/api/tasks/{id}/reconcile", h.handleTaskReconcile)
+	mux.HandleFunc("POST /admin/api/tasks/{id}/cancel", h.handleTaskCancel)
 	mux.HandleFunc("GET /admin/api/users", h.handleUsers)
 	mux.HandleFunc("PATCH /admin/api/users/{id}", h.handleUserUpdate)
 	mux.HandleFunc("GET /admin/api/principals", h.handlePrincipals)
@@ -734,6 +736,35 @@ func (h *Handler) handleTaskReconcile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "task_id": id, "outcome": result.Outcome, "detail": result.Detail,
 	})
+}
+
+// handleTaskCancel 取消排队中/等待重试的任务。
+func (h *Handler) handleTaskCancel(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireCSRF(w, r, session) {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "INPUT_INVALID_TYPE", "任务 ID 不合法")
+		return
+	}
+	if err := h.store.CancelTask(r.Context(), id); err != nil {
+		switch {
+		case errors.Is(err, store.ErrTaskNotFound), errors.Is(err, sql.ErrNoRows):
+			writeError(w, http.StatusNotFound, "TASK_NOT_FOUND", "任务不存在")
+		default:
+			writeError(w, http.StatusConflict, "TASK_NOT_CANCELABLE", "任务已开始或已结束，不能取消")
+		}
+		return
+	}
+	h.auditMetadata(r.Context(), "task.cancelled", nil, map[string]any{
+		"source_ip": remoteIP(r), "task_id": id,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "task_id": id})
 }
 
 // handleAudit 返回最近审计记录（只读）。

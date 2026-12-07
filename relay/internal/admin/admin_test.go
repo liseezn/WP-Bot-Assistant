@@ -741,6 +741,45 @@ func TestUserContentPreferencesAPI(t *testing.T) {
 	}
 }
 
+func TestTaskCancelAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	csrf, _ := loginPayload["csrf"].(string)
+
+	site, err := f.store.CreateSite(context.Background(), store.CreateSiteInput{
+		URL: "https://cancel-api.example.com", Name: "取消站", RouteSecret: "abcdefghij", CredentialRef: "cred",
+	})
+	if err != nil {
+		t.Fatalf("CreateSite: %v", err)
+	}
+	created, _, err := f.store.CreateTask(context.Background(), store.CreateTaskInput{
+		SiteID: site.ID, UserID: f.userID, Action: "post.publish",
+		PayloadJSON: `{"post_id":1}`, PayloadHash: "hash", IdempotencyKey: "idem-cancel-api", MaxAttempts: 3,
+	})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	path := "/admin/api/tasks/" + strconv.FormatInt(created.ID, 10) + "/cancel"
+	response, payload := f.request(t, http.MethodPost, path, map[string]any{}, cookie, csrf)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("cancel = %d payload=%v", response.StatusCode, payload)
+	}
+	updated, _ := f.store.GetTask(context.Background(), created.ID)
+	if updated.Status != store.TaskStatusCancelled {
+		t.Fatalf("status = %q", updated.Status)
+	}
+	// 已取消失败：再次取消返回 409。
+	response, _ = f.request(t, http.MethodPost, path, map[string]any{}, cookie, csrf)
+	if response.StatusCode != http.StatusConflict {
+		t.Fatalf("cancel twice = %d, want 409", response.StatusCode)
+	}
+}
+
 func TestTaskReconcileAPI(t *testing.T) {
 	f := newAdminFixture(t, "test-password-123")
 	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
