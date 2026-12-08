@@ -171,6 +171,19 @@ func (b *Bridge) handleText(ctx context.Context, envelope channel.Envelope) {
 
 	quote := envelope.Quote()
 	if quote == "" {
+		// 排障：记录上游 payload 里与引用相关的诊断字段。
+		var payload map[string]any
+		if json.Unmarshal(envelope.Payload, &payload) == nil {
+			if payload["item_types"] != nil || payload["msg_keys"] != nil || payload["has_ref"] != nil {
+				b.logger.Warn("channel quote missing",
+					"event", "channel.quote_missing",
+					"channel_account_id", envelope.ChannelAccountID,
+					"item_types", payload["item_types"],
+					"msg_keys", payload["msg_keys"],
+					"has_ref", payload["has_ref"],
+				)
+			}
+		}
 		// 兜底：部分适配器把引用内容拼进正文（[引用：...] / > 引用：...）。
 		if extracted, rest := extractQuoteFromText(text); extracted != "" {
 			quote, text = extracted, rest

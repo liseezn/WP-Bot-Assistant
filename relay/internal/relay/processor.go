@@ -26,6 +26,7 @@ func (p *Processor) Handle(ctx context.Context, in Inbound) Reply {
 		"external_message_id", in.ExternalMessageID,
 		"message_type", "text",
 		"text_length", len([]rune(text)),
+		"quote_length", len([]rune(in.Quote)),
 	)
 
 	account, err := p.store.EnsureChannelAccount(ctx, ProviderDefault, ChannelAccountDefault)

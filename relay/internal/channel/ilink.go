@@ -52,6 +52,7 @@ type IlinkAdapter struct {
 	http      *http.Client
 	accountID string
 	logger    *slog.Logger
+	quotes    *rawQuoteCapture
 
 	connectedOnce sync.Once
 }
@@ -99,15 +100,23 @@ func NewIlinkAdapter(cfg IlinkConfig) (*IlinkAdapter, error) {
 		httpClient = &http.Client{Timeout: 45 * time.Second}
 	}
 
-	options := []ilink.Option{ilink.WithLogger(logger)}
+	// 用包装过的 transport 保留 getupdates 原始报文中的引用信息：
+	// SDK 遇到未映射的引用字段会直接丢弃，这里做兜底解析与排障。
+	quotes := newRawQuoteCapture()
+	rawClient := *httpClient
+	baseTransport := rawClient.Transport
+	if baseTransport == nil {
+		baseTransport = http.DefaultTransport
+	}
+	rawClient.Transport = &captureTransport{base: baseTransport, capture: quotes}
+
+	options := []ilink.Option{ilink.WithLogger(logger), ilink.WithHTTPClient(&rawClient)}
 	if cfg.BaseURL != "" {
 		options = append(options, ilink.WithBaseURL(cfg.BaseURL))
 	}
-	if cfg.HTTPClient != nil {
-		options = append(options, ilink.WithHTTPClient(cfg.HTTPClient))
-	}
 	return &IlinkAdapter{
 		client:    ilink.NewClient(token, options...),
+		quotes:    quotes,
 		token:     token,
 		baseURL:   strings.TrimRight(base, "/"),
 		http:      httpClient,
@@ -328,6 +337,16 @@ func (a *IlinkAdapter) envelopeFromMessage(msg *ilink.Message) (Envelope, bool) 
 	eventType, payload, ok := ilinkEventFromMessage(msg)
 	if !ok {
 		return Envelope{}, false
+	}
+	if eventType == EventMessageText {
+		if _, hasQuote := payload["quote"]; !hasQuote {
+			if quote := a.quotes.quoteFor(msg.MessageID); quote != "" {
+				payload["quote"] = quote
+				payload["quote_source"] = "raw"
+			} else if keys := a.quotes.keysFor(msg.MessageID); len(keys) > 0 {
+				payload["msg_keys"] = strings.Join(keys, ",")
+			}
+		}
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
