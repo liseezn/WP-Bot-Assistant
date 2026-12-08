@@ -154,4 +154,5 @@ docker compose exec relay /app/wpbot-relay backup --to /backup/wpbot-$(date +%F)
    - `> 引用：片段` 换行 `正文`
    - `「片段」` 换行 `正文`
    - `片段` 换行 `——` 换行 `正文`
-3. 排查：日志里 `channel.message_unsupported` 会带 `reason` / `item_types` / `has_ref`；若 `item_types=57`（微信卡片/引用 XML），说明适配器没有解析出引用，请把引用内容直接打字发给机器人。
+3. 兜底：适配器会保留 `getupdates` 原始报文，从 `refer*`/`quote*`/`ref_msg` 或卡片 XML `<refermsg><title>` 里补引用（`quote_source=raw`）。
+4. 排查：日志 `channel.quote_missing`（`item_types` / `msg_keys` / `has_ref`）说明原始报文里也没有引用字段；`channel.message_unsupported` 说明整条消息类型无法识别。把这两行发给我即可定位。

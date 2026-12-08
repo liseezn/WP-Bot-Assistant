@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 1.0.2 — 2026-12-08
+
+### Fixed — 引用回复（原始报文兜底）
+
+- 适配器包装 HTTP transport，保留 `getupdates` 原始报文，SDK 未映射的引用字段也能取到：消息级 `refer*`/`quote*`、item 级 `ref_msg`、卡片 XML `<refermsg><title>`（`quote_source=raw`）。
+- 文本消息日志增加 `quote_length`；引用缺失时记录 `channel.quote_missing`（`item_types` / `msg_keys` / `has_ref`），可直接用于定位。
+- 测试：Go 481（+5：原始报文解析、卡片 XML、字段诊断、适配器兜底）。
+
+
+
 ## 1.0.1 — 2026-12-07
 
 ### Fixed — 引用回复
