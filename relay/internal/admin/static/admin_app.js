@@ -65,6 +65,9 @@
     },
     timings: function () {
       return api('/admin/api/timings');
+    },
+    system: function () {
+      return api('/admin/api/system');
     }
   };
 
@@ -299,6 +302,10 @@
   }, {
     group: '系统',
     items: [{
+      id: 'system',
+      label: '系统信息',
+      icon: 'Info'
+    }, {
       id: 'settings',
       label: '系统设置',
       icon: 'Sliders'
@@ -354,6 +361,11 @@
       title: '日志与诊断',
       crumb: '运行',
       desc: '运行日志与消息耗时并排查看，定位模型或 WordPress 调用瓶颈'
+    },
+    system: {
+      title: '系统信息',
+      crumb: '系统',
+      desc: 'Relay / Go / 数据库版本、运行时长、站点与 AI 概要'
     },
     settings: {
       title: '系统设置',
@@ -2408,6 +2420,73 @@
   }
 
   /* ================= 运行配置 ================= */
+  function SystemPage(props) {
+    var system = useResource(GET.system, []);
+    var d = system.data || {};
+    var schema = d.schema || {};
+    var ai = d.ai || {};
+    var limits = d.limits || {};
+    var sites = d.sites || [];
+    function card(label, value, sub) {
+      return /*#__PURE__*/React.createElement("div", {
+        className: "stat"
+      }, /*#__PURE__*/React.createElement("div", {
+        className: "lab"
+      }, label), /*#__PURE__*/React.createElement("div", {
+        className: "val"
+      }, value || '-'), sub ? /*#__PURE__*/React.createElement("div", {
+        className: "sub"
+      }, sub) : null);
+    }
+    return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+      className: "tbl-toolbar"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "tbl-title"
+    }, "\u8FD0\u884C\u73AF\u5883"), /*#__PURE__*/React.createElement("button", {
+      className: "btn btn-ghost",
+      onClick: function () {
+        system.reload();
+      }
+    }, /*#__PURE__*/React.createElement(Icon, {
+      name: "RotateCw",
+      size: 13
+    }), " \u5237\u65B0")), /*#__PURE__*/React.createElement("div", {
+      className: "grid c4",
+      style: {
+        marginBottom: 14
+      }
+    }, card('Relay 版本', d.relay_version, d.os_arch), card('Go 版本', (d.go_version || '').replace('go', 'Go '), '启动于 ' + (d.started_at || '-')), card('运行时长', d.uptime_seconds ? formatDuration(d.uptime_seconds) : '-', '进程启动至今'), card('数据库版本', schema.applied ? 'v' + schema.applied : '-', schema.up_to_date ? '已是最新' : '期望 v' + (schema.expected || '?'))), /*#__PURE__*/React.createElement("div", {
+      className: "grid c4",
+      style: {
+        marginBottom: 14
+      }
+    }, card('AI 模型', ai.enabled ? ai.model || '已启用' : '未启用', ai.provider ? '提供方 ' + ai.provider : '在系统设置中配置'), card('限流/分钟', String(limits.rate_limit_per_minute || 0), '确认有效期 ' + (limits.confirmation_ttl_seconds || 0) + ' 秒'), card('去重保留', (limits.dedup_retention_hours || 0) + ' 小时', 'WordPress 超时 ' + (limits.wp_http_timeout_ms || 0) + ' ms'), card('SSRF 私网', limits.ssrf_allow_private ? '允许' : '禁止', '每页上限 ' + (limits.wp_per_page_max || 0))), /*#__PURE__*/React.createElement("div", {
+      className: "tbl-wrap"
+    }, /*#__PURE__*/React.createElement("table", null, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", {
+      style: {
+        width: 60
+      }
+    }, "ID"), /*#__PURE__*/React.createElement("th", null, "\u7AD9\u70B9"), /*#__PURE__*/React.createElement("th", null, "\u72B6\u6001"), /*#__PURE__*/React.createElement("th", null, "WordPress"), /*#__PURE__*/React.createElement("th", null, "\u63D2\u4EF6"))), /*#__PURE__*/React.createElement("tbody", null, sites.map(function (site) {
+      return /*#__PURE__*/React.createElement("tr", {
+        key: site.id
+      }, /*#__PURE__*/React.createElement("td", {
+        className: "mono"
+      }, site.id), /*#__PURE__*/React.createElement("td", null, site.name, /*#__PURE__*/React.createElement("div", {
+        className: "sub mono"
+      }, site.url)), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("span", {
+        className: 'pill ' + (site.status === 'active' ? 'ok' : 'warn')
+      }, site.status)), /*#__PURE__*/React.createElement("td", {
+        className: "mono"
+      }, site.wp_version || '-'), /*#__PURE__*/React.createElement("td", {
+        className: "mono"
+      }, site.plugin_version || '-'));
+    }), sites.length === 0 ? /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", {
+      colSpan: "5"
+    }, /*#__PURE__*/React.createElement(Empty, {
+      icon: "Globe",
+      text: "\u5C1A\u672A\u63A5\u5165\u7AD9\u70B9"
+    }))) : null))));
+  }
   function SettingsPage(props) {
     var res = useResource(GET.settings, []);
     var [form, setForm] = useState(null);
@@ -2888,7 +2967,7 @@
       cancelTask: cancelTask
     };
     var body = null;
-    if (page === 'overview') body = /*#__PURE__*/React.createElement(OverviewPage, props);else if (page === 'ilink') body = /*#__PURE__*/React.createElement(IlinkPage, props);else if (page === 'sites') body = /*#__PURE__*/React.createElement(SitesPage, props);else if (page === 'pairing') body = /*#__PURE__*/React.createElement(PairingPage, props);else if (page === 'binding') body = /*#__PURE__*/React.createElement(BindingPage, props);else if (page === 'tasks') body = /*#__PURE__*/React.createElement(TasksPage, props);else if (page === 'users') body = /*#__PURE__*/React.createElement(UsersPage, props);else if (page === 'principals') body = /*#__PURE__*/React.createElement(PrincipalsPage, props);else if (page === 'audit') body = /*#__PURE__*/React.createElement(AuditPage, props);else if (page === 'diagnostics') body = /*#__PURE__*/React.createElement(DiagnosticsPage, props);else if (page === 'settings') body = /*#__PURE__*/React.createElement(SettingsPage, props);
+    if (page === 'overview') body = /*#__PURE__*/React.createElement(OverviewPage, props);else if (page === 'ilink') body = /*#__PURE__*/React.createElement(IlinkPage, props);else if (page === 'sites') body = /*#__PURE__*/React.createElement(SitesPage, props);else if (page === 'pairing') body = /*#__PURE__*/React.createElement(PairingPage, props);else if (page === 'binding') body = /*#__PURE__*/React.createElement(BindingPage, props);else if (page === 'tasks') body = /*#__PURE__*/React.createElement(TasksPage, props);else if (page === 'users') body = /*#__PURE__*/React.createElement(UsersPage, props);else if (page === 'principals') body = /*#__PURE__*/React.createElement(PrincipalsPage, props);else if (page === 'audit') body = /*#__PURE__*/React.createElement(AuditPage, props);else if (page === 'diagnostics') body = /*#__PURE__*/React.createElement(DiagnosticsPage, props);else if (page === 'system') body = /*#__PURE__*/React.createElement(SystemPage, props);else if (page === 'settings') body = /*#__PURE__*/React.createElement(SettingsPage, props);
     var initial = (session.user && session.user.name ? session.user.name : 'A').slice(0, 1).toUpperCase();
     return /*#__PURE__*/React.createElement("div", {
       className: "shell"
