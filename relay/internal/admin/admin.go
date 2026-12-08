@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -100,6 +101,10 @@ type Options struct {
 	Timings func() []MessageTiming
 	// Logs 返回最近日志（可为空）。
 	Logs func() []LogEntry
+
+	// Version 是 Relay 版本号（构建时注入），StartedAt 是进程启动时间。
+	Version   string
+	StartedAt time.Time
 }
 
 // ilinkSession 是一次扫码登录的进度。
@@ -122,11 +127,13 @@ type ReconcileResult struct {
 }
 
 type Handler struct {
-	store   *store.Store
-	auth    *adminauth.Service
-	manager *settings.Manager
-	logger  *slog.Logger
-	now     func() time.Time
+	store     *store.Store
+	auth      *adminauth.Service
+	manager   *settings.Manager
+	logger    *slog.Logger
+	now       func() time.Time
+	version   string
+	startedAt time.Time
 
 	ilinkLogin    LoginFunc
 	ilinkRef      string
@@ -152,9 +159,13 @@ func New(opts Options) (*Handler, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.StartedAt.IsZero() {
+		opts.StartedAt = opts.Now()
+	}
 	return &Handler{
 		store: opts.Store, auth: opts.Auth, manager: opts.Manager,
 		logger: opts.Logger, now: opts.Now,
+		version: opts.Version, startedAt: opts.StartedAt,
 		ilinkLogin: opts.IlinkLogin, ilinkRef: opts.IlinkCredentialRef,
 		ilinkSDK: opts.IlinkSDK, ilinkControl: opts.IlinkController,
 		aiTest: opts.AITest, siteCheck: opts.SiteCheck, reconcile: opts.Reconcile,
@@ -195,6 +206,7 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/api/tasks/{id}/retry", h.handleTaskRetry)
 	mux.HandleFunc("POST /admin/api/tasks/{id}/reconcile", h.handleTaskReconcile)
 	mux.HandleFunc("POST /admin/api/tasks/{id}/cancel", h.handleTaskCancel)
+	mux.HandleFunc("GET /admin/api/system", h.handleSystemInfo)
 	mux.HandleFunc("GET /admin/api/users", h.handleUsers)
 	mux.HandleFunc("PATCH /admin/api/users/{id}", h.handleUserUpdate)
 	mux.HandleFunc("GET /admin/api/principals", h.handlePrincipals)
@@ -748,6 +760,68 @@ func (h *Handler) handleTaskReconcile(w http.ResponseWriter, r *http.Request) {
 	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "task_id": id, "outcome": result.Outcome, "detail": result.Detail,
+	})
+}
+
+// handleSystemInfo 返回系统信息：版本、运行环境、数据库版本、站点与 AI 概要。
+func (h *Handler) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAuth(w, r); !ok {
+		return
+	}
+	ctx := r.Context()
+	applied, expected, err := h.store.SchemaVersion(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "读取数据库版本失败")
+		return
+	}
+	sites, err := h.store.ListSites(ctx, 200)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "读取站点失败")
+		return
+	}
+	siteOut := make([]map[string]any, 0, len(sites))
+	for _, site := range sites {
+		siteOut = append(siteOut, map[string]any{
+			"id": site.ID, "name": site.Name, "url": site.URL, "status": site.Status,
+			"wp_version": site.WPVersion, "plugin_version": site.PluginVersion,
+		})
+	}
+	runtimeConfig := h.manager.Runtime()
+	uptime := int64(0)
+	if !h.startedAt.IsZero() {
+		uptime = int64(h.now().Sub(h.startedAt).Seconds())
+		if uptime < 0 {
+			uptime = 0
+		}
+	}
+	startedAt := ""
+	if !h.startedAt.IsZero() {
+		startedAt = h.startedAt.UTC().Format("2006-01-02T15:04:05.000Z")
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"relay_version":  h.version,
+		"go_version":     runtime.Version(),
+		"os_arch":        runtime.GOOS + "/" + runtime.GOARCH,
+		"started_at":     startedAt,
+		"uptime_seconds": uptime,
+		"schema": map[string]any{
+			"applied": applied, "expected": expected,
+			"up_to_date": applied == expected,
+		},
+		"ai": map[string]any{
+			"enabled": runtimeConfig.AIEnabled, "provider": runtimeConfig.AIProvider,
+			"model": runtimeConfig.AIModel, "timeout_ms": runtimeConfig.AITimeoutMS,
+			"max_output_tokens": runtimeConfig.AIMaxOutputTokens,
+		},
+		"limits": map[string]any{
+			"rate_limit_per_minute":    runtimeConfig.RateLimitPerMinute,
+			"confirmation_ttl_seconds": runtimeConfig.ConfirmationTTLSeconds,
+			"dedup_retention_hours":    runtimeConfig.DedupRetentionHours,
+			"wp_http_timeout_ms":       runtimeConfig.WPHTTPTimeoutMS,
+			"wp_per_page_max":          runtimeConfig.WPPerPageMax,
+			"ssrf_allow_private":       runtimeConfig.SSRFAllowPrivateNetworks,
+		},
+		"sites": siteOut,
 	})
 }
 

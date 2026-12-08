@@ -77,7 +77,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "1.0.2"
+	version   = "1.0.3"
 	commit    = ""
 	buildTime = ""
 )
@@ -412,8 +412,10 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 			"event", eventStartFailed, "error_code", codeInternal, "details", err.Error())
 		return exitFailure
 	}
+	startedAt := time.Now()
 	adminHandler, err := admin.New(admin.Options{
 		Store: st, Auth: authService, Manager: settingsManager, Logger: logger,
+		Version: version, StartedAt: startedAt,
 		IlinkLogin: func(ctx context.Context, onQR func(scanURL, qrCode string)) error {
 			return channel.LoginAndSave(ctx, ilinkCredentialFile, onQR)
 		},

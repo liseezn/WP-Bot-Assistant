@@ -33,6 +33,7 @@ type adminFixture struct {
 	control *fakeController
 	server  *httptest.Server
 	userID  int64
+	version string
 }
 
 type fakeController struct {
@@ -93,7 +94,9 @@ func newAdminFixture(t *testing.T, password string) *adminFixture {
 	}
 	control := &fakeController{}
 	handler, err := New(Options{Store: st, Auth: auth, Manager: manager,
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Version:   "1.0.3-test",
+		StartedAt: time.Now().Add(-2 * time.Hour),
 		IlinkLogin: func(ctx context.Context, onQR func(scanURL, qrCode string)) error {
 			onQR("https://example.com/qr.png", "raw-qr")
 			return nil
@@ -121,7 +124,7 @@ func newAdminFixture(t *testing.T, password string) *adminFixture {
 	}
 	server := httptest.NewServer(handler.Handler())
 	t.Cleanup(server.Close)
-	return &adminFixture{store: st, auth: auth, manager: manager, control: control, server: server, userID: user.ID}
+	return &adminFixture{store: st, auth: auth, manager: manager, control: control, server: server, userID: user.ID, version: "1.0.3-test"}
 }
 
 func (f *adminFixture) request(t *testing.T, method, path string, body any, cookie, csrf string) (*http.Response, map[string]any) {
@@ -959,5 +962,46 @@ func TestLogsAPI(t *testing.T) {
 	logs, _ := payload["logs"].([]any)
 	if len(logs) != 1 {
 		t.Fatalf("logs = %v", payload)
+	}
+}
+
+func TestSystemInfoAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, loginPayload := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+	_ = loginPayload
+
+	site, err := f.store.CreateSite(context.Background(), store.CreateSiteInput{
+		URL: "https://system.example.com", Name: "系统站", RouteSecret: "abcdefghij", CredentialRef: "cred",
+	})
+	if err != nil {
+		t.Fatalf("CreateSite: %v", err)
+	}
+
+	response, payload := f.request(t, http.MethodGet, "/admin/api/system", nil, cookie, "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("system = %d payload=%v", response.StatusCode, payload)
+	}
+	if payload["relay_version"] != f.version {
+		t.Fatalf("relay_version = %v", payload["relay_version"])
+	}
+	if payload["go_version"] == "" || payload["os_arch"] == "" {
+		t.Fatalf("runtime info missing: %v", payload)
+	}
+	schema, _ := payload["schema"].(map[string]any)
+	if schema["applied"] == nil || schema["expected"] == nil {
+		t.Fatalf("schema = %v", schema)
+	}
+	sites, _ := payload["sites"].([]any)
+	if len(sites) != 1 {
+		t.Fatalf("sites = %v", payload["sites"])
+	}
+	first, _ := sites[0].(map[string]any)
+	if first["id"] == nil || first["name"] != site.Name {
+		t.Fatalf("site payload = %v", first)
 	}
 }

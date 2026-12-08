@@ -19,7 +19,7 @@
 2. 点 **拉取镜像**，镜像名填：
 
 ```text
-ghcr.io/liseezn/wpbot-relay:1.0.2
+ghcr.io/liseezn/wpbot-relay:1.0.3
 ```
 
 3. 点 **确认**，等待状态变为“成功”。
@@ -37,7 +37,7 @@ ghcr.io/liseezn/wpbot-relay:1.0.2
 ```yaml
 services:
   relay:
-    image: ghcr.io/liseezn/wpbot-relay:1.0.2
+    image: ghcr.io/liseezn/wpbot-relay:1.0.3
     container_name: wpbot-relay
     restart: unless-stopped
     environment:
@@ -126,6 +126,7 @@ ssh -L 18080:127.0.0.1:18080 <user>@<server>
 
 浏览器打开 `https://relay.example.com/admin`（或隧道 `http://127.0.0.1:18080/admin`），用第 6 步口令登录：
 
+- **系统信息**：Relay 版本、Go 版本、运行时长、数据库 schema 版本、AI 模型与限流参数、各站点 WordPress/插件版本；接口 `GET /admin/api/system`，用于升级前后核对。
 - **系统设置**：AI、限流、确认有效期、去重、WP 超时、SSRF、轮询间隔；保存后新请求立即生效（监听地址/密钥等需重启）。
 - **微信 iLink**：获取二维码 → 手机扫码 → 轮询成功；凭据写入 `/data/ilink/token.json`（0600）。
 - **站点配对**：生成 `wpbot1:...` 字符串（10 分钟、单次有效）。
@@ -168,7 +169,7 @@ find /opt/wpbot-backups -name '*.db' -mtime +14 -delete
 ## 10. 升级与重建（界面）
 
 1. 先按第 9 节备份。
-2. **容器 → 镜像 → 拉取镜像**：`ghcr.io/liseezn/wpbot-relay:1.0.2`（换成新版本号）。
+2. **容器 → 镜像 → 拉取镜像**：`ghcr.io/liseezn/wpbot-relay:1.0.3`（换成新版本号）。
 3. **容器 → 编排 → wpbot-relay → 编辑**：把 `image:` 的版本号改掉 → 保存。
 4. 编排详情点 **重建/启动**（不同版本按钮名可能是“重新部署”）；等 healthy。
 5. 编排 → 终端执行 `wpbot-relay migrate status` 与 `curl -fsS http://127.0.0.1:8080/readyz` 确认。

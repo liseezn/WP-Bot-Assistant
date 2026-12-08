@@ -44,7 +44,8 @@
     principals: function () { return api('/admin/api/principals'); },
     audit: function () { return api('/admin/api/audit'); },
     logs: function () { return api('/admin/api/logs'); },
-    timings: function () { return api('/admin/api/timings'); }
+    timings: function () { return api('/admin/api/timings'); },
+    system: function () { return api('/admin/api/system'); }
   };
 
   /* ================= 图标 ================= */
@@ -172,7 +173,10 @@
       { id: 'tasks', label: '任务记录', icon: 'ListChecks' },
       { id: 'diagnostics', label: '日志与诊断', icon: 'Activity' }
     ] },
-    { group: '系统', items: [{ id: 'settings', label: '系统设置', icon: 'Sliders' }] }
+    { group: '系统', items: [
+      { id: 'system', label: '系统信息', icon: 'Info' },
+      { id: 'settings', label: '系统设置', icon: 'Sliders' }
+    ] }
   ];
 
   var PAGE_META = {
@@ -186,6 +190,7 @@
     audit: { title: '审计日志', crumb: '用户与权限', desc: '最近的管理与业务操作记录' },
     tasks: { title: '任务记录', crumb: '运行', desc: '异步任务执行情况，失败任务可重新入队' },
     diagnostics: { title: '日志与诊断', crumb: '运行', desc: '运行日志与消息耗时并排查看，定位模型或 WordPress 调用瓶颈' },
+    system: { title: '系统信息', crumb: '系统', desc: 'Relay / Go / 数据库版本、运行时长、站点与 AI 概要' },
     settings: { title: '系统设置', crumb: '系统', desc: '保存后新请求立即生效；监听地址、密钥等系统项仍需重启' }
   };
 
@@ -1417,6 +1422,63 @@
   }
 
   /* ================= 运行配置 ================= */
+  function SystemPage(props) {
+    var system = useResource(GET.system, []);
+    var d = system.data || {};
+    var schema = d.schema || {};
+    var ai = d.ai || {};
+    var limits = d.limits || {};
+    var sites = d.sites || [];
+    function card(label, value, sub) {
+      return (
+        <div className="stat">
+          <div className="lab">{label}</div>
+          <div className="val">{value || '-'}</div>
+          {sub ? <div className="sub">{sub}</div> : null}
+        </div>
+      );
+    }
+    return (
+      <div>
+        <div className="tbl-toolbar">
+          <div className="tbl-title">运行环境</div>
+          <button className="btn btn-ghost" onClick={function () { system.reload(); }}><Icon name="RotateCw" size={13} /> 刷新</button>
+        </div>
+        <div className="grid c4" style={{ marginBottom: 14 }}>
+          {card('Relay 版本', d.relay_version, d.os_arch)}
+          {card('Go 版本', (d.go_version || '').replace('go', 'Go '), '启动于 ' + (d.started_at || '-'))}
+          {card('运行时长', d.uptime_seconds ? formatDuration(d.uptime_seconds) : '-', '进程启动至今')}
+          {card('数据库版本', schema.applied ? ('v' + schema.applied) : '-', schema.up_to_date ? '已是最新' : ('期望 v' + (schema.expected || '?')))}
+        </div>
+        <div className="grid c4" style={{ marginBottom: 14 }}>
+          {card('AI 模型', ai.enabled ? (ai.model || '已启用') : '未启用', ai.provider ? ('提供方 ' + ai.provider) : '在系统设置中配置')}
+          {card('限流/分钟', String(limits.rate_limit_per_minute || 0), '确认有效期 ' + (limits.confirmation_ttl_seconds || 0) + ' 秒')}
+          {card('去重保留', (limits.dedup_retention_hours || 0) + ' 小时', 'WordPress 超时 ' + (limits.wp_http_timeout_ms || 0) + ' ms')}
+          {card('SSRF 私网', limits.ssrf_allow_private ? '允许' : '禁止', '每页上限 ' + (limits.wp_per_page_max || 0))}
+        </div>
+        <div className="tbl-wrap">
+          <table>
+            <thead><tr><th style={{ width: 60 }}>ID</th><th>站点</th><th>状态</th><th>WordPress</th><th>插件</th></tr></thead>
+            <tbody>
+              {sites.map(function (site) {
+                return (
+                  <tr key={site.id}>
+                    <td className="mono">{site.id}</td>
+                    <td>{site.name}<div className="sub mono">{site.url}</div></td>
+                    <td><span className={'pill ' + (site.status === 'active' ? 'ok' : 'warn')}>{site.status}</span></td>
+                    <td className="mono">{site.wp_version || '-'}</td>
+                    <td className="mono">{site.plugin_version || '-'}</td>
+                  </tr>
+                );
+              })}
+              {sites.length === 0 ? (<tr><td colSpan="5"><Empty icon="Globe" text="尚未接入站点" /></td></tr>) : null}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
   function SettingsPage(props) {
     var res = useResource(GET.settings, []);
     var [form, setForm] = useState(null);
@@ -1712,6 +1774,7 @@
     else if (page === 'principals') body = <PrincipalsPage {...props} />;
     else if (page === 'audit') body = <AuditPage {...props} />;
     else if (page === 'diagnostics') body = <DiagnosticsPage {...props} />;
+    else if (page === 'system') body = <SystemPage {...props} />;
     else if (page === 'settings') body = <SettingsPage {...props} />;
 
     var initial = (session.user && session.user.name ? session.user.name : 'A').slice(0, 1).toUpperCase();
