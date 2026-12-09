@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -17,6 +18,7 @@ import (
 type rawQuoteCapture struct {
 	mu       sync.Mutex
 	quotes   map[int64]string
+	refIDs   map[int64]string
 	msgKeys  map[int64][]string
 	maxItems int
 	order    []int64
@@ -25,6 +27,7 @@ type rawQuoteCapture struct {
 func newRawQuoteCapture() *rawQuoteCapture {
 	return &rawQuoteCapture{
 		quotes:   make(map[int64]string, 64),
+		refIDs:   make(map[int64]string, 64),
 		msgKeys:  make(map[int64][]string, 64),
 		maxItems: 256,
 	}
@@ -40,6 +43,16 @@ func (c *rawQuoteCapture) quoteFor(messageID int64) string {
 	return c.quotes[messageID]
 }
 
+// refIDFor 返回该消息 ref_msg 里被引用消息的 ID（没有则空串）。
+func (c *rawQuoteCapture) refIDFor(messageID int64) string {
+	if c == nil {
+		return ""
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.refIDs[messageID]
+}
+
 // keysFor 返回该消息在原始报文里的顶层字段名（诊断用）。
 func (c *rawQuoteCapture) keysFor(messageID int64) []string {
 	if c == nil {
@@ -50,7 +63,7 @@ func (c *rawQuoteCapture) keysFor(messageID int64) []string {
 	return c.msgKeys[messageID]
 }
 
-func (c *rawQuoteCapture) remember(messageID int64, quote string, keys []string) {
+func (c *rawQuoteCapture) remember(messageID int64, quote, refID string, keys []string) {
 	if c == nil || messageID == 0 {
 		return
 	}
@@ -60,11 +73,15 @@ func (c *rawQuoteCapture) remember(messageID int64, quote string, keys []string)
 		oldest := c.order[0]
 		c.order = c.order[1:]
 		delete(c.quotes, oldest)
+		delete(c.refIDs, oldest)
 		delete(c.msgKeys, oldest)
 	}
 	c.order = append(c.order, messageID)
 	if quote != "" {
 		c.quotes[messageID] = quote
+	}
+	if refID != "" {
+		c.refIDs[messageID] = refID
 	}
 	if len(keys) > 0 {
 		c.msgKeys[messageID] = keys
@@ -105,8 +122,10 @@ func (t *captureTransport) captureParse(body []byte) {
 	if t.capture == nil || len(body) == 0 {
 		return
 	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber() // 消息 ID 可能超过 2^53，按字符串保留避免精度丢失。
 	var root map[string]any
-	if err := json.Unmarshal(body, &root); err != nil {
+	if err := decoder.Decode(&root); err != nil {
 		return
 	}
 	msgs, ok := root["msgs"].([]any)
@@ -122,11 +141,69 @@ func (t *captureTransport) captureParse(body []byte) {
 		if messageID == 0 {
 			continue
 		}
+		refID := extractRefMessageID(message)
 		keys := make([]string, 0, len(message))
 		for key := range message {
 			keys = append(keys, key)
 		}
-		t.capture.remember(messageID, extractRawQuote(message), keys)
+		t.capture.remember(messageID, extractRawQuote(message), refID, keys)
+	}
+}
+
+// extractRefMessageID 从 ref_msg 里取被引用消息的 ID（通常只有 ID，没有原文）。
+func extractRefMessageID(message map[string]any) string {
+	items, ok := message["item_list"].([]any)
+	if !ok {
+		return ""
+	}
+	for _, raw := range items {
+		item, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		ref, ok := item["ref_msg"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if id := idField(ref["msg_id"]); id != "" {
+			return id
+		}
+		if sub, ok := ref["message_item"].(map[string]any); ok {
+			if id := idField(sub["msg_id"]); id != "" {
+				return id
+			}
+		}
+	}
+	for key, value := range message {
+		lower := strings.ToLower(key)
+		if !strings.Contains(lower, "ref") && !strings.Contains(lower, "quot") {
+			continue
+		}
+		if ref, ok := value.(map[string]any); ok {
+			if id := idField(ref["msg_id"]); id != "" {
+				return id
+			}
+			if sub, ok := ref["message_item"].(map[string]any); ok {
+				if id := idField(sub["msg_id"]); id != "" {
+					return id
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// idField 把 JSON 里的 ID 统一成字符串（json.Number 保留原始数字）。
+func idField(value any) string {
+	switch typed := value.(type) {
+	case string:
+		return strings.TrimSpace(typed)
+	case json.Number:
+		return typed.String()
+	case float64:
+		return strconv.FormatFloat(typed, 'f', -1, 64)
+	default:
+		return ""
 	}
 }
 
@@ -229,8 +306,13 @@ func quoteFromReferXML(raw string) string {
 
 // numberField 读取原始 JSON 里的数字字段。
 func numberField(value any) float64 {
-	if number, ok := value.(float64); ok {
-		return number
+	switch typed := value.(type) {
+	case json.Number:
+		parsed, _ := typed.Float64()
+		return parsed
+	case float64:
+		return typed
+	default:
+		return 0
 	}
-	return 0
 }

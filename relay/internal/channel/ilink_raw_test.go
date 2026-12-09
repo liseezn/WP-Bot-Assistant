@@ -64,7 +64,7 @@ func TestCaptureKeepsKeys(t *testing.T) {
 
 func TestAdapterUsesRawQuoteFallback(t *testing.T) {
 	adapter := &IlinkAdapter{quotes: newRawQuoteCapture(), accountID: "default"}
-	adapter.quotes.remember(15, "原始引用", []string{"message_id", "item_list"})
+	adapter.quotes.remember(15, "原始引用", "", []string{"message_id", "item_list"})
 	msg := &ilink.Message{
 		MessageID: 15, From: "u1",
 		Items: []ilink.Item{{Type: ilink.ItemTypeText, Text: &ilink.TextItem{Text: "帮我发布"}}},
@@ -75,5 +75,44 @@ func TestAdapterUsesRawQuoteFallback(t *testing.T) {
 	}
 	if envelope.Quote() != "原始引用" {
 		t.Fatalf("quote = %q", envelope.Quote())
+	}
+}
+
+func TestAdapterResolvesQuoteByRefID(t *testing.T) {
+	// 场景：用户先发一条被引用消息（有 ID 与正文），再引用它回复。
+	// 入站 ref_msg 只带被引用消息 ID，不含原文 → 用本地缓存反查。
+	adapter := &IlinkAdapter{quotes: newRawQuoteCapture(), accountID: "default", recentTexts: map[string]string{}}
+	first := &ilink.Message{
+		MessageID: 1001, From: "u1",
+		Items: []ilink.Item{{Type: ilink.ItemTypeText, Text: &ilink.TextItem{Text: "这是一篇讲缓存的文章"}}},
+	}
+	if _, ok := adapter.envelopeFromMessage(first); !ok {
+		t.Fatal("first message must convert")
+	}
+
+	// 第二条：引用第一条，ref_msg 只有 message_item.msg_id。
+	refID := "1001"
+	adapter.quotes.remember(1002, "", refID, nil)
+	second := &ilink.Message{
+		MessageID: 1002, From: "u1",
+		Items: []ilink.Item{{
+			Type:   ilink.ItemTypeText,
+			Text:   &ilink.TextItem{Text: "帮我把这篇改成正式语气"},
+			RefMsg: &ilink.RefMessage{Item: &ilink.Item{MsgID: refID}},
+		}},
+	}
+	envelope, ok := adapter.envelopeFromMessage(second)
+	if !ok {
+		t.Fatal("second message must convert")
+	}
+	if envelope.Quote() != "这是一篇讲缓存的文章" {
+		t.Fatalf("quote = %q", envelope.Quote())
+	}
+}
+
+func TestExtractRefMessageIDFromRaw(t *testing.T) {
+	_ = newCaptureClient(t, `{"ret":0,"msgs":[{"message_id":21,"item_list":[{"type":1,"text_item":{"text":"回复"},"ref_msg":{"message_item":{"msg_id":"7536377267130550024"}}}]}]}`)
+	if got := captureClientTestCapture.refIDFor(21); got != "7536377267130550024" {
+		t.Fatalf("refID = %q", got)
 	}
 }

@@ -54,6 +54,10 @@ type IlinkAdapter struct {
 	logger    *slog.Logger
 	quotes    *rawQuoteCapture
 
+	recentMu    sync.Mutex
+	recentTexts map[string]string
+	recentOrder []string
+
 	connectedOnce sync.Once
 }
 
@@ -115,13 +119,14 @@ func NewIlinkAdapter(cfg IlinkConfig) (*IlinkAdapter, error) {
 		options = append(options, ilink.WithBaseURL(cfg.BaseURL))
 	}
 	return &IlinkAdapter{
-		client:    ilink.NewClient(token, options...),
-		quotes:    quotes,
-		token:     token,
-		baseURL:   strings.TrimRight(base, "/"),
-		http:      httpClient,
-		accountID: accountID,
-		logger:    logger,
+		client:      ilink.NewClient(token, options...),
+		quotes:      quotes,
+		recentTexts: make(map[string]string, 256),
+		token:       token,
+		baseURL:     strings.TrimRight(base, "/"),
+		http:        httpClient,
+		accountID:   accountID,
+		logger:      logger,
 	}, nil
 }
 
@@ -339,10 +344,21 @@ func (a *IlinkAdapter) envelopeFromMessage(msg *ilink.Message) (Envelope, bool) 
 		return Envelope{}, false
 	}
 	if eventType == EventMessageText {
+		// 先记住本条正文，供「用户引用自己之前那条消息」时按 ID 反查。
+		if text, ok := payload["text"].(string); ok && strings.TrimSpace(text) != "" {
+			a.rememberRecentText(externalIDOf(msg), text)
+		}
 		if _, hasQuote := payload["quote"]; !hasQuote {
 			if quote := a.quotes.quoteFor(msg.MessageID); quote != "" {
 				payload["quote"] = quote
 				payload["quote_source"] = "raw"
+			} else if refID := a.quotes.refIDFor(msg.MessageID); refID != "" {
+				// 入站 ref_msg 通常只带被引用消息 ID：用本地缓存反查原文。
+				payload["ref_message_id"] = refID
+				if quoted := a.lookupRecentText(refID); quoted != "" {
+					payload["quote"] = quoted
+					payload["quote_source"] = "id"
+				}
 			} else if keys := a.quotes.keysFor(msg.MessageID); len(keys) > 0 {
 				payload["msg_keys"] = strings.Join(keys, ",")
 			}
@@ -661,4 +677,40 @@ func LoginIlink(ctx context.Context, onQR func(url, rawQRCode string)) (ilink.To
 		onQR(session.URL, session.QRCode)
 	}
 	return session.Wait(ctx)
+}
+
+// externalIDOf 返回消息的字符串 ID（与 envelope 的 ExternalMessageID 保持一致）。
+func externalIDOf(msg *ilink.Message) string {
+	return strconv.FormatInt(msg.MessageID, 10)
+}
+
+// rememberRecentText 缓存最近入站正文（有界），用于引用 ID 反查。
+func (a *IlinkAdapter) rememberRecentText(messageID, text string) {
+	if a == nil || messageID == "" || text == "" {
+		return
+	}
+	a.recentMu.Lock()
+	defer a.recentMu.Unlock()
+	if a.recentTexts == nil {
+		a.recentTexts = make(map[string]string, 256)
+	}
+	if _, exists := a.recentTexts[messageID]; !exists {
+		a.recentOrder = append(a.recentOrder, messageID)
+	}
+	a.recentTexts[messageID] = truncateRef(text, 500)
+	for len(a.recentOrder) > 256 {
+		oldest := a.recentOrder[0]
+		a.recentOrder = a.recentOrder[1:]
+		delete(a.recentTexts, oldest)
+	}
+}
+
+// lookupRecentText 按消息 ID 反查缓存的正文。
+func (a *IlinkAdapter) lookupRecentText(messageID string) string {
+	if a == nil || messageID == "" {
+		return ""
+	}
+	a.recentMu.Lock()
+	defer a.recentMu.Unlock()
+	return a.recentTexts[messageID]
 }
