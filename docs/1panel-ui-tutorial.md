@@ -19,7 +19,7 @@
 2. 点 **拉取镜像**，镜像名填：
 
 ```text
-ghcr.io/liseezn/wpbot-relay:1.0.4
+ghcr.io/liseezn/wpbot-relay:1.0.5
 ```
 
 3. 点 **确认**，等待状态变为“成功”。
@@ -37,7 +37,7 @@ ghcr.io/liseezn/wpbot-relay:1.0.4
 ```yaml
 services:
   relay:
-    image: ghcr.io/liseezn/wpbot-relay:1.0.4
+    image: ghcr.io/liseezn/wpbot-relay:1.0.5
     container_name: wpbot-relay
     restart: unless-stopped
     environment:
@@ -169,7 +169,7 @@ find /opt/wpbot-backups -name '*.db' -mtime +14 -delete
 ## 10. 升级与重建（界面）
 
 1. 先按第 9 节备份。
-2. **容器 → 镜像 → 拉取镜像**：`ghcr.io/liseezn/wpbot-relay:1.0.4`（换成新版本号）。
+2. **容器 → 镜像 → 拉取镜像**：`ghcr.io/liseezn/wpbot-relay:1.0.5`（换成新版本号）。
 3. **容器 → 编排 → wpbot-relay → 编辑**：把 `image:` 的版本号改掉 → 保存。
 4. 编排详情点 **重建/启动**（不同版本按钮名可能是“重新部署”）；等 healthy。
 5. 编排 → 终端执行 `wpbot-relay migrate status` 与 `curl -fsS http://127.0.0.1:8080/readyz` 确认。
