@@ -64,6 +64,17 @@
     return out;
   }
 
+  function formatDuration(seconds) {
+    var total = Math.max(0, Math.floor(Number(seconds) || 0));
+    var days = Math.floor(total / 86400);
+    var hours = Math.floor((total % 86400) / 3600);
+    var minutes = Math.floor((total % 3600) / 60);
+    if (days > 0) return days + ' 天 ' + hours + ' 小时';
+    if (hours > 0) return hours + ' 小时 ' + minutes + ' 分';
+    if (minutes > 0) return minutes + ' 分';
+    return total + ' 秒';
+  }
+
   function Icon(props) {
     var node = ICONS[props.name] || ICONS.Circle || FALLBACK_NODE;
     var children = iconChildren(node);
