@@ -58,6 +58,9 @@ type IlinkAdapter struct {
 	recentTexts map[string]string
 	recentOrder []string
 
+	outboundMu   sync.Mutex
+	lastOutbound map[string]outboundReply
+
 	connectedOnce sync.Once
 }
 
@@ -119,14 +122,15 @@ func NewIlinkAdapter(cfg IlinkConfig) (*IlinkAdapter, error) {
 		options = append(options, ilink.WithBaseURL(cfg.BaseURL))
 	}
 	return &IlinkAdapter{
-		client:      ilink.NewClient(token, options...),
-		quotes:      quotes,
-		recentTexts: make(map[string]string, 256),
-		token:       token,
-		baseURL:     strings.TrimRight(base, "/"),
-		http:        httpClient,
-		accountID:   accountID,
-		logger:      logger,
+		client:       ilink.NewClient(token, options...),
+		quotes:       quotes,
+		recentTexts:  make(map[string]string, 256),
+		lastOutbound: make(map[string]outboundReply, 64),
+		token:        token,
+		baseURL:      strings.TrimRight(base, "/"),
+		http:         httpClient,
+		accountID:    accountID,
+		logger:       logger,
 	}, nil
 }
 
@@ -307,7 +311,9 @@ func (a *IlinkAdapter) sendSegment(ctx context.Context, reply Reply, segment Seg
 		return Failed(failureCode, 0), nil
 	}
 	// 官方协议：sendmessage 成功响应为 {"ret":0,"errmsg":""}，不含 message_id。
-	// ret=0 即视为送达（Sent）。
+	// ret=0 即视为送达（Sent）。因为拿不到出站 ID，记下最近一条回复文本，
+	// 供「用户引用机器人上一条消息」时按时间兜底反查。
+	a.rememberOutbound(reply.To, segment.Text)
 	a.logger.Debug("ilink: sendmessage accepted",
 		"event", "channel.sent", "request_id", reply.RequestID, "ret", parsed.Ret)
 	return Sent(parsed.MessageID), nil
@@ -358,6 +364,13 @@ func (a *IlinkAdapter) envelopeFromMessage(msg *ilink.Message) (Envelope, bool) 
 				if quoted := a.lookupRecentText(refID); quoted != "" {
 					payload["quote"] = quoted
 					payload["quote_source"] = "id"
+				}
+			} else if hasRefItem(msg) {
+				// 引用的是机器人自己发出的消息：上游不回传出站 message_id，
+				// 按「该用户最近一条机器人回复」兜底（仅在确实带 ref 时启用）。
+				if quoted := a.lastOutboundText(msg.From); quoted != "" {
+					payload["quote"] = quoted
+					payload["quote_source"] = "last_reply"
 				}
 			} else if keys := a.quotes.keysFor(msg.MessageID); len(keys) > 0 {
 				payload["msg_keys"] = strings.Join(keys, ",")
@@ -713,4 +726,42 @@ func (a *IlinkAdapter) lookupRecentText(messageID string) string {
 	a.recentMu.Lock()
 	defer a.recentMu.Unlock()
 	return a.recentTexts[messageID]
+}
+
+// outboundReply 是机器人最近一次回复的文本与时间（用于引用兜底）。
+type outboundReply struct {
+	text string
+	at   time.Time
+}
+
+// rememberOutbound 记录最近一条出站回复文本（按用户）。
+func (a *IlinkAdapter) rememberOutbound(userID, text string) {
+	userID = strings.TrimSpace(userID)
+	text = strings.TrimSpace(text)
+	if a == nil || userID == "" || text == "" {
+		return
+	}
+	a.outboundMu.Lock()
+	defer a.outboundMu.Unlock()
+	if a.lastOutbound == nil {
+		a.lastOutbound = make(map[string]outboundReply, 64)
+	}
+	a.lastOutbound[userID] = outboundReply{text: truncateRef(text, 500), at: time.Now()}
+}
+
+// lastOutboundText 返回该用户最近一条机器人回复（10 分钟内），否则空串。
+func (a *IlinkAdapter) lastOutboundText(userID string) string {
+	if a == nil {
+		return ""
+	}
+	a.outboundMu.Lock()
+	defer a.outboundMu.Unlock()
+	entry, ok := a.lastOutbound[strings.TrimSpace(userID)]
+	if !ok {
+		return ""
+	}
+	if time.Since(entry.at) > 10*time.Minute {
+		return ""
+	}
+	return entry.text
 }

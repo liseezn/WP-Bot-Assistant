@@ -116,3 +116,43 @@ func TestExtractRefMessageIDFromRaw(t *testing.T) {
 		t.Fatalf("refID = %q", got)
 	}
 }
+
+func TestAdapterResolvesQuoteOfBotReply(t *testing.T) {
+	// 用户引用机器人上一条回复：上游不回传出站 message_id，按最近回复兜底。
+	adapter := &IlinkAdapter{
+		quotes: newRawQuoteCapture(), accountID: "default",
+		recentTexts: map[string]string{}, lastOutbound: map[string]outboundReply{},
+	}
+	adapter.rememberOutbound("u1", "文章已创建（ID 42），下一步：发布 42")
+	msg := &ilink.Message{
+		MessageID: 2001, From: "u1",
+		Items: []ilink.Item{{
+			Type:   ilink.ItemTypeText,
+			Text:   &ilink.TextItem{Text: "把这篇文章发布"},
+			RefMsg: &ilink.RefMessage{Item: &ilink.Item{MsgID: "999"}},
+		}},
+	}
+	envelope, ok := adapter.envelopeFromMessage(msg)
+	if !ok {
+		t.Fatal("envelope must be built")
+	}
+	if !strings.Contains(envelope.Quote(), "文章已创建") {
+		t.Fatalf("quote = %q", envelope.Quote())
+	}
+}
+
+func TestAdapterDoesNotInjectQuoteWithoutRef(t *testing.T) {
+	adapter := &IlinkAdapter{
+		quotes: newRawQuoteCapture(), accountID: "default",
+		recentTexts: map[string]string{}, lastOutbound: map[string]outboundReply{},
+	}
+	adapter.rememberOutbound("u1", "上一条回复")
+	msg := &ilink.Message{
+		MessageID: 2002, From: "u1",
+		Items: []ilink.Item{{Type: ilink.ItemTypeText, Text: &ilink.TextItem{Text: "普通消息"}}},
+	}
+	envelope, _ := adapter.envelopeFromMessage(msg)
+	if envelope.Quote() != "" {
+		t.Fatalf("quote = %q, want empty", envelope.Quote())
+	}
+}
