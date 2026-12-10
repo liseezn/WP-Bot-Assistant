@@ -171,16 +171,28 @@ func (b *Bridge) handleText(ctx context.Context, envelope channel.Envelope) {
 
 	quote := envelope.Quote()
 	if quote == "" {
-		// 排障：记录上游 payload 里与引用相关的诊断字段。
+		// 上游 ref_msg 常只带被引用消息 ID：按 ID 精确反查，再回退最近回复（持久化，重启不丢）。
 		var payload map[string]any
-		if json.Unmarshal(envelope.Payload, &payload) == nil {
-			if payload["item_types"] != nil || payload["msg_keys"] != nil || payload["has_ref"] != nil {
+		_ = json.Unmarshal(envelope.Payload, &payload)
+		refID, _ := payload["ref_message_id"].(string)
+		hasRef, _ := payload["has_ref"].(bool)
+		if refID != "" || hasRef {
+			quote = b.processor.resolveQuotedText(ctx, refID, *envelope.ExternalUserID)
+			if quote != "" {
+				b.logger.Info("channel quote resolved",
+					"event", "channel.quote_resolved",
+					"channel_account_id", envelope.ChannelAccountID,
+					"ref_message_id", refID,
+					"has_ref", hasRef,
+				)
+			} else {
 				b.logger.Warn("channel quote missing",
 					"event", "channel.quote_missing",
 					"channel_account_id", envelope.ChannelAccountID,
+					"ref_message_id", refID,
+					"has_ref", hasRef,
 					"item_types", payload["item_types"],
 					"msg_keys", payload["msg_keys"],
-					"has_ref", payload["has_ref"],
 				)
 			}
 		}
@@ -309,6 +321,7 @@ func (b *Bridge) sendSegments(ctx context.Context, envelope channel.Envelope, re
 		if result.ChannelMessageID != nil {
 			messageID = *result.ChannelMessageID
 		}
+		b.processor.saveOutboundText(ctx, *envelope.ExternalUserID, texts)
 		b.logger.Info("channel reply sent",
 			"event", "channel.sent",
 			"request_id", requestID,

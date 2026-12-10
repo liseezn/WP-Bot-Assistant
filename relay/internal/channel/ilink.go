@@ -350,6 +350,13 @@ func (a *IlinkAdapter) envelopeFromMessage(msg *ilink.Message) (Envelope, bool) 
 		return Envelope{}, false
 	}
 	if eventType == EventMessageText {
+		// 无论能否解析出引用，都把 ref 信息带给 Relay（排障 + 持久化反查）。
+		if hasRefItem(msg) {
+			payload["has_ref"] = true
+		}
+		if refID := a.quotes.refIDFor(msg.MessageID); refID != "" {
+			payload["ref_message_id"] = refID
+		}
 		// 先记住本条正文，供「用户引用自己之前那条消息」时按 ID 反查。
 		if text, ok := payload["text"].(string); ok && strings.TrimSpace(text) != "" {
 			a.rememberRecentText(externalIDOf(msg), text)

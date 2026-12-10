@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 1.0.6 — 2026-12-10
+
+### Fixed — 引用反查持久化
+
+- 迁移 0014 `message_texts`：持久化最近入站正文（带 message_id）与机器人出站回复文本，**重启后引用仍可反查**（此前只在内存，重启即失效 —— 日志里「启动 1 分钟内引用」必然命中不到）。
+- 桥接层统一解析顺序：ref message_id 精确反查 → 该用户 10 分钟内最近机器人回复；命中记 `channel.quote_resolved`，未命中 `channel.quote_missing` 带 `ref_message_id`。
+- 通道层无论是否解析出引用，都在 payload 带 `has_ref` / `ref_message_id`，便于排障。
+- 测试：Go 487（+1：缓存写入/按 ID 查/最近出站/时间窗）。
+
+
+
 ## 1.0.5 — 2026-12-09
 
 ### Fixed — 引用机器人回复的兜底
