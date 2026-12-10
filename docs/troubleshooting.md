@@ -158,5 +158,6 @@ docker compose exec relay /app/wpbot-relay backup --to /backup/wpbot-$(date +%F)
    - 原始报文里 `refer*`/`quote*`/`ref_msg`/卡片 XML `<refermsg><title>` 的文本（`quote_source=raw`）；
    - 入站 `ref_msg` 只有被引用消息 ID 时，用本地最近正文缓存反查（`quote_source=id`，缓存 256 条、进程内）；
    - 引用的是机器人自己的消息（上游不回传出站 ID）：按该用户 10 分钟内最近一条机器人回复兜底（`quote_source=last_reply`），仅在确实带 ref 时启用；
+   - 上述缓存已持久化到 `message_texts`（迁移 0014），重启后仍可反查；日志 `channel.quote_resolved` 表示命中、`channel.quote_missing` 带 `ref_message_id` 表示没命中。
    - 解析 ID 时保留字符串形式，避免超过 2^53 的大整数精度丢失。
 4. 排查：日志 `channel.quote_missing`（`item_types` / `msg_keys` / `has_ref`）说明原始报文里也没有引用字段；`channel.message_unsupported` 说明整条消息类型无法识别。把这两行发给我即可定位。

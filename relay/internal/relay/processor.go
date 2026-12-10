@@ -56,6 +56,9 @@ func (p *Processor) Handle(ctx context.Context, in Inbound) Reply {
 		return Reply{RequestID: requestID, Segments: splitSegments(duplicateText()), Replayed: true}
 	}
 
+	// 缓存入站正文：引用回复时按 message_id 反查原文（上游 ref_msg 常只带 ID）。
+	p.saveInboundText(ctx, in.ExternalMessageID, in.ExternalUserID, text)
+
 	reply := p.process(ctx, in, account, text, requestID)
 
 	if reply.ErrorCode == "" {

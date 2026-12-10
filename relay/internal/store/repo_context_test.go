@@ -115,3 +115,41 @@ func TestPurgeExpiredConversations(t *testing.T) {
 		t.Fatalf("history after purge = %d", len(history))
 	}
 }
+
+func TestMessageTextCache(t *testing.T) {
+	st := openMigratedStore(t)
+	ctx := context.Background()
+	account, err := st.EnsureChannelAccount(ctx, "ilink", "default")
+	if err != nil {
+		t.Fatalf("EnsureChannelAccount: %v", err)
+	}
+	if err := st.SaveMessageText(ctx, MessageTextInput{
+		ChannelAccountID: account.ID, Direction: MessageTextIn,
+		ExternalUserID: "u1", ExternalMessageID: "7536746101469442568", Text: "被引用的入站原文",
+	}); err != nil {
+		t.Fatalf("SaveMessageText in: %v", err)
+	}
+	if text, err := st.FindInboundText(ctx, account.ID, "7536746101469442568"); err != nil || text != "被引用的入站原文" {
+		t.Fatalf("FindInboundText = %q err=%v", text, err)
+	}
+	if err := st.SaveMessageText(ctx, MessageTextInput{
+		ChannelAccountID: account.ID, Direction: MessageTextOut,
+		ExternalUserID: "u1", Text: "机器人回复一",
+	}); err != nil {
+		t.Fatalf("SaveMessageText out: %v", err)
+	}
+	if err := st.SaveMessageText(ctx, MessageTextInput{
+		ChannelAccountID: account.ID, Direction: MessageTextOut,
+		ExternalUserID: "u1", Text: "机器人回复二",
+	}); err != nil {
+		t.Fatalf("SaveMessageText out 2: %v", err)
+	}
+	since := "2000-01-01T00:00:00.000Z"
+	if text, err := st.LastOutboundText(ctx, account.ID, "u1", since); err != nil || text != "机器人回复二" {
+		t.Fatalf("LastOutboundText = %q err=%v", text, err)
+	}
+	// 未来时间窗查不到。
+	if text, _ := st.LastOutboundText(ctx, account.ID, "u1", "2999-01-01T00:00:00.000Z"); text != "" {
+		t.Fatalf("future window = %q", text)
+	}
+}
