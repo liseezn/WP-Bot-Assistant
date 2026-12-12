@@ -2221,6 +2221,15 @@
       name: live ? 'Pause' : 'Play',
       size: 13
     })), /*#__PURE__*/React.createElement("button", {
+      className: "btn btn-ghost",
+      title: "\u5BFC\u51FA\u6700\u8FD1 20 \u6761\u5165\u7AD9\u6D88\u606F\u7684\u5F15\u7528\u7ED3\u6784\uFF08JSON\uFF09\uFF0C\u7528\u4E8E\u6392\u67E5\u5F15\u7528\u4E0D\u751F\u6548",
+      onClick: function () {
+        window.open('/admin/api/diagnostics/quote', '_blank');
+      }
+    }, /*#__PURE__*/React.createElement(Icon, {
+      name: "Download",
+      size: 13
+    }), " \u5F15\u7528\u8BCA\u65AD"), /*#__PURE__*/React.createElement("button", {
       className: "icon-btn",
       title: "\u7ACB\u5373\u5237\u65B0",
       onClick: logs.reload

@@ -1005,3 +1005,27 @@ func TestSystemInfoAPI(t *testing.T) {
 		t.Fatalf("site payload = %v", first)
 	}
 }
+
+func TestQuoteDiagnosticsAPI(t *testing.T) {
+	f := newAdminFixture(t, "test-password-123")
+	response, _ := f.request(t, http.MethodPost, "/admin/api/login",
+		map[string]any{"username": "站长", "password": "test-password-123"}, "", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", response.StatusCode)
+	}
+	cookie := sessionCookie(t, response)
+
+	response, payload := f.request(t, http.MethodGet, "/admin/api/diagnostics/quote", nil, cookie, "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("diagnostics = %d payload=%v", response.StatusCode, payload)
+	}
+	if payload["version"] != f.version {
+		t.Fatalf("version = %v", payload["version"])
+	}
+	if _, ok := payload["entries"]; !ok {
+		t.Fatalf("entries missing: %v", payload)
+	}
+	if payload["note"] == "" {
+		t.Fatal("note missing")
+	}
+}
