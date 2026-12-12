@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 1.0.8 — 2026-12-12
+
+### Added — 启动日志输出版本号
+
+- `http server started` 日志增加 `version`，从日志就能确认线上跑的是哪个版本（此前只有 schema_version，无法区分 1.0.6/1.0.7）。
+- 新增集成测试 `TestIlinkRunKeepsRawRef`：经真实 SDK 轮询链路验证 `ref_message_id` 与 `ref_raw` 会进入 envelope（排除「capture 没生效」的可能）。
+- 测试：Go 490（+1）。
+
+
+
 ## 1.0.7 — 2026-12-12
 
 ### Fixed — 停止错误注入引用 + 输出 ref 原始结构
