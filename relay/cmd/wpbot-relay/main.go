@@ -77,7 +77,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "1.0.8"
+	version   = "1.0.9"
 	commit    = ""
 	buildTime = ""
 )
@@ -372,8 +372,13 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	}
 	ilinkCfg := *cfg
 	ilinkCfg.IlinkCredentialRef = ilinkCredentialFile
+	var channelDiagnostics func() []map[string]any
 	supervisor, err := channelrt.New(context.Background(), func() (*relay.Bridge, error) {
-		return buildIlinkBridge(ilinkCfg, processor, logger)
+		bridge, adapter, buildErr := buildIlinkBridge(ilinkCfg, processor, logger)
+		if buildErr == nil && adapter != nil {
+			channelDiagnostics = adapter.DiagSnapshot
+		}
+		return bridge, buildErr
 	}, logger)
 	if err != nil {
 		logger.Error("build channel supervisor failed",
@@ -414,6 +419,12 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	}
 	startedAt := time.Now()
 	adminHandler, err := admin.New(admin.Options{
+		ChannelDiagnostics: func() []map[string]any {
+			if channelDiagnostics == nil {
+				return nil
+			}
+			return channelDiagnostics()
+		},
 		Store: st, Auth: authService, Manager: settingsManager, Logger: logger,
 		Version: version, StartedAt: startedAt,
 		IlinkLogin: func(ctx context.Context, onQR func(scanURL, qrCode string)) error {
@@ -652,14 +663,14 @@ func credentialFileExists(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-func buildIlinkBridge(cfg config.Config, processor *relay.Processor, logger *slog.Logger) (*relay.Bridge, error) {
+func buildIlinkBridge(cfg config.Config, processor *relay.Processor, logger *slog.Logger) (*relay.Bridge, *channel.IlinkAdapter, error) {
 	adapter, err := channel.NewIlinkAdapter(channel.IlinkConfig{
 		CredentialFile:    cfg.IlinkCredentialRef,
 		Logger:            logger,
 		LastReplyFallback: cfg.QuoteLastReplyFallback,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	bridge, err := relay.NewBridge(relay.BridgeOptions{
 		Processor: processor,
@@ -667,9 +678,9 @@ func buildIlinkBridge(cfg config.Config, processor *relay.Processor, logger *slo
 		Logger:    logger,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return bridge, nil
+	return bridge, adapter, nil
 }
 
 // buildAIProviderRuntime 按热更新运行快照构造模型客户端。

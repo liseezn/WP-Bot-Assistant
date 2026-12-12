@@ -19,7 +19,7 @@
 2. 点 **拉取镜像**，镜像名填：
 
 ```text
-ghcr.io/liseezn/wpbot-relay:1.0.8
+ghcr.io/liseezn/wpbot-relay:1.0.9
 ```
 
 3. 点 **确认**，等待状态变为“成功”。
@@ -37,7 +37,7 @@ ghcr.io/liseezn/wpbot-relay:1.0.8
 ```yaml
 services:
   relay:
-    image: ghcr.io/liseezn/wpbot-relay:1.0.8
+    image: ghcr.io/liseezn/wpbot-relay:1.0.9
     container_name: wpbot-relay
     restart: unless-stopped
     environment:
@@ -135,7 +135,7 @@ ssh -L 18080:127.0.0.1:18080 <user>@<server>
 - **最近任务 / 最近审计**：查看任务状态、尝试次数与审计事件；失败/取消/待对账任务可点「重试」重新入队。
 - **用户 / 身份**：查看用户与已绑定微信身份，可一键「解绑」；用户列表可开启「自动确认」（该用户高风险操作不再要求确认码，默认关闭）。
 - **最近消息耗时**：最新 20 条处理的 `duration_ms`，用于定位“回复慢”卡在模型还是 WordPress。
-- **日志**：实时查看 Relay 最近 200 条日志（含 `channel.sent` 的 `message_id`），每 3 秒刷新。
+- **日志**：实时查看 Relay 最近 200 条日志（含 `channel.sent` 的 `message_id`），每 3 秒刷新；右上角「引用诊断」可导出最近 20 条入站引用结构（JSON）。
 - **通道**：会话过期后显示红色横幅「会话已过期，需要重新扫码」，提示先扫码再启动，避免用旧凭据空转。
 - **测试 AI 连接**：系统设置里点「测试 AI 连接」，验证 Key/端点/模型并显示耗时与错误。
 
@@ -169,7 +169,7 @@ find /opt/wpbot-backups -name '*.db' -mtime +14 -delete
 ## 10. 升级与重建（界面）
 
 1. 先按第 9 节备份。
-2. **容器 → 镜像 → 拉取镜像**：`ghcr.io/liseezn/wpbot-relay:1.0.8`（换成新版本号）。
+2. **容器 → 镜像 → 拉取镜像**：`ghcr.io/liseezn/wpbot-relay:1.0.9`（换成新版本号）。
 3. **容器 → 编排 → wpbot-relay → 编辑**：把 `image:` 的版本号改掉 → 保存。
 4. 编排详情点 **重建/启动**（不同版本按钮名可能是“重新部署”）；等 healthy。
 5. 编排 → 终端执行 `wpbot-relay migrate status` 与 `curl -fsS http://127.0.0.1:8080/readyz` 确认。

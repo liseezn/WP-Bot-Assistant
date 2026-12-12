@@ -105,6 +105,8 @@ type Options struct {
 	// Version 是 Relay 版本号（构建时注入），StartedAt 是进程启动时间。
 	Version   string
 	StartedAt time.Time
+	// ChannelDiagnostics 返回最近入站消息的引用诊断（可为空）。
+	ChannelDiagnostics func() []map[string]any
 }
 
 // ilinkSession 是一次扫码登录的进度。
@@ -127,13 +129,14 @@ type ReconcileResult struct {
 }
 
 type Handler struct {
-	store     *store.Store
-	auth      *adminauth.Service
-	manager   *settings.Manager
-	logger    *slog.Logger
-	now       func() time.Time
-	version   string
-	startedAt time.Time
+	store              *store.Store
+	auth               *adminauth.Service
+	manager            *settings.Manager
+	logger             *slog.Logger
+	now                func() time.Time
+	version            string
+	startedAt          time.Time
+	channelDiagnostics func() []map[string]any
 
 	ilinkLogin    LoginFunc
 	ilinkRef      string
@@ -168,7 +171,8 @@ func New(opts Options) (*Handler, error) {
 		version: opts.Version, startedAt: opts.StartedAt,
 		ilinkLogin: opts.IlinkLogin, ilinkRef: opts.IlinkCredentialRef,
 		ilinkSDK: opts.IlinkSDK, ilinkControl: opts.IlinkController,
-		aiTest: opts.AITest, siteCheck: opts.SiteCheck, reconcile: opts.Reconcile,
+		channelDiagnostics: opts.ChannelDiagnostics,
+		aiTest:             opts.AITest, siteCheck: opts.SiteCheck, reconcile: opts.Reconcile,
 		timings: opts.Timings, logs: opts.Logs,
 		ilinkSessions: make(map[string]*ilinkSession),
 	}, nil
@@ -207,6 +211,7 @@ func (h *Handler) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/api/tasks/{id}/reconcile", h.handleTaskReconcile)
 	mux.HandleFunc("POST /admin/api/tasks/{id}/cancel", h.handleTaskCancel)
 	mux.HandleFunc("GET /admin/api/system", h.handleSystemInfo)
+	mux.HandleFunc("GET /admin/api/diagnostics/quote", h.handleQuoteDiagnostics)
 	mux.HandleFunc("GET /admin/api/users", h.handleUsers)
 	mux.HandleFunc("PATCH /admin/api/users/{id}", h.handleUserUpdate)
 	mux.HandleFunc("GET /admin/api/principals", h.handlePrincipals)
@@ -760,6 +765,25 @@ func (h *Handler) handleTaskReconcile(w http.ResponseWriter, r *http.Request) {
 	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "task_id": id, "outcome": result.Outcome, "detail": result.Detail,
+	})
+}
+
+// handleQuoteDiagnostics 返回最近引用相关的原始结构，便于一次性定位（无需翻日志）。
+func (h *Handler) handleQuoteDiagnostics(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAuth(w, r); !ok {
+		return
+	}
+	entries := []map[string]any{}
+	if h.channelDiagnostics != nil {
+		entries = h.channelDiagnostics()
+	}
+	applied, expected, _ := h.store.SchemaVersion(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"version":      h.version,
+		"schema":       map[string]any{"applied": applied, "expected": expected},
+		"generated_at": h.now().UTC().Format("2006-01-02T15:04:05.000Z"),
+		"entries":      entries,
+		"note":         "entries 为最近 20 条入站消息：ref_raw 是上游 ref 结构的原始 JSON（截断 800）；为空表示上游未给出 ref 字段或该条不是文本消息。",
 	})
 }
 

@@ -1344,6 +1344,10 @@
             <button className="icon-btn" title={live ? '暂停自动刷新' : '恢复自动刷新'} onClick={function () { setLive(!live); }}>
               <Icon name={live ? 'Pause' : 'Play'} size={13} />
             </button>
+            <button className="btn btn-ghost" title="导出最近 20 条入站消息的引用结构（JSON），用于排查引用不生效"
+              onClick={function () { window.open('/admin/api/diagnostics/quote', '_blank'); }}>
+              <Icon name="Download" size={13} /> 引用诊断
+            </button>
             <button className="icon-btn" title="立即刷新" onClick={logs.reload}><Icon name="RefreshCw" size={13} /></button>
             <button className="icon-btn" title="复制全部" onClick={copyLogs}><Icon name="Copy" size={13} /></button>
             <button className="icon-btn" title="下载 .txt" onClick={downloadLogs}><Icon name="Download" size={13} /></button>

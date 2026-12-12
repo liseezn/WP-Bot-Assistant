@@ -60,6 +60,9 @@ type IlinkAdapter struct {
 	recentTexts map[string]string
 	recentOrder []string
 
+	diagMu   sync.Mutex
+	diagRing []map[string]any
+
 	outboundMu        sync.Mutex
 	lastOutbound      map[string]outboundReply
 	lastReplyFallback bool
@@ -363,6 +366,18 @@ func (a *IlinkAdapter) envelopeFromMessage(msg *ilink.Message) (Envelope, bool) 
 		if refRaw := a.quotes.refRawFor(msg.MessageID); refRaw != "" {
 			payload["ref_raw"] = refRaw
 		}
+		a.rememberDiagnostic(map[string]any{
+			"external_message_id": externalIDOf(msg),
+			"event_type":          eventType,
+			"text_length":         len([]rune(stringValueOf(payload["text"]))),
+			"has_ref":             payload["has_ref"],
+			"ref_message_id":      payload["ref_message_id"],
+			"ref_raw":             payload["ref_raw"],
+			"item_types":          payload["item_types"],
+			"quote_source":        payload["quote_source"],
+			"quote_length":        len([]rune(stringValueOf(payload["quote"]))),
+			"received_at":         time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
+		})
 		// 先记住本条正文，供「用户引用自己之前那条消息」时按 ID 反查。
 		if text, ok := payload["text"].(string); ok && strings.TrimSpace(text) != "" {
 			a.rememberRecentText(externalIDOf(msg), text)
@@ -777,4 +792,34 @@ func (a *IlinkAdapter) lastOutboundText(userID string) string {
 		return ""
 	}
 	return entry.text
+}
+
+// rememberDiagnostic 记录最近入站消息的引用诊断（环形，最多 20 条）。
+func (a *IlinkAdapter) rememberDiagnostic(entry map[string]any) {
+	a.diagMu.Lock()
+	defer a.diagMu.Unlock()
+	a.diagRing = append(a.diagRing, entry)
+	if len(a.diagRing) > 20 {
+		a.diagRing = a.diagRing[len(a.diagRing)-20:]
+	}
+}
+
+// DiagSnapshot 返回最近入站消息的引用诊断（新到旧），供管理台一键导出。
+func (a *IlinkAdapter) DiagSnapshot() []map[string]any {
+	if a == nil {
+		return nil
+	}
+	a.diagMu.Lock()
+	defer a.diagMu.Unlock()
+	out := make([]map[string]any, 0, len(a.diagRing))
+	for index := len(a.diagRing) - 1; index >= 0; index-- {
+		out = append(out, a.diagRing[index])
+	}
+	return out
+}
+
+// stringValueOf 安全取字符串值。
+func stringValueOf(value any) string {
+	text, _ := value.(string)
+	return text
 }

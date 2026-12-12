@@ -9,6 +9,16 @@
 
 ## 未发布（Unreleased）
 
+## 1.0.9 — 2026-12-12
+
+### Added — 一键引用诊断导出
+
+- 新增 `GET /admin/api/diagnostics/quote`：返回版本、schema 与**最近 20 条入站消息的引用结构**（`ref_raw` 原始 JSON、`has_ref`、`ref_message_id`、`item_types`、`quote_source`），不需要再翻滚动日志。
+- 管理台「日志与诊断」页新增 **「引用诊断」** 按钮（新窗口打开上述 JSON）。
+- 测试：Go 491（+1）。
+
+
+
 ## 1.0.8 — 2026-12-12
 
 ### Added — 启动日志输出版本号

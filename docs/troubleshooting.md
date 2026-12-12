@@ -160,4 +160,5 @@ docker compose exec relay /app/wpbot-relay backup --to /backup/wpbot-$(date +%F)
    - 引用的是机器人自己的消息（上游不回传出站 ID）：默认**不兜底**（避免注入错误引用）；确需时设 `QUOTE_LAST_REPLY_FALLBACK=true`，按该用户 10 分钟内最近一条回复兜底（`quote_source=last_reply`）；
    - 上述缓存已持久化到 `message_texts`（迁移 0014），重启后仍可反查；日志 `channel.quote_resolved` 表示命中、`channel.quote_missing` 带 `ref_message_id` 与 `ref_raw`（原始 ref 结构，截断 800）表示没命中。
    - 解析 ID 时保留字符串形式，避免超过 2^53 的大整数精度丢失。
-4. 排查：日志 `channel.quote_missing`（`item_types` / `msg_keys` / `has_ref`）说明原始报文里也没有引用字段；`channel.message_unsupported` 说明整条消息类型无法识别。把这两行发给我即可定位。
+4. **一键诊断**：管理台「日志与诊断」页点 **「引用诊断」**（或直接访问 `GET /admin/api/diagnostics/quote`）可下载 JSON，内含版本、schema 与最近 20 条入站消息的 `ref_raw`/`has_ref`/`ref_message_id`，不用再翻滚动日志。
+5. 排查：日志 `channel.quote_missing`（`item_types` / `msg_keys` / `has_ref`）说明原始报文里也没有引用字段；`channel.message_unsupported` 说明整条消息类型无法识别。把这两行发给我即可定位。
