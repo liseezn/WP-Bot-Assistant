@@ -59,6 +59,7 @@ func TestLoadMinimalValidSet(t *testing.T) {
 		TaskBackoffBaseMS:        2000,
 		ContextV2Enabled:         true,
 		ToolPromptDynamic:        true,
+		QuoteLastReplyFallback:   false,
 		SiteEventPollSeconds:     60,
 		IlinkSessionFile:         defaultIlinkSessionFile,
 		IlinkReconnectBackoffMS:  defaultIlinkReconnectBackoffMS,

@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 1.0.7 — 2026-12-12
+
+### Fixed — 停止错误注入引用 + 输出 ref 原始结构
+
+- 「最近回复兜底」默认关闭（`QUOTE_LAST_REPLY_FALLBACK=false`）：日志证明它会把机器人自己的上一条回复当成引用注入，导致模型答非所问。
+- 引用解析只保留**按 message_id 精确反查**（持久化到 `message_texts`）；
+- `channel.quote_missing` 增加 `ref_raw`：上游 ref 结构的原始 JSON（截断 800 字符），可直接定位 iLink 到底给了什么。
+- 测试：Go 489（+2：兜底默认关闭、ref_raw 保留）。
+
+
+
 ## 1.0.6 — 2026-12-10
 
 ### Fixed — 引用反查持久化

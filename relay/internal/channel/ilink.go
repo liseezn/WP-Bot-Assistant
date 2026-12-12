@@ -39,6 +39,8 @@ type IlinkConfig struct {
 	BaseURL string
 	// HTTPClient 覆盖 HTTP 客户端，仅测试使用。
 	HTTPClient *http.Client
+	// LastReplyFallback 开启「引用机器人消息时用最近回复兜底」的启发式；默认关闭。
+	LastReplyFallback bool
 }
 
 // IlinkAdapter 把上游 lib-x/ilink SDK 接到 channel 契约。
@@ -58,8 +60,9 @@ type IlinkAdapter struct {
 	recentTexts map[string]string
 	recentOrder []string
 
-	outboundMu   sync.Mutex
-	lastOutbound map[string]outboundReply
+	outboundMu        sync.Mutex
+	lastOutbound      map[string]outboundReply
+	lastReplyFallback bool
 
 	connectedOnce sync.Once
 }
@@ -357,6 +360,9 @@ func (a *IlinkAdapter) envelopeFromMessage(msg *ilink.Message) (Envelope, bool) 
 		if refID := a.quotes.refIDFor(msg.MessageID); refID != "" {
 			payload["ref_message_id"] = refID
 		}
+		if refRaw := a.quotes.refRawFor(msg.MessageID); refRaw != "" {
+			payload["ref_raw"] = refRaw
+		}
 		// 先记住本条正文，供「用户引用自己之前那条消息」时按 ID 反查。
 		if text, ok := payload["text"].(string); ok && strings.TrimSpace(text) != "" {
 			a.rememberRecentText(externalIDOf(msg), text)
@@ -372,9 +378,9 @@ func (a *IlinkAdapter) envelopeFromMessage(msg *ilink.Message) (Envelope, bool) 
 					payload["quote"] = quoted
 					payload["quote_source"] = "id"
 				}
-			} else if hasRefItem(msg) {
+			} else if hasRefItem(msg) && a.lastReplyFallback {
 				// 引用的是机器人自己发出的消息：上游不回传出站 message_id，
-				// 按「该用户最近一条机器人回复」兜底（仅在确实带 ref 时启用）。
+				// 按「该用户最近一条机器人回复」兜底（默认关闭，避免注入错误引用）。
 				if quoted := a.lastOutboundText(msg.From); quoted != "" {
 					payload["quote"] = quoted
 					payload["quote_source"] = "last_reply"

@@ -177,7 +177,7 @@ func (b *Bridge) handleText(ctx context.Context, envelope channel.Envelope) {
 		refID, _ := payload["ref_message_id"].(string)
 		hasRef, _ := payload["has_ref"].(bool)
 		if refID != "" || hasRef {
-			quote = b.processor.resolveQuotedText(ctx, refID, *envelope.ExternalUserID)
+			quote = b.processor.resolveQuotedText(ctx, refID)
 			if quote != "" {
 				b.logger.Info("channel quote resolved",
 					"event", "channel.quote_resolved",
@@ -193,6 +193,7 @@ func (b *Bridge) handleText(ctx context.Context, envelope channel.Envelope) {
 					"has_ref", hasRef,
 					"item_types", payload["item_types"],
 					"msg_keys", payload["msg_keys"],
+					"ref_raw", payload["ref_raw"],
 				)
 			}
 		}
