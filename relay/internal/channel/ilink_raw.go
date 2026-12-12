@@ -19,6 +19,7 @@ type rawQuoteCapture struct {
 	mu       sync.Mutex
 	quotes   map[int64]string
 	refIDs   map[int64]string
+	refRaw   map[int64]string
 	msgKeys  map[int64][]string
 	maxItems int
 	order    []int64
@@ -28,6 +29,7 @@ func newRawQuoteCapture() *rawQuoteCapture {
 	return &rawQuoteCapture{
 		quotes:   make(map[int64]string, 64),
 		refIDs:   make(map[int64]string, 64),
+		refRaw:   make(map[int64]string, 64),
 		msgKeys:  make(map[int64][]string, 64),
 		maxItems: 256,
 	}
@@ -53,6 +55,16 @@ func (c *rawQuoteCapture) refIDFor(messageID int64) string {
 	return c.refIDs[messageID]
 }
 
+// refRawFor 返回该消息 ref 相关的原始 JSON（截断），用于排障。
+func (c *rawQuoteCapture) refRawFor(messageID int64) string {
+	if c == nil {
+		return ""
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.refRaw[messageID]
+}
+
 // keysFor 返回该消息在原始报文里的顶层字段名（诊断用）。
 func (c *rawQuoteCapture) keysFor(messageID int64) []string {
 	if c == nil {
@@ -63,7 +75,7 @@ func (c *rawQuoteCapture) keysFor(messageID int64) []string {
 	return c.msgKeys[messageID]
 }
 
-func (c *rawQuoteCapture) remember(messageID int64, quote, refID string, keys []string) {
+func (c *rawQuoteCapture) remember(messageID int64, quote, refID, refRaw string, keys []string) {
 	if c == nil || messageID == 0 {
 		return
 	}
@@ -74,6 +86,7 @@ func (c *rawQuoteCapture) remember(messageID int64, quote, refID string, keys []
 		c.order = c.order[1:]
 		delete(c.quotes, oldest)
 		delete(c.refIDs, oldest)
+		delete(c.refRaw, oldest)
 		delete(c.msgKeys, oldest)
 	}
 	c.order = append(c.order, messageID)
@@ -82,6 +95,9 @@ func (c *rawQuoteCapture) remember(messageID int64, quote, refID string, keys []
 	}
 	if refID != "" {
 		c.refIDs[messageID] = refID
+	}
+	if refRaw != "" {
+		c.refRaw[messageID] = refRaw
 	}
 	if len(keys) > 0 {
 		c.msgKeys[messageID] = keys
@@ -142,11 +158,12 @@ func (t *captureTransport) captureParse(body []byte) {
 			continue
 		}
 		refID := extractRefMessageID(message)
+		refRaw := extractRefRaw(message)
 		keys := make([]string, 0, len(message))
 		for key := range message {
 			keys = append(keys, key)
 		}
-		t.capture.remember(messageID, extractRawQuote(message), refID, keys)
+		t.capture.remember(messageID, extractRawQuote(message), refID, refRaw, keys)
 	}
 }
 
@@ -315,4 +332,46 @@ func numberField(value any) float64 {
 	default:
 		return 0
 	}
+}
+
+// extractRefRaw 返回消息里 ref 相关结构的原始 JSON（截断 800 字符），用于排障。
+func extractRefRaw(message map[string]any) string {
+	var found any
+	for key, value := range message {
+		lower := strings.ToLower(key)
+		if strings.Contains(lower, "ref") || strings.Contains(lower, "quot") {
+			found = map[string]any{key: value}
+			break
+		}
+	}
+	if found == nil {
+		items, ok := message["item_list"].([]any)
+		if !ok {
+			return ""
+		}
+		for _, raw := range items {
+			item, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			for key, value := range item {
+				lower := strings.ToLower(key)
+				if strings.Contains(lower, "ref") || strings.Contains(lower, "quot") {
+					found = map[string]any{"item." + key: value}
+					break
+				}
+			}
+			if found != nil {
+				break
+			}
+		}
+	}
+	if found == nil {
+		return ""
+	}
+	encoded, err := json.Marshal(found)
+	if err != nil {
+		return ""
+	}
+	return truncateRef(string(encoded), 800)
 }

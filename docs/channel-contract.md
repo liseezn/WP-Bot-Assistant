@@ -532,7 +532,7 @@ IL-04（断线重连）、IL-05（进程重启）、IL-06（凭据过期）、IL
 入站文本事件可带 `quote` 字段（iLink `ref_msg.title` 或 `ref_msg.message_item.text.text`，截断 500）。
 - 有正文 + 引用：`text` 为正文，`quote` 为被引用摘要；
 - 只有引用、没有正文：`text` 与 `quote` 都取引用摘要，并带 `from_ref=true`；
-- 入站 `ref_msg` 可能只带被引用消息 ID：适配器缓存最近 256 条入站正文，按 ID 反查（`quote_source=id`）；引用机器人回复时（上游不回传出站 ID）按最近 10 分钟该用户的上一条回复兜底（`quote_source=last_reply`）；ID 用字符串解析避免大整数精度丢失。
-- 兜底：适配器保留 `getupdates` 原始报文字段（`refer*`/`quote*`/`ref_msg`、卡片 XML `<refermsg><title>`），SDK 未映射时从原始报文补 `quote`（`quote_source=raw`）；仍缺失时日志 `channel.quote_missing` 带 `item_types`/`msg_keys`。
+- 入站 `ref_msg` 可能只带被引用消息 ID：适配器缓存最近 256 条入站正文，按 ID 反查（`quote_source=id`）；引用机器人回复时（上游不回传出站 ID）默认不兜底，需显式设置 `QUOTE_LAST_REPLY_FALLBACK=true`（`quote_source=last_reply`）；ID 用字符串解析避免大整数精度丢失。
+- 兜底：适配器保留 `getupdates` 原始报文字段（`refer*`/`quote*`/`ref_msg`、卡片 XML `<refermsg><title>`），SDK 未映射时从原始报文补 `quote`（`quote_source=raw`）；仍缺失时日志 `channel.quote_missing` 带 `ref_message_id`、`ref_raw`（原始 ref JSON）、`item_types`、`msg_keys`。
 - 出站引用气泡：iLink sendmessage 未暴露 `ref_msg`，本版机器人不主动构造引用气泡（只解析入站引用）。
 - 无法识别的 item（如 57）：`message.unknown` 事件带 `reason`、`item_types`、`has_ref`，Relay 记录 `channel.message_unsupported` 并回复提示。

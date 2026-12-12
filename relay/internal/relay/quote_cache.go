@@ -3,7 +3,6 @@ package relay
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/liseezn/wp-bot-assistant/relay/internal/store"
 )
@@ -46,19 +45,19 @@ func (p *Processor) saveOutboundText(ctx context.Context, userID string, texts [
 	}
 }
 
-// resolveQuotedText 解析引用：先按被引用消息 ID 精确反查，再回退到该用户 10 分钟内最近的机器人回复。
-func (p *Processor) resolveQuotedText(ctx context.Context, externalMessageID, userID string) string {
+// resolveQuotedText 按被引用消息 ID 精确反查缓存正文。
+//
+// 不再用「最近一条机器人回复」兜底：日志显示它会注入错误引用，
+// 导致模型对着自己的上一条回复作答。需要时由通道层显式开启。
+func (p *Processor) resolveQuotedText(ctx context.Context, externalMessageID string) string {
 	account, err := p.store.EnsureChannelAccount(ctx, ProviderDefault, ChannelAccountDefault)
 	if err != nil {
 		return ""
 	}
-	if strings.TrimSpace(externalMessageID) != "" {
-		if text, findErr := p.store.FindInboundText(ctx, account.ID, externalMessageID); findErr == nil && text != "" {
-			return text
-		}
+	if strings.TrimSpace(externalMessageID) == "" {
+		return ""
 	}
-	since := p.now().Add(-10 * time.Minute).UTC().Format(timeFormat)
-	if text, findErr := p.store.LastOutboundText(ctx, account.ID, userID, since); findErr == nil {
+	if text, findErr := p.store.FindInboundText(ctx, account.ID, externalMessageID); findErr == nil {
 		return text
 	}
 	return ""

@@ -64,7 +64,7 @@ func TestCaptureKeepsKeys(t *testing.T) {
 
 func TestAdapterUsesRawQuoteFallback(t *testing.T) {
 	adapter := &IlinkAdapter{quotes: newRawQuoteCapture(), accountID: "default"}
-	adapter.quotes.remember(15, "原始引用", "", []string{"message_id", "item_list"})
+	adapter.quotes.remember(15, "原始引用", "", "", []string{"message_id", "item_list"})
 	msg := &ilink.Message{
 		MessageID: 15, From: "u1",
 		Items: []ilink.Item{{Type: ilink.ItemTypeText, Text: &ilink.TextItem{Text: "帮我发布"}}},
@@ -92,7 +92,7 @@ func TestAdapterResolvesQuoteByRefID(t *testing.T) {
 
 	// 第二条：引用第一条，ref_msg 只有 message_item.msg_id。
 	refID := "1001"
-	adapter.quotes.remember(1002, "", refID, nil)
+	adapter.quotes.remember(1002, "", refID, "", nil)
 	second := &ilink.Message{
 		MessageID: 1002, From: "u1",
 		Items: []ilink.Item{{
@@ -122,6 +122,7 @@ func TestAdapterResolvesQuoteOfBotReply(t *testing.T) {
 	adapter := &IlinkAdapter{
 		quotes: newRawQuoteCapture(), accountID: "default",
 		recentTexts: map[string]string{}, lastOutbound: map[string]outboundReply{},
+		lastReplyFallback: true,
 	}
 	adapter.rememberOutbound("u1", "文章已创建（ID 42），下一步：发布 42")
 	msg := &ilink.Message{
@@ -154,5 +155,33 @@ func TestAdapterDoesNotInjectQuoteWithoutRef(t *testing.T) {
 	envelope, _ := adapter.envelopeFromMessage(msg)
 	if envelope.Quote() != "" {
 		t.Fatalf("quote = %q, want empty", envelope.Quote())
+	}
+}
+
+func TestLastReplyFallbackOffByDefault(t *testing.T) {
+	adapter := &IlinkAdapter{
+		quotes: newRawQuoteCapture(), accountID: "default",
+		recentTexts: map[string]string{}, lastOutbound: map[string]outboundReply{},
+	}
+	adapter.rememberOutbound("u1", "上一条机器人回复")
+	msg := &ilink.Message{
+		MessageID: 2003, From: "u1",
+		Items: []ilink.Item{{
+			Type:   ilink.ItemTypeText,
+			Text:   &ilink.TextItem{Text: "引用测试"},
+			RefMsg: &ilink.RefMessage{Item: &ilink.Item{MsgID: "999"}},
+		}},
+	}
+	envelope, _ := adapter.envelopeFromMessage(msg)
+	if envelope.Quote() != "" {
+		t.Fatalf("quote = %q, want empty (fallback default off)", envelope.Quote())
+	}
+}
+
+func TestCaptureKeepsRefRaw(t *testing.T) {
+	_ = newCaptureClient(t, `{"ret":0,"msgs":[{"message_id":31,"item_list":[{"type":1,"text_item":{"text":"回复"},"ref_msg":{"message_item":{"msg_type":49,"title":"原标题"}}}]}]}`)
+	raw := captureClientTestCapture.refRawFor(31)
+	if !strings.Contains(raw, "ref_msg") || !strings.Contains(raw, "原标题") {
+		t.Fatalf("refRaw = %q", raw)
 	}
 }
