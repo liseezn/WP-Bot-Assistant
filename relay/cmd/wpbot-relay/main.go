@@ -77,7 +77,7 @@ const timestampLayout = "2006-01-02T15:04:05.000Z"
 
 // 构建信息，可通过 -ldflags "-X main.version=... -X main.commit=... -X main.buildTime=..." 覆盖。
 var (
-	version   = "1.0.7"
+	version   = "1.0.8"
 	commit    = ""
 	buildTime = ""
 )
@@ -589,6 +589,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		"event", eventStarted,
 		"listen_addr", listener.Addr().String(),
 		"schema_version", status.SchemaVersion,
+		"version", version,
 	)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

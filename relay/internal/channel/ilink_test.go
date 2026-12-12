@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -549,5 +550,53 @@ func TestIlinkAdapterSendCredentialExpired(t *testing.T) {
 	})
 	if err != nil || result.Result != OutcomeFailed || result.ErrorCodeOf() != CodeCredentialExpired {
 		t.Fatalf("result = %+v, %v", result, err)
+	}
+}
+
+func refUpdate(messageID int64, refID string) string {
+	return `{"ret":0,"get_updates_buf":"cursor-1","longpolling_timeout_ms":1,"msgs":[{
+		"message_id":` + strconv.FormatInt(messageID, 10) + `,
+		"from_user_id":"user@im.wechat",
+		"to_user_id":"bot@im.bot",
+		"create_time_ms":1700000000000,
+		"context_token":"ctx-token-1",
+		"item_list":[{"type":1,"text_item":{"text":"引用测试"},"ref_msg":{"message_item":{"msg_id":"` + refID + `"}}}]}]}`
+}
+
+// TestIlinkRunKeepsRawRef 验证 capture transport 在真实 SDK 轮询链路上生效：
+// 引用原始结构（ref_msg）应出现在 envelope payload 里。
+func TestIlinkRunKeepsRawRef(t *testing.T) {
+	fake := newFakeIlinkServer(t)
+	fake.queue(refUpdate(9911, "7537540251794095112"))
+	adapter := newTestIlinkAdapter(t, writeIlinkToken(t, "test-token"), fake.server.URL)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var payload map[string]any
+	done := make(chan error, 1)
+	go func() {
+		done <- adapter.Run(ctx, func(envelope Envelope) {
+			if envelope.EventType == EventMessageText {
+				_ = json.Unmarshal(envelope.Payload, &payload)
+				cancel()
+			}
+		})
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run() did not stop")
+	}
+	if payload["has_ref"] != true {
+		t.Fatalf("payload = %v", payload)
+	}
+	if payload["ref_message_id"] != "7537540251794095112" {
+		t.Fatalf("ref_message_id = %v", payload["ref_message_id"])
+	}
+	if payload["ref_raw"] == nil || !strings.Contains(payload["ref_raw"].(string), "ref_msg") {
+		t.Fatalf("ref_raw = %v", payload["ref_raw"])
 	}
 }
