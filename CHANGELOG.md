@@ -9,6 +9,17 @@
 
 ## 未发布（Unreleased）
 
+## 1.0.10 — 2026-12-15
+
+### Fixed — 大整数消息 ID 导致原始报文按 ID 失配
+
+- 你提供的诊断 JSON 显示 `has_ref=true` 但 `ref_raw=null`：原始报文捕获用 float64 解析 `message_id`，超过 2^53 时末位被抹掉，按 ID 查 ref 结构必然落空；
+- 改用 `json.Number.Int64()` 精确解析（字符串 ID 也支持），`ref_raw` / `ref_message_id` 现在能按真实 ID 命中；
+- 回归测试 `TestIlinkRunLargeMessageIDRef`：message_id=`7538626795208550664` 时能取到引用标题与 `ref_raw`；
+- 测试：Go 492（+1）。
+
+
+
 ## 1.0.9 — 2026-12-12
 
 ### Added — 一键引用诊断导出

@@ -600,3 +600,45 @@ func TestIlinkRunKeepsRawRef(t *testing.T) {
 		t.Fatalf("ref_raw = %v", payload["ref_raw"])
 	}
 }
+
+// TestIlinkRunLargeMessageIDRef 复现线上问题：message_id 超过 2^53 时，
+// 原始报文按 ID 查引用信息必须命中（此前 float64 会抹掉末位，ref_raw 恒为 null）。
+func TestIlinkRunLargeMessageIDRef(t *testing.T) {
+	fake := newFakeIlinkServer(t)
+	const bigMessageID = "7538626795208550664"
+	fake.queue(`{"ret":0,"get_updates_buf":"cursor-1","longpolling_timeout_ms":1,"msgs":[{
+		"message_id":` + bigMessageID + `,
+		"from_user_id":"user@im.wechat",
+		"to_user_id":"bot@im.bot",
+		"create_time_ms":1700000000000,
+		"context_token":"ctx-token-1",
+		"item_list":[{"type":1,"text_item":{"text":"引用测试"},"ref_msg":{"title":"被引用的原文"}}]}]}`)
+	adapter := newTestIlinkAdapter(t, writeIlinkToken(t, "test-token"), fake.server.URL)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var payload map[string]any
+	done := make(chan error, 1)
+	go func() {
+		done <- adapter.Run(ctx, func(envelope Envelope) {
+			if envelope.EventType == EventMessageText {
+				_ = json.Unmarshal(envelope.Payload, &payload)
+				cancel()
+			}
+		})
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run() did not stop")
+	}
+	if payload["quote"] != "被引用的原文" {
+		t.Fatalf("quote = %v (payload=%v)", payload["quote"], payload)
+	}
+	if payload["ref_raw"] == nil {
+		t.Fatalf("ref_raw = nil (payload=%v)", payload)
+	}
+}

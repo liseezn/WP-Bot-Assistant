@@ -322,13 +322,22 @@ func quoteFromReferXML(raw string) string {
 }
 
 // numberField 读取原始 JSON 里的数字字段。
-func numberField(value any) float64 {
+func numberField(value any) int64 {
 	switch typed := value.(type) {
 	case json.Number:
-		parsed, _ := typed.Float64()
-		return parsed
+		// 必须用 Int64：消息 ID 常超过 2^53，转 float64 会丢末位，导致按 ID 取不到引用信息。
+		if parsed, err := typed.Int64(); err == nil {
+			return parsed
+		}
+		if parsed, err := typed.Float64(); err == nil {
+			return int64(parsed)
+		}
+		return 0
 	case float64:
-		return typed
+		return int64(typed)
+	case string:
+		parsed, _ := strconv.ParseInt(typed, 10, 64)
+		return parsed
 	default:
 		return 0
 	}
